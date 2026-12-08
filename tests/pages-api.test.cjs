@@ -1074,3 +1074,156 @@ test("import auto-demotes overflow main signups to substitutes and reports each 
   assert.ok(xiyang.subs.some(entry => entry.text === "丁 19本"));
   assert.ok(xiyang.subs.some(entry => entry.text === "戊 19本"));
 });
+
+test("admin can customize the global font and it is exposed in state meta", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "font-password-2026" };
+  const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.10" },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD })
+  }));
+  const adminHeaders = { authorization: `Bearer ${login.adminToken}`, "content-type": "application/json" };
+
+  // 非管理员不能改字体。
+  let response = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fontScale: "1.1" })
+  });
+  assert.equal(response.status, 403);
+
+  // 只更新字体：标题保持不变（部分更新）。
+  response = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ fontFamily: "KaiTi", fontScale: "1.25" })
+  });
+  assert.equal(response.status, 200);
+  let state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.equal(state.meta.fontFamily, "KaiTi");
+  assert.equal(state.meta.fontScale, "1.25");
+  assert.equal(state.meta.mainTitle, "COC 12月联赛统一报名", "仅更新字体时标题不应被覆盖");
+
+  // 非法字号回落为默认 1，字体不受影响。
+  await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ fontScale: "9" })
+  });
+  state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.equal(state.meta.fontScale, "1");
+  assert.equal(state.meta.fontFamily, "KaiTi");
+
+  // 空请求体没有任何可更新字段 → 400。
+  response = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({})
+  });
+  assert.equal(response.status, 400);
+});
+
+test("admin can add and delete custom clans with an unlimited main capacity", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "clan-password-2026" };
+  const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.20" },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD })
+  }));
+  const adminHeaders = { authorization: `Bearer ${login.adminToken}`, "content-type": "application/json" };
+
+  // 非管理员不能新增。
+  let response = await runApi(onRequest, env, "/api/clans", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "X", tag: "#X", rank: "传奇", category: "传奇", capacity: 30, time: "12月", requirement: "x" })
+  });
+  assert.equal(response.status, 403);
+
+  // 新增一个正选上限远超 50 的自定义部落。
+  response = await runApi(onRequest, env, "/api/clans", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      name: "自定义部落", tag: "#NEWTAG", rank: "传奇", category: "传奇",
+      capacity: 5000, time: "12月1号", requirement: "自定义要求"
+    })
+  });
+  assert.equal(response.status, 200);
+  const { id } = await readJson(response);
+  assert.ok(id);
+
+  let state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.equal(state.clans.length, 8);
+  const created = state.clans.find(clan => clan.id === id);
+  assert.equal(created.capacity, 5000, "正选上限不应再被限制为 50");
+
+  // 验证人数不设上限：连续报名 35 人（旧实现 30 就会满），每次换一个 IP 避开写操作限速。
+  const token = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "198.51.100.99" }
+  }))).deviceToken;
+  for (let i = 0; i < 35; i += 1) {
+    const signup = await runApi(onRequest, env, "/api/signup", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-device-token": token,
+        "cf-connecting-ip": `198.51.100.${100 + i}`
+      },
+      body: JSON.stringify({ clanId: id, name: `自定义${i}`, role: "main", th: "" })
+    });
+    assert.equal(signup.status, 200, `第 ${i + 1} 个正选报名应成功`);
+  }
+  state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.equal(state.clans.find(clan => clan.id === id).players.length, 35);
+
+  // 删除该部落：连同其 35 条报名记录一并移除。
+  response = await runApi(onRequest, env, `/api/clans/${id}`, { method: "DELETE", headers: adminHeaders });
+  assert.equal(response.status, 200);
+  assert.equal((await readJson(response)).removedEntries, 35);
+  state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.equal(state.clans.length, 7);
+  assert.equal(state.clans.some(clan => clan.id === id), false);
+});
+
+test("login records capture admin logins and visitor access for admins", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "records-password-2026" };
+
+  // 访客领取设备令牌，应被记录为 visitor。
+  await runApi(onRequest, env, "/api/device", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.90" }
+  });
+
+  // 一次登录失败 + 一次成功。
+  await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.91" },
+    body: JSON.stringify({ password: "wrong-password" })
+  });
+  const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.91" },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD })
+  }));
+  const adminHeaders = { authorization: `Bearer ${login.adminToken}` };
+
+  // 非管理员访问被拒。
+  let response = await runApi(onRequest, env, "/api/admin/login-records");
+  assert.equal(response.status, 403);
+
+  response = await runApi(onRequest, env, "/api/admin/login-records", { headers: adminHeaders });
+  assert.equal(response.status, 200);
+  const data = await readJson(response);
+  assert.ok(data.summary.adminSuccess >= 1);
+  assert.ok(data.summary.adminFailed >= 1);
+  assert.ok(data.summary.visitorTotal >= 1);
+  assert.ok(data.records.some(rec => rec.kind === "admin" && rec.success === true));
+  assert.ok(data.records.some(rec => rec.kind === "admin" && rec.success === false));
+  assert.ok(data.records.some(rec => rec.kind === "visitor" && rec.success === true));
+  assert.ok(data.records.every(rec => typeof rec.time === "string" && rec.time.length > 0));
+});

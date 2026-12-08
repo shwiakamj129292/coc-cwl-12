@@ -11,7 +11,13 @@ const MIN_PASSWORD_HASH_ITERATIONS = 1000;
 const MAX_PASSWORD_HASH_ITERATIONS = 1000000;
 const MAX_BODY = 64 * 1024;
 const MAX_SUBS_PER_CLAN = 30;
+// 正选人数不再写死 15/30：管理员可自定义，最高允许到该值（等同于「不设上限」）。
+const MAX_CLAN_CAPACITY = 999999;
 const ADMIN_LOG_TOKEN = "#ADMIN";
+// 登入记录保留 180 天，超出后由维护任务清理，避免该表无界增长。
+const LOGIN_RECORD_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+const LOGIN_RECORD_MAX_ROWS = 1000;
+const FONT_SCALE_VALUES = new Set(["0.9", "1", "1.1", "1.25", "1.5"]);
 // 微信批量导入写入的报名归属该标记：没有任何设备令牌能认领，
 // 因此只能由管理员维护（与系统预置名单一致）。
 const IMPORT_OWNER_TOKEN = "#SYS_PRESET";
@@ -37,6 +43,7 @@ const ARCHIVE_ROW_BYTES = 160;
 const DEVICE_ROW_BYTES = 64;
 const SESSION_ROW_BYTES = 72;
 const LOGIN_ROW_BYTES = 64;
+const LOGIN_RECORD_ROW_BYTES = 128;
 const RATE_ROW_BYTES = 64;
 const CLAN_ROW_BYTES = 128;
 const SETTINGS_ROW_BYTES = 64;
@@ -210,6 +217,25 @@ async function registerDeviceToken(db, token) {
   ).run();
 }
 
+// 写入一条登入记录（管理员登录 / 访客访问）。
+// 任何失败都不影响主流程：迁移未执行、表不存在时静默跳过。
+async function recordLoginRecord(db, request, { kind, success = 1, detail = "" }) {
+  try {
+    await stmt(
+      db,
+      "INSERT INTO login_records(time, kind, success, ip, user_agent, detail) VALUES(?, ?, ?, ?, ?, ?)",
+      Date.now(),
+      kind,
+      success ? 1 : 0,
+      clientIp(request),
+      String(request.headers.get("user-agent") || "").slice(0, 300),
+      String(detail || "").slice(0, 300)
+    ).run();
+  } catch (error) {
+    console.warn("login_records unavailable, skipping record:", error && error.message);
+  }
+}
+
 // 校验设备令牌是否由本服务端签发过：
 //  1) 命中 device_tokens 登记表 → 通过；
 //  2) 兼容迁移前签发、尚未登记但已绑定过报名记录的老令牌 → 通过并补登记；
@@ -243,7 +269,7 @@ async function validDeviceToken(db, request) {
 // 表不存在时（例如 0002 迁移尚未执行）跳过该表，不影响其余统计。
 async function estimateUsageBytes(db) {
   const safe = sql => first(db, sql).catch(() => null);
-  const [entries, logs, archives, devices, sessions, loginAttempts, rateLimits, clans, settings] = await Promise.all([
+  const [entries, logs, archives, devices, sessions, loginAttempts, loginRecords, rateLimits, clans, settings] = await Promise.all([
     first(db, `SELECT COUNT(*) AS n,
       COALESCE(SUM(LENGTH(COALESCE(id,'')) + LENGTH(COALESCE(clan_id,'')) + LENGTH(COALESCE(role,''))
         + LENGTH(COALESCE(name,'')) + LENGTH(COALESCE(owner_token,''))), 0) AS text_bytes FROM entries`),
@@ -255,6 +281,9 @@ async function estimateUsageBytes(db) {
     safe(`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(COALESCE(token,''))), 0) AS text_bytes FROM device_tokens`),
     safe(`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(COALESCE(token,''))), 0) AS text_bytes FROM sessions`),
     safe(`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(COALESCE(ip,''))), 0) AS text_bytes FROM login_attempts`),
+    safe(`SELECT COUNT(*) AS n,
+      COALESCE(SUM(LENGTH(COALESCE(kind,'')) + LENGTH(COALESCE(ip,'')) + LENGTH(COALESCE(user_agent,''))
+        + LENGTH(COALESCE(detail,''))), 0) AS text_bytes FROM login_records`),
     safe(`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(COALESCE(scope,'')) + LENGTH(COALESCE(ip,''))), 0) AS text_bytes FROM rate_limits`),
     safe(`SELECT COUNT(*) AS n,
       COALESCE(SUM(LENGTH(COALESCE(id,'')) + LENGTH(COALESCE(name,'')) + LENGTH(COALESCE(tag,''))
@@ -276,6 +305,7 @@ async function estimateUsageBytes(db) {
     devices: table("设备令牌", devices, DEVICE_ROW_BYTES),
     sessions: table("管理员会话", sessions, SESSION_ROW_BYTES),
     loginAttempts: table("登录尝试", loginAttempts, LOGIN_ROW_BYTES),
+    loginRecords: table("登入记录", loginRecords, LOGIN_RECORD_ROW_BYTES),
     rateLimits: table("限流记录", rateLimits, RATE_ROW_BYTES),
     clans: table("部落配置", clans, CLAN_ROW_BYTES),
     settings: table("系统设置", settings, SETTINGS_ROW_BYTES)
@@ -459,11 +489,12 @@ async function pruneStorage(db, env) {
 // 这些数据「过期即无用」，删除不影响任何正常功能；表不存在（迁移未执行）时自动跳过。
 async function cleanupTransient(db) {
   const now = Date.now();
-  const removed = { sessions: 0, rateLimits: 0, loginAttempts: 0 };
+  const removed = { sessions: 0, rateLimits: 0, loginAttempts: 0, loginRecords: 0 };
   const tasks = [
     ["sessions", "DELETE FROM sessions WHERE expires_at < ?", [now]],
     ["rateLimits", "DELETE FROM rate_limits WHERE window_start < ?", [now - 24 * 60 * 60 * 1000]],
-    ["loginAttempts", "DELETE FROM login_attempts WHERE window_start < ?", [now - LOGIN_WINDOW_MS * 4]]
+    ["loginAttempts", "DELETE FROM login_attempts WHERE window_start < ?", [now - LOGIN_WINDOW_MS * 4]],
+    ["loginRecords", "DELETE FROM login_records WHERE time < ?", [now - LOGIN_RECORD_RETENTION_MS]]
   ];
   for (const [key, sql, values] of tasks) {
     try {
@@ -649,6 +680,7 @@ async function setupAdminPassword(request, env) {
   const expiresAt = Date.now() + ADMIN_SESSION_MS;
   await stmt(db, "INSERT INTO sessions(token, created_at, expires_at) VALUES(?, ?, ?)")
     .bind(sessionToken, Date.now(), expiresAt).run();
+  await recordLoginRecord(db, request, { kind: "admin", success: 1, detail: "初始化管理员密码并登录" });
   return json({ ok: true, adminToken: sessionToken, expiresAt });
 }
 
@@ -834,7 +866,7 @@ async function buildState(db, request) {
   const token = await adminToken(request, db);
   const device = deviceToken(request);
   const [settings, clanRows, entryRows] = await Promise.all([
-    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'rev')"),
+    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'rev')"),
     all(db, "SELECT * FROM clans ORDER BY sort ASC"),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
@@ -857,7 +889,12 @@ async function buildState(db, request) {
 
   return {
     rev: Number.parseInt(setting.rev || "0", 10),
-    meta: { mainTitle: setting.mainTitle || "", subTitle: setting.subTitle || "" },
+    meta: {
+      mainTitle: setting.mainTitle || "",
+      subTitle: setting.subTitle || "",
+      fontFamily: setting.fontFamily || "",
+      fontScale: setting.fontScale || "1"
+    },
     rankOptions: JSON.parse(setting.rankOptions || "[]"),
     clans: clanRows.map(clan => {
       const entries = byClan.get(clan.id) || [];
@@ -894,14 +931,19 @@ async function login(request, env) {
 
   const body = await readJson(request);
   const candidate = String(body.password || "");
-  if (candidate.length > 128) return json({ error: "密码错误" }, 401);
+  if (candidate.length > 128) {
+    await recordLoginRecord(db, request, { kind: "admin", success: 0, detail: "密码错误" });
+    return json({ error: "密码错误" }, 401);
+  }
   if (!(await verifyCurrentAdminPassword(db, env, candidate))) {
+    await recordLoginRecord(db, request, { kind: "admin", success: 0, detail: "密码错误" });
     return json({ error: "密码错误" }, 401);
   }
   const token = randomHex(24);
   const expiresAt = now + ADMIN_SESSION_MS;
   await stmt(db, "INSERT INTO sessions(token, created_at, expires_at) VALUES(?, ?, ?)")
     .bind(token, now, expiresAt).run();
+  await recordLoginRecord(db, request, { kind: "admin", success: 1, detail: "管理员登录成功" });
   return json({ adminToken: token, expiresAt });
 }
 
@@ -945,6 +987,8 @@ async function handle(request, env) {
     // 记录签发过的令牌，报名/修改时据此校验，杜绝伪造令牌制造垃圾数据。
     try { await registerDeviceToken(db, token); }
     catch (error) { console.warn("registerDeviceToken failed:", error && error.message); }
+    // 记录一次「访客访问本站」（每次新设备首次打开页面会领取令牌）。
+    await recordLoginRecord(db, request, { kind: "visitor", success: 1, detail: `领取设备令牌 ${token}` });
     return json({ deviceToken: token });
   }
 
@@ -1044,6 +1088,45 @@ async function handle(request, env) {
     const cleaned = await cleanupTransient(db);
     const report = await pruneStorage(db, env);
     return json({ ok: true, report, cleaned, stats: await storageStats(db, env) });
+  }
+
+  // 管理员查看「登入记录」：全部管理员登录（成功/失败）与访客访问本站的情况。
+  if (path === "/api/admin/login-records") {
+    if (method !== "GET") return json({ error: "method" }, 405);
+    const token = await adminToken(request, db);
+    if (!token) return json({ error: "需要管理员权限" }, 403);
+    let rows = [];
+    try {
+      rows = await all(
+        db,
+        "SELECT time, kind, success, ip, user_agent, detail FROM login_records ORDER BY id DESC LIMIT ?",
+        LOGIN_RECORD_MAX_ROWS
+      );
+    } catch (error) {
+      // 0004 迁移尚未执行时表不存在：返回空列表而不是报错。
+      rows = [];
+    }
+    // 汇总统计（基于最近 LOGIN_RECORD_MAX_ROWS 条记录）。
+    const adminRows = rows.filter(row => row.kind === "admin");
+    const visitorRows = rows.filter(row => row.kind !== "admin");
+    const summary = {
+      adminTotal: adminRows.length,
+      adminSuccess: adminRows.filter(row => row.success).length,
+      adminFailed: adminRows.filter(row => !row.success).length,
+      visitorTotal: visitorRows.length,
+      uniqueVisitorIps: new Set(visitorRows.map(row => row.ip)).size
+    };
+    return json({
+      summary,
+      records: rows.map(row => ({
+        time: formatDateTime(row.time),
+        kind: row.kind === "admin" ? "admin" : "visitor",
+        success: !!row.success,
+        ip: row.ip,
+        userAgent: row.user_agent,
+        detail: row.detail
+      }))
+    });
   }
 
   if (path === "/api/state") {
@@ -1221,6 +1304,7 @@ async function handle(request, env) {
   const archiveDetail = /^\/api\/archives\/(\d+)$/.exec(path);
   const clanMatch = /^\/api\/clans\/([^/]+)$/.exec(path);
   const knownAdminRoute =
+    path === "/api/clans" ||
     path === "/api/logs" ||
     path === "/api/archives" ||
     !!archiveDetail ||
@@ -1231,10 +1315,13 @@ async function handle(request, env) {
     path === "/api/admin/import";
   if (!knownAdminRoute) return json({ error: "not found" }, 404);
 
+  // /api/clans 用 POST 新增；/api/clans/:id 用 PUT 编辑、DELETE 删除；
+  // 其余管理端接口沿用固定的 GET / PUT / POST。
+  const isClanMutation = !!clanMatch && (method === "PUT" || method === "DELETE");
   const expectedMethod =
-    path === "/api/settings" || path === "/api/ranks" || clanMatch ? "PUT" :
-      path === "/api/reset" || path === "/api/admin/import" ? "POST" : "GET";
-  if (method !== expectedMethod) return json({ error: "method" }, 405);
+    path === "/api/clans" || path === "/api/reset" || path === "/api/admin/import" ? "POST" :
+      path === "/api/settings" || path === "/api/ranks" || clanMatch ? "PUT" : "GET";
+  if (method !== expectedMethod && !isClanMutation) return json({ error: "method" }, 405);
   const token = await adminToken(request, db);
   if (!token) return json({ error: "需要管理员权限" }, 403);
 
@@ -1376,15 +1463,42 @@ async function handle(request, env) {
 
   if (path === "/api/settings") {
     const body = await readJson(request);
-    const mainTitle = String(body.mainTitle || "").trim().slice(0, 60);
-    const subTitle = String(body.subTitle || "").trim().slice(0, 80);
-    if (!mainTitle || !subTitle) return json({ error: "标题不能为空" }, 400);
-    await batch(db, [
-      stmt(db, "INSERT INTO settings(key, value) VALUES('mainTitle', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", mainTitle),
-      stmt(db, "INSERT INTO settings(key, value) VALUES('subTitle', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", subTitle),
-      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, '管理员', ?)", Date.now(), `更新标题为「${mainTitle}」`, ADMIN_LOG_TOKEN),
-      revStatement(db)
-    ]);
+    const updates = [];
+    const labels = [];
+    // 标题：仅在请求带该字段时校验并更新（保持向后兼容：老前端同时传两个标题）。
+    if (Object.prototype.hasOwnProperty.call(body, "mainTitle")) {
+      const mainTitle = String(body.mainTitle || "").trim().slice(0, 60);
+      if (!mainTitle) return json({ error: "标题不能为空" }, 400);
+      updates.push(["mainTitle", mainTitle]);
+      labels.push("主标题");
+    }
+    if (Object.prototype.hasOwnProperty.call(body, "subTitle")) {
+      const subTitle = String(body.subTitle || "").trim().slice(0, 80);
+      if (!subTitle) return json({ error: "标题不能为空" }, 400);
+      updates.push(["subTitle", subTitle]);
+      labels.push("副标题");
+    }
+    // 全站字体：fontFamily 为自定义字体栈（可为空 = 系统默认），fontScale 为字号缩放。
+    if (Object.prototype.hasOwnProperty.call(body, "fontFamily")) {
+      updates.push(["fontFamily", String(body.fontFamily || "").trim().slice(0, 160)]);
+      labels.push("字体");
+    }
+    if (Object.prototype.hasOwnProperty.call(body, "fontScale")) {
+      const scale = String(body.fontScale || "1");
+      updates.push(["fontScale", FONT_SCALE_VALUES.has(scale) ? scale : "1"]);
+      labels.push("字号");
+    }
+    if (!updates.length) return json({ error: "没有需要更新的内容" }, 400);
+    const statements = updates.map(([key, value]) =>
+      stmt(db, "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
+    );
+    statements.push(stmt(
+      db,
+      "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, '管理员', ?)",
+      Date.now(), `更新全局设置（${labels.join("、")}）`, ADMIN_LOG_TOKEN
+    ));
+    statements.push(revStatement(db));
+    await batch(db, statements);
     return json({ ok: true });
   }
 
@@ -1412,16 +1526,64 @@ async function handle(request, env) {
     return json({ ok: true });
   }
 
-  if (clanMatch) {
-    const clanId = decodePathPart(clanMatch[1]);
-    const clan = await first(db, "SELECT * FROM clans WHERE id = ?", clanId);
-    if (!clan) return json({ error: "部落不存在" }, 404);
+  if (path === "/api/clans") {
     const body = await readJson(request);
     const name = String(body.name || "").trim().slice(0, 40);
     const tag = String(body.tag || "").trim().slice(0, 20);
     const rank = String(body.rank || "").trim().slice(0, 20);
     const category = String(body.category || "").trim().slice(0, 20);
-    const capacity = Math.min(50, Math.max(1, Number.parseInt(body.capacity, 10) || clan.capacity));
+    const capacity = Math.min(MAX_CLAN_CAPACITY, Math.max(1, Number.parseInt(body.capacity, 10) || 30));
+    const time = String(body.time || "").trim().slice(0, 60);
+    const requirement = String(body.requirement || "").trim().slice(0, 300);
+    if (!name || !tag || !rank || !category || !time || !requirement) {
+      return json({ error: "存在必填项为空" }, 400);
+    }
+    const row = await first(db, "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM clans");
+    const id = `clan_${randomHex(8)}`;
+    const results = await batch(db, [
+      stmt(
+        db,
+        "INSERT INTO clans(id, sort, name, tag, rank, category, capacity, time, requirement) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id, row.next, name, tag, rank, category, capacity, time, requirement
+      ),
+      logStatement(db, "ADD", name, "管理员新增了部落", "管理员", ADMIN_LOG_TOKEN),
+      revStatement(db)
+    ]);
+    if (!(results[0]?.meta?.changes > 0)) {
+      return json({ error: "新增部落失败" }, 409);
+    }
+    return json({ ok: true, id });
+  }
+
+  if (clanMatch) {
+    const clanId = decodePathPart(clanMatch[1]);
+    const clan = await first(db, "SELECT * FROM clans WHERE id = ?", clanId);
+    if (!clan) return json({ error: "部落不存在" }, 404);
+
+    if (method === "DELETE") {
+      const entryCount = await first(db, "SELECT COUNT(*) AS n FROM entries WHERE clan_id = ?", clanId);
+      await batch(db, [
+        stmt(db, "DELETE FROM entries WHERE clan_id = ?", clanId),
+        stmt(db, "DELETE FROM clans WHERE id = ?", clanId),
+        logStatement(
+          db,
+          "REMOVE",
+          clan.name,
+          `管理员删除了部落（同时移除 ${entryCount.n} 条报名记录）`,
+          "管理员",
+          ADMIN_LOG_TOKEN
+        ),
+        revStatement(db)
+      ]);
+      return json({ ok: true, removedEntries: entryCount.n });
+    }
+
+    const body = await readJson(request);
+    const name = String(body.name || "").trim().slice(0, 40);
+    const tag = String(body.tag || "").trim().slice(0, 20);
+    const rank = String(body.rank || "").trim().slice(0, 20);
+    const category = String(body.category || "").trim().slice(0, 20);
+    const capacity = Math.min(MAX_CLAN_CAPACITY, Math.max(1, Number.parseInt(body.capacity, 10) || clan.capacity));
     const time = String(body.time || "").trim().slice(0, 60);
     const requirement = String(body.requirement || "").trim().slice(0, 300);
     if (!name || !tag || !rank || !category || !time || !requirement) {
