@@ -1492,6 +1492,8 @@
             return Object.values(map).sort((a, b) => b.count - a.count);
         }
 
+        function closeHistoryModal() { document.getElementById('history-modal').classList.add('hidden'); }
+
         async function openHistoryModal() {
             if (!isManager) return;
             document.getElementById('history-modal').classList.remove('hidden');
