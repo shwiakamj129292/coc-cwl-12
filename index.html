@@ -775,12 +775,21 @@
 
         // 把管理员设置的字体 / 字号应用到整个页面（含所有正文与标题）。
         // fontScale 通过调整根元素 html 的字号实现，Tailwind 的 rem 字号会整体缩放。
+        // 字体同时写在根元素与 body 上并加 !important：这样能覆盖 Tailwind 预置样式、
+        // 以及内联 <style> 里 body 的兜底字体规则，连输入框 / 按钮 / 下拉框等表单控件
+        // 也能稳定跟随切换——避免出现「改了字体但页面看起来没变」的情况。
         function applyFontSettings() {
             const root = document.documentElement;
             const scale = parseFloat(systemMeta.fontScale);
             root.style.fontSize = (Number.isFinite(scale) && scale > 0 ? 16 * scale : 16) + 'px';
             const family = String(systemMeta.fontFamily || '').trim();
-            document.body.style.fontFamily = family || '';
+            if (family) {
+                root.style.setProperty('font-family', family, 'important');
+                document.body.style.setProperty('font-family', family, 'important');
+            } else {
+                root.style.removeProperty('font-family');
+                document.body.style.removeProperty('font-family');
+            }
         }
 
         // ===== 全站文案自定义 =====
