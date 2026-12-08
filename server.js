@@ -30,7 +30,13 @@ const ADMIN_SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
 const ROOT = __dirname;
 const MAX_BODY = 64 * 1024; // 64KB
 const MAX_SUBS_PER_CLAN = 30;
+// 正选人数不再写死 15/30：管理员可自定义，最高允许到该值（等同于「不设上限」）。
+const MAX_CLAN_CAPACITY = 999999;
 const ADMIN_LOG_TOKEN = '#ADMIN';
+// 登入记录保留 180 天，超出后由维护任务清理，避免该表无界增长。
+const LOGIN_RECORD_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+const LOGIN_RECORD_MAX_ROWS = 1000;
+const FONT_SCALE_VALUES = new Set(['0.9', '1', '1.1', '1.25', '1.5']);
 // 微信批量导入写入的报名归属该标记：没有任何设备令牌能认领，
 // 因此只能由管理员维护（与系统预置名单一致）。
 const IMPORT_OWNER_TOKEN = '#SYS_PRESET';
@@ -81,6 +87,16 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     period TEXT NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS login_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    time INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    success INTEGER NOT NULL,
+    ip TEXT NOT NULL,
+    user_agent TEXT NOT NULL,
+    detail TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time);
   CREATE INDEX IF NOT EXISTS idx_entries_clan ON entries(clan_id, role, created_at);
 `);
 
@@ -141,6 +157,30 @@ function getRev() { return parseInt(getSetting('rev', '0'), 10); }
 function addLog(type, clan, details, operator, token) {
   db.prepare('INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?,?,?,?,?,?)')
     .run(Date.now(), type, clan, details, operator || '群友', token || '未知签名');
+}
+
+// 记录一次登入事件（管理员登录成功/失败，或访客访问本站）。
+// fail-open：表不存在或写入异常时静默跳过，不影响正常登录/报名。
+function recordLoginRecord(req, kind, success, detail) {
+  try {
+    db.prepare('INSERT INTO login_records(time, kind, success, ip, user_agent, detail) VALUES(?,?,?,?,?,?)')
+      .run(Date.now(), kind, success ? 1 : 0, requestIp(req),
+        String(req.headers['user-agent'] || '').slice(0, 300), String(detail || '').slice(0, 300));
+  } catch (e) {
+    console.warn('login_records 写入失败，已跳过:', e && e.message);
+  }
+}
+
+// 清理过期登入记录：先删 180 天前的，再保证总量不超过上限。
+function cleanupLoginRecords() {
+  try {
+    db.prepare('DELETE FROM login_records WHERE time < ?').run(Date.now() - LOGIN_RECORD_RETENTION_MS);
+    db.prepare(
+      'DELETE FROM login_records WHERE id NOT IN (SELECT id FROM login_records ORDER BY id DESC LIMIT ?)'
+    ).run(LOGIN_RECORD_MAX_ROWS);
+  } catch (e) {
+    console.warn('login_records 清理失败:', e && e.message);
+  }
 }
 
 // 初次启动：写入默认设置 / 段位库 / 部落种子数据
@@ -464,7 +504,12 @@ function buildState(req) {
   });
   return {
     rev: getRev(),
-    meta: { mainTitle: getSetting('mainTitle', ''), subTitle: getSetting('subTitle', '') },
+    meta: {
+      mainTitle: getSetting('mainTitle', ''),
+      subTitle: getSetting('subTitle', ''),
+      fontFamily: getSetting('fontFamily', ''),
+      fontScale: getSetting('fontScale', '1')
+    },
     rankOptions: JSON.parse(getSetting('rankOptions', '[]')),
     clans
   };
@@ -526,6 +571,7 @@ const server = http.createServer(async (req, res) => {
       }
       const token = '#U-' + crypto.randomBytes(8).toString('hex').toUpperCase();
       registerDeviceToken(token);
+      recordLoginRecord(req, 'visitor', 1, `领取设备令牌 ${token}`);
       return sendJson(res, 200, { deviceToken: token });
     }
 
@@ -535,9 +581,13 @@ const server = http.createServer(async (req, res) => {
       if (loginRateLimited(ip)) return sendJson(res, 429, { error: '尝试次数过多，请稍后再试' });
       const body = await readBody(req);
       const stored = getSetting('adminPwd');
-      if (!verifyPassword(String(body.password || ''), stored)) return sendJson(res, 401, { error: '密码错误' });
+      if (!verifyPassword(String(body.password || ''), stored)) {
+        recordLoginRecord(req, 'admin', 0, '密码错误');
+        return sendJson(res, 401, { error: '密码错误' });
+      }
       const token = crypto.randomBytes(24).toString('hex');
       db.prepare('INSERT INTO sessions(token, created_at, expires_at) VALUES(?,?,?)').run(token, Date.now(), Date.now() + ADMIN_SESSION_MS);
+      recordLoginRecord(req, 'admin', 1, '管理员登录成功');
       return sendJson(res, 200, { adminToken: token, expiresAt: Date.now() + ADMIN_SESSION_MS });
     }
     if (p === '/api/admin/check' && method === 'GET') {
@@ -675,6 +725,34 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (p === '/api/admin/login-records' && method === 'GET') {
+      let rows = [];
+      try {
+        rows = db.prepare('SELECT time, kind, success, ip, user_agent, detail FROM login_records ORDER BY id DESC LIMIT ?')
+          .all(LOGIN_RECORD_MAX_ROWS);
+      } catch (e) { rows = []; }
+      const adminRows = rows.filter(r => r.kind === 'admin');
+      const visitorRows = rows.filter(r => r.kind !== 'admin');
+      const summary = {
+        adminTotal: adminRows.length,
+        adminSuccess: adminRows.filter(r => r.success).length,
+        adminFailed: adminRows.filter(r => !r.success).length,
+        visitorTotal: visitorRows.length,
+        uniqueVisitorIps: new Set(visitorRows.map(r => r.ip)).size
+      };
+      return sendJson(res, 200, {
+        summary,
+        records: rows.map(r => ({
+          time: formatDateTime(r.time),
+          kind: r.kind === 'admin' ? 'admin' : 'visitor',
+          success: !!r.success,
+          ip: r.ip,
+          userAgent: r.user_agent,
+          detail: r.detail
+        }))
+      });
+    }
+
     if (p === '/api/archives' && method === 'GET') {
       const rows = db.prepare('SELECT id, period, created_at FROM archives ORDER BY id DESC').all();
       return sendJson(res, 200, { archives: rows.map(r => ({ id: r.id, period: r.period, createdAt: formatDateTime(r.created_at) })) });
@@ -689,12 +767,31 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/settings' && method === 'PUT') {
       const body = await readBody(req);
-      const mainTitle = String(body.mainTitle || '').trim().slice(0, 60);
-      const subTitle = String(body.subTitle || '').trim().slice(0, 80);
-      if (!mainTitle || !subTitle) return sendJson(res, 400, { error: '标题不能为空' });
-      setSetting('mainTitle', mainTitle);
-      setSetting('subTitle', subTitle);
-      addLog('EDIT', '全局设置', `更新标题为「${mainTitle}」`, '管理员', ADMIN_LOG_TOKEN);
+      const labels = [];
+      // 部分更新：只更新请求里出现的字段，未出现的保持不变。
+      if (Object.prototype.hasOwnProperty.call(body, 'mainTitle')) {
+        const mainTitle = String(body.mainTitle || '').trim().slice(0, 60);
+        if (!mainTitle) return sendJson(res, 400, { error: '标题不能为空' });
+        setSetting('mainTitle', mainTitle);
+        labels.push('标题');
+      }
+      if (Object.prototype.hasOwnProperty.call(body, 'subTitle')) {
+        const subTitle = String(body.subTitle || '').trim().slice(0, 80);
+        if (!subTitle) return sendJson(res, 400, { error: '副标题不能为空' });
+        setSetting('subTitle', subTitle);
+        labels.push('副标题');
+      }
+      if (Object.prototype.hasOwnProperty.call(body, 'fontFamily')) {
+        setSetting('fontFamily', String(body.fontFamily || '').trim().slice(0, 200));
+        labels.push('字体');
+      }
+      if (Object.prototype.hasOwnProperty.call(body, 'fontScale')) {
+        const scale = String(body.fontScale || '1');
+        setSetting('fontScale', FONT_SCALE_VALUES.has(scale) ? scale : '1');
+        labels.push('字号');
+      }
+      if (!labels.length) return sendJson(res, 400, { error: '没有需要更新的内容' });
+      addLog('EDIT', '全局设置', `更新全局设置（${labels.join('、')}）`, '管理员', ADMIN_LOG_TOKEN);
       bumpRev();
       return sendJson(res, 200, { ok: true });
     }
@@ -717,7 +814,42 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (p === '/api/clans' && method === 'POST') {
+      const body = await readBody(req);
+      const name = String(body.name || '').trim().slice(0, 40);
+      const tag = String(body.tag || '').trim().slice(0, 20);
+      const rank = String(body.rank || '').trim().slice(0, 20);
+      const category = String(body.category || '').trim().slice(0, 20);
+      const capacity = Math.min(MAX_CLAN_CAPACITY, Math.max(1, parseInt(body.capacity, 10) || 30));
+      const time = String(body.time || '').trim().slice(0, 60);
+      const requirement = String(body.requirement || '').trim().slice(0, 300);
+      if (!name || !tag || !rank || !category || !time || !requirement) return sendJson(res, 400, { error: '存在必填项为空' });
+      const next = db.prepare('SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM clans').get().next;
+      const id = 'clan_' + crypto.randomBytes(8).toString('hex');
+      db.prepare('INSERT INTO clans(id, sort, name, tag, rank, category, capacity, time, requirement) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(id, next, name, tag, rank, category, capacity, time, requirement);
+      addLog('ADD', name, '管理员新增了部落', '管理员', ADMIN_LOG_TOKEN);
+      bumpRev();
+      return sendJson(res, 200, { ok: true, id });
+    }
+
     const clanMatch = /^\/api\/clans\/([^/]+)$/.exec(p);
+    if (clanMatch && method === 'DELETE') {
+      const clanId = decodeURIComponent(clanMatch[1]);
+      const clan = db.prepare('SELECT * FROM clans WHERE id = ?').get(clanId);
+      if (!clan) return sendJson(res, 404, { error: '部落不存在' });
+      const entryCount = db.prepare('SELECT COUNT(*) AS n FROM entries WHERE clan_id = ?').get(clanId).n;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM entries WHERE clan_id = ?').run(clanId);
+        db.prepare('DELETE FROM clans WHERE id = ?').run(clanId);
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+      addLog('REMOVE', clan.name, `管理员删除了部落（同时移除 ${entryCount} 条报名记录）`, '管理员', ADMIN_LOG_TOKEN);
+      bumpRev();
+      return sendJson(res, 200, { ok: true, removedEntries: entryCount });
+    }
+
     if (clanMatch && method === 'PUT') {
       const clanId = decodeURIComponent(clanMatch[1]);
       const clan = db.prepare('SELECT * FROM clans WHERE id = ?').get(clanId);
@@ -727,7 +859,7 @@ const server = http.createServer(async (req, res) => {
       const tag = String(body.tag || '').trim().slice(0, 20);
       const rank = String(body.rank || '').trim().slice(0, 20);
       const category = String(body.category || '').trim().slice(0, 20);
-      const capacity = Math.min(50, Math.max(1, parseInt(body.capacity, 10) || clan.capacity));
+      const capacity = Math.min(MAX_CLAN_CAPACITY, Math.max(1, parseInt(body.capacity, 10) || clan.capacity));
       const time = String(body.time || '').trim().slice(0, 60);
       const requirement = String(body.requirement || '').trim().slice(0, 300);
       if (!name || !tag || !rank || !category || !time || !requirement) return sendJson(res, 400, { error: '存在必填项为空' });
@@ -827,3 +959,7 @@ server.listen(PORT, () => {
   console.log(`部落冲突 联赛报名系统已启动： http://localhost:${PORT}`);
   console.log(`数据库文件： ${DB_FILE}`);
 });
+
+// 定期清理过期登入记录（保留 180 天 / 最多 1000 条），避免该表无界增长。
+cleanupLoginRecords();
+setInterval(cleanupLoginRecords, 6 * 60 * 60 * 1000).unref();

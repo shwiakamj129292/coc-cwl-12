@@ -222,7 +222,7 @@
     <div id="edit-clan-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-sliders"></i> 修改部落联赛信息</h3>
+                <h3 id="edit-clan-modal-title" class="font-bold text-base text-amber-400"><i class="fa-solid fa-sliders"></i> 修改部落联赛信息</h3>
                 <button onclick="closeEditClanModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <form onsubmit="saveClanInfo(event)" class="space-y-3">
@@ -248,10 +248,8 @@
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-slate-300 mb-1">正选人数上限：</label>
-                        <select id="edit-clan-capacity" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500">
-                            <option value="15">15人</option>
-                            <option value="30">30人</option>
-                        </select>
+                        <input type="number" id="edit-clan-capacity" min="1" step="1" required placeholder="如 15、30，或更大数字" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500">
+                        <p class="text-[10px] text-slate-500 mt-1">可填任意正整数，不设上限。</p>
                     </div>
                 </div>
                 <div>
@@ -267,6 +265,41 @@
                     <button type="submit" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存修改并同步</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Font Settings Modal (Admin Only) -->
+    <div id="font-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-font"></i> 全站字体设置</h3>
+                <button onclick="closeFontModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">此处修改会同步到全群所有人的页面，正文、标题等全部文字都会一起变化。</p>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">字体：</label>
+                <select id="font-family-select" onchange="onFontFamilyChange()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></select>
+                <input type="text" id="font-family-custom" placeholder="自定义字体栈，如 微软雅黑, Microsoft YaHei, sans-serif" class="mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500 hidden">
+                <p class="text-[10px] text-slate-500 mt-1">自定义字体需为访客设备已安装的字体，或用逗号分隔的字体栈。</p>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">字号大小：</label>
+                <select id="font-scale-select" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                    <option value="0.9">偏小（90%）</option>
+                    <option value="1">标准（100%）</option>
+                    <option value="1.1">偏大（110%）</option>
+                    <option value="1.25">更大（125%）</option>
+                    <option value="1.5">特大（150%）</option>
+                </select>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[10px] text-slate-500 mb-1">预览效果：</div>
+                <div id="font-preview" class="text-sm text-slate-200">示例文字：报名系统 123 ABC 部落冲突</div>
+            </div>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="closeFontModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" onclick="saveFontSettings()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存并同步</button>
+            </div>
         </div>
     </div>
 
@@ -423,6 +456,9 @@
                 <button id="tab-btn-logs" onclick="switchAuditTab('logs')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
                     <i class="fa-solid fa-list-ul mr-1"></i> 全部修改流水日志
                 </button>
+                <button id="tab-btn-logins" onclick="switchAuditTab('logins')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
+                    <i class="fa-solid fa-right-to-bracket mr-1"></i> 登入情况记录
+                </button>
             </div>
 
             <!-- Binding View -->
@@ -436,6 +472,9 @@
 
             <!-- Logs View -->
             <div id="audit-logs-view" class="hidden overflow-y-auto space-y-2 pr-1 flex-1 min-h-0"></div>
+
+            <!-- Login Records View (admin logins + visitor access) -->
+            <div id="audit-logins-view" class="hidden overflow-y-auto space-y-2 pr-1 flex-1 min-h-0"></div>
 
             <div class="flex justify-between items-center pt-2 border-t border-slate-800">
                 <button onclick="closeHistoryModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-5 py-2.5 rounded-xl transition font-medium w-full">关闭</button>
@@ -509,7 +548,9 @@
 
         const defaultMeta = {
             mainTitle: "COC 12月联赛统一报名",
-            subTitle: "微信群专属防刷屏多部落同步报名系统"
+            subTitle: "微信群专属防刷屏多部落同步报名系统",
+            fontFamily: "",
+            fontScale: "1"
         };
 
         // ===== 运行期状态 =====
@@ -683,11 +724,22 @@
             document.getElementById('system-sub-title').textContent = systemMeta.subTitle;
             document.title = systemMeta.mainTitle;
             document.getElementById('my-user-token-display').textContent = deviceToken || '获取中...';
+            applyFontSettings();
             const editBtn = document.getElementById('edit-title-btn');
             if (editBtn) {
                 if (isManager) editBtn.classList.remove('hidden');
                 else editBtn.classList.add('hidden');
             }
+        }
+
+        // 把管理员设置的字体 / 字号应用到整个页面（含所有正文与标题）。
+        // fontScale 通过调整根元素 html 的字号实现，Tailwind 的 rem 字号会整体缩放。
+        function applyFontSettings() {
+            const root = document.documentElement;
+            const scale = parseFloat(systemMeta.fontScale);
+            root.style.fontSize = (Number.isFinite(scale) && scale > 0 ? 16 * scale : 16) + 'px';
+            const family = String(systemMeta.fontFamily || '').trim();
+            document.body.style.fontFamily = family || '';
         }
 
         function renderManagerPanel() {
@@ -698,6 +750,14 @@
                     <button onclick="openRankManageModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
                         <i class="fa-solid fa-layer-group"></i>
                         <span>段位管理</span>
+                    </button>
+                    <button onclick="openFontModal()" class="bg-violet-600 hover:bg-violet-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="修改全站字体与字号">
+                        <i class="fa-solid fa-font"></i>
+                        <span>字体设置</span>
+                    </button>
+                    <button onclick="openCreateClanModal()" class="bg-lime-600 hover:bg-lime-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="新增自定义部落">
+                        <i class="fa-solid fa-circle-plus"></i>
+                        <span>新增部落</span>
                     </button>
                     <button onclick="openImportModal()" class="bg-teal-600 hover:bg-teal-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="把微信群的报名按固定格式粘贴进来，一键全部写入">
                         <i class="fa-solid fa-file-import"></i>
@@ -900,9 +960,85 @@
             } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
         }
 
+        // ===== 全站字体设置 =====
+        // 可选字体库：均为常见、终端大概率已安装的字体栈；「自定义」允许管理员手填。
+        const FONT_CHOICES = [
+            { label: '系统默认（推荐）', value: '' },
+            { label: '微软雅黑 Microsoft YaHei', value: "\"Microsoft YaHei\", \"微软雅黑\", sans-serif" },
+            { label: '苹方 PingFang SC', value: "\"PingFang SC\", \"苹方\", \"Microsoft YaHei\", sans-serif" },
+            { label: '思源黑体 Source Han Sans', value: "\"Source Han Sans SC\", \"Noto Sans CJK SC\", \"Microsoft YaHei\", sans-serif" },
+            { label: '黑体 SimHei', value: "\"SimHei\", \"黑体\", sans-serif" },
+            { label: '宋体 SimSun', value: "\"SimSun\", \"宋体\", serif" },
+            { label: '楷体 KaiTi', value: "\"KaiTi\", \"楷体\", serif" },
+            { label: '仿宋 FangSong', value: "\"FangSong\", \"仿宋\", serif" },
+            { label: '等宽字体 Monospace', value: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
+            { label: '自定义…', value: '__custom__' }
+        ];
+        const FONT_CUSTOM = '__custom__';
+
+        function openFontModal() {
+            if (!isManager) return;
+            const sel = document.getElementById('font-family-select');
+            const current = String(systemMeta.fontFamily || '');
+            const known = FONT_CHOICES.some(c => c.value === current && c.value !== FONT_CUSTOM);
+            sel.innerHTML = FONT_CHOICES.map(c =>
+                `<option value="${escapeAttr(c.value)}">${escapeHtml(c.label)}</option>`
+            ).join('');
+            const customInput = document.getElementById('font-family-custom');
+            if (current && !known) {
+                sel.value = FONT_CUSTOM;
+                customInput.value = current;
+            } else {
+                sel.value = current || '';
+                customInput.value = '';
+            }
+            customInput.classList.toggle('hidden', sel.value !== FONT_CUSTOM);
+            const scaleSel = document.getElementById('font-scale-select');
+            const scale = String(systemMeta.fontScale || '1');
+            scaleSel.value = Array.from(scaleSel.options).some(o => o.value === scale) ? scale : '1';
+            updateFontPreview();
+            scaleSel.onchange = updateFontPreview;
+            customInput.oninput = updateFontPreview;
+            document.getElementById('font-modal').classList.remove('hidden');
+        }
+        function closeFontModal() { document.getElementById('font-modal').classList.add('hidden'); }
+        function onFontFamilyChange() {
+            const sel = document.getElementById('font-family-select');
+            const customInput = document.getElementById('font-family-custom');
+            customInput.classList.toggle('hidden', sel.value !== FONT_CUSTOM);
+            if (sel.value === FONT_CUSTOM && !customInput.value) customInput.focus();
+            updateFontPreview();
+        }
+        function currentFontSelection() {
+            const sel = document.getElementById('font-family-select');
+            if (sel.value === FONT_CUSTOM) {
+                return document.getElementById('font-family-custom').value.trim();
+            }
+            return sel.value;
+        }
+        function updateFontPreview() {
+            const preview = document.getElementById('font-preview');
+            if (!preview) return;
+            const scale = parseFloat(document.getElementById('font-scale-select').value) || 1;
+            preview.style.fontFamily = currentFontSelection() || '';
+            preview.style.fontSize = (14 * scale) + 'px';
+        }
+        async function saveFontSettings() {
+            if (!isManager) return;
+            const fontFamily = currentFontSelection();
+            const fontScale = document.getElementById('font-scale-select').value;
+            try {
+                await api('/api/settings', { method: 'PUT', auth: true, body: { fontFamily, fontScale } });
+                closeFontModal();
+                await fetchState(true);
+                alert('字体设置已保存并同步至全群！');
+            } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
+        }
+
         function openEditClanModal(index) {
             if (!isManager) return;
             const clan = clans[index];
+            document.getElementById('edit-clan-modal-title').innerHTML = '<i class="fa-solid fa-sliders"></i> 修改部落联赛信息';
             document.getElementById('edit-clan-id').value = clan.id;
             document.getElementById('edit-clan-name').value = clan.name;
             document.getElementById('edit-clan-tag').value = clan.tag;
@@ -911,6 +1047,21 @@
             document.getElementById('edit-clan-capacity').value = String(clan.capacity);
             document.getElementById('edit-clan-time').value = clan.time;
             document.getElementById('edit-clan-requirement').value = clan.requirement;
+            document.getElementById('edit-clan-modal').classList.remove('hidden');
+        }
+
+        // 新增自定义部落：复用同一个弹窗，id 留空表示创建。
+        function openCreateClanModal() {
+            if (!isManager) return;
+            document.getElementById('edit-clan-modal-title').innerHTML = '<i class="fa-solid fa-circle-plus"></i> 新增自定义部落';
+            document.getElementById('edit-clan-id').value = '';
+            document.getElementById('edit-clan-name').value = '';
+            document.getElementById('edit-clan-tag').value = '';
+            document.getElementById('edit-clan-rank').value = '';
+            populateCategorySelect(rankOptions.length ? rankOptions[0].value : '');
+            document.getElementById('edit-clan-capacity').value = '30';
+            document.getElementById('edit-clan-time').value = '';
+            document.getElementById('edit-clan-requirement').value = '';
             document.getElementById('edit-clan-modal').classList.remove('hidden');
         }
 
@@ -935,16 +1086,33 @@
                 tag: document.getElementById('edit-clan-tag').value.trim(),
                 rank: document.getElementById('edit-clan-rank').value.trim(),
                 category: document.getElementById('edit-clan-category').value,
-                capacity: parseInt(document.getElementById('edit-clan-capacity').value),
+                capacity: parseInt(document.getElementById('edit-clan-capacity').value, 10),
                 time: document.getElementById('edit-clan-time').value.trim(),
                 requirement: document.getElementById('edit-clan-requirement').value.trim()
             };
+            const isCreate = !clanId;
             try {
-                await api('/api/clans/' + encodeURIComponent(clanId), { method: 'PUT', auth: true, body: data });
+                await api(isCreate ? '/api/clans' : '/api/clans/' + encodeURIComponent(clanId), {
+                    method: isCreate ? 'POST' : 'PUT', auth: true, body: data
+                });
                 closeEditClanModal();
                 await fetchState(true);
-                alert('部落信息已更新并同步至全群！');
+                alert(isCreate ? '新部落已创建并同步至全群！' : '部落信息已更新并同步至全群！');
             } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
+        }
+
+        // 删除整个部落（连同其报名记录），仅管理员可操作，二次确认。
+        async function deleteClan(index) {
+            if (!isManager) return;
+            const clan = clans[index];
+            if (!clan) return;
+            const count = clan.players.length + (clan.subs ? clan.subs.length : 0);
+            if (!confirm(`确定要删除部落「${clan.name}」吗？\n将同时移除该部落下的 ${count} 条报名记录，删除后不可恢复。`)) return;
+            try {
+                await api('/api/clans/' + encodeURIComponent(clan.id), { method: 'DELETE', auth: true });
+                await fetchState(true);
+                alert('部落已删除并同步至全群！');
+            } catch (e) { alert('删除失败：' + (e.data && e.data.error || e.message)); }
         }
 
         // ===== 段位遴选管理 =====
@@ -1140,7 +1308,8 @@
                 bindings: { btn: 'tab-btn-bindings', view: 'audit-bindings-view' },
                 legacy: { btn: 'tab-btn-legacy', view: 'audit-legacy-view' },
                 removed: { btn: 'tab-btn-removed', view: 'audit-removed-view' },
-                logs: { btn: 'tab-btn-logs', view: 'audit-logs-view' }
+                logs: { btn: 'tab-btn-logs', view: 'audit-logs-view' },
+                logins: { btn: 'tab-btn-logins', view: 'audit-logins-view' }
             };
             Object.keys(tabs).forEach(key => {
                 const btn = document.getElementById(tabs[key].btn);
@@ -1326,8 +1495,61 @@
                     `;
                 }).join('');
             }
+
+            // 4. 渲染「登入情况记录」：管理员登入（成功/失败）+ 访客访问本站记录
+            await renderLoginRecords();
         }
-        function closeHistoryModal() { document.getElementById('history-modal').classList.add('hidden'); }
+
+        // 拉取并渲染登入记录：管理员登入情况 + 其他访客访问记录的合并列表
+        async function renderLoginRecords() {
+            const container = document.getElementById('audit-logins-view');
+            if (!container) return;
+            container.innerHTML = `<div class="text-center py-8 text-xs text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-1"></i>加载登入记录中...</div>`;
+            let data;
+            try {
+                data = await api('/api/admin/login-records', { auth: true });
+            } catch (e) {
+                container.innerHTML = `<div class="text-center py-8 text-xs text-rose-400 bg-slate-900/40 rounded-xl border border-dashed border-rose-500/40">${escapeHtml(e.data && e.data.error || e.message || '加载失败')}</div>`;
+                return;
+            }
+            const summary = data.summary || {};
+            const records = Array.isArray(data.records) ? data.records : [];
+            const summaryHtml = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 text-[11px] flex flex-wrap gap-x-4 gap-y-1">
+                <span class="text-slate-400">管理员登入成功：<strong class="text-emerald-400">${summary.adminSuccess || 0}</strong></span>
+                <span class="text-slate-400">登入失败：<strong class="text-rose-400">${summary.adminFailed || 0}</strong></span>
+                <span class="text-slate-400">访客访问：<strong class="text-amber-400">${summary.visitorTotal || 0}</strong></span>
+                <span class="text-slate-400">独立访客IP：<strong class="text-sky-400">${summary.uniqueVisitorIps || 0}</strong></span>
+            </div>`;
+            if (records.length === 0) {
+                container.innerHTML = summaryHtml + `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60 space-y-2">
+                    <div>暂无登入记录</div>
+                    <div class="text-[10px] text-slate-600">管理员每次登录尝试、以及每位访客首次打开本站，都会记录在这里。</div>
+                </div>`;
+                return;
+            }
+            container.innerHTML = summaryHtml + '<div class="space-y-2 pt-1">' + records.map(rec => {
+                const isAdmin = rec.kind === 'admin';
+                const ok = Number(rec.success) === 1;
+                const badgeClass = isAdmin
+                    ? (ok ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40')
+                    : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+                const badgeText = isAdmin ? (ok ? '管理员登入' : '管理员登入失败') : '访客访问';
+                const icon = isAdmin ? (ok ? 'fa-user-shield' : 'fa-user-lock') : 'fa-user';
+                return `
+                    <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 text-xs space-y-1">
+                        <div class="flex justify-between items-center text-slate-400">
+                            <span class="font-mono text-amber-400"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(rec.time)}</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${badgeClass}"><i class="fa-solid ${icon} mr-1"></i>${badgeText}</span>
+                        </div>
+                        <div class="text-slate-200">${escapeHtml(rec.detail || '')}</div>
+                        <div class="text-[11px] text-slate-400 pt-1 border-t border-slate-700/40 space-y-0.5">
+                            <div>来源 IP：<strong class="font-mono text-sky-400">${escapeHtml(rec.ip || '未知')}</strong></div>
+                            <div class="truncate">设备信息：<span class="text-slate-500">${escapeHtml(rec.userAgent || '未知')}</span></div>
+                        </div>
+                    </div>
+                `;
+            }).join('') + '</div>';
+        }
 
         function getRankBadgeStyle(category) {
             const key = String(category || '');
@@ -1427,6 +1649,7 @@
                                 <span class="text-xs px-2.5 py-0.5 rounded-full border font-semibold ${getRankBadgeStyle(clan.category || clan.rank)}">${escapeHtml(clan.rank)}</span>
                                 <span class="text-xs font-mono text-slate-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-700 cursor-pointer hover:text-amber-400" onclick="copyText('${escapeQuotes(clan.tag)}')">${escapeHtml(clan.tag)} <i class="fa-regular fa-copy text-[10px]"></i></span>
                                 ${isManager ? `<button onclick="openEditClanModal(${index})" class="text-xs bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-400 px-2 py-0.5 rounded border border-slate-600 transition"><i class="fa-solid fa-pen-to-square"></i> 修改</button>` : ''}
+                                ${isManager ? `<button onclick="deleteClan(${index})" class="text-xs bg-slate-700 hover:bg-rose-600 hover:text-white text-rose-400 px-2 py-0.5 rounded border border-slate-600 transition" title="删除该部落"><i class="fa-solid fa-trash-can"></i> 删除</button>` : ''}
                             </div>
                             <p class="text-xs text-slate-400"><i class="fa-regular fa-clock text-amber-400 mr-1"></i>开战时间：${escapeHtml(clan.time)}</p>
                         </div>
