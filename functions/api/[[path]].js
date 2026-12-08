@@ -18,6 +18,10 @@ const ADMIN_LOG_TOKEN = "#ADMIN";
 const LOGIN_RECORD_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const LOGIN_RECORD_MAX_ROWS = 1000;
 const FONT_SCALE_VALUES = new Set(["0.9", "1", "1.1", "1.25", "1.5"]);
+// 全站文案自定义：管理员可改写页面上任意文字（键值对），让站点可被改造成任意用途。
+// 限制条目数与单条长度，避免被写入超大数据。
+const MAX_TEXT_ENTRIES = 400;
+const MAX_TEXT_VALUE = 500;
 // 微信批量导入写入的报名归属该标记：没有任何设备令牌能认领，
 // 因此只能由管理员维护（与系统预置名单一致）。
 const IMPORT_OWNER_TOKEN = "#SYS_PRESET";
@@ -54,6 +58,9 @@ const SIGNUP_RATE_LIMIT = 30;
 const SIGNUP_RATE_WINDOW_MS = 10 * 60 * 1000;
 const DEVICE_RATE_LIMIT = 30;
 const DEVICE_RATE_WINDOW_MS = 10 * 60 * 1000;
+// 访客每次打开页面都会上报一次访问（/api/visit），阈值放宽以免正常刷新被限流。
+const VISIT_RATE_LIMIT = 60;
+const VISIT_RATE_WINDOW_MS = 10 * 60 * 1000;
 
 // 异常大数据使用告警阈值（用于通知管理员）
 const ALERT_ENTRIES_24H = 200;   // 24 小时内新增报名超过该值 → 疑似异常刷量
@@ -217,22 +224,70 @@ async function registerDeviceToken(db, token) {
   ).run();
 }
 
+// 自愈建表：线上 D1 若尚未执行 migrations（例如 0004 未跑），
+// 首次请求时自动补建缺失的表，避免「登入记录」等新功能因缺表而静默失效。
+// 只建表、不写种子数据（种子的 0001 仍需按 README 手动执行）；每个 isolate 只跑一次。
+const schemaEnsuredDbs = new WeakSet();
+const SCHEMA_DDL = [
+  "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS clans (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, name TEXT NOT NULL, tag TEXT NOT NULL, rank TEXT NOT NULL, category TEXT NOT NULL, capacity INTEGER NOT NULL, time TEXT NOT NULL, requirement TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, clan_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_entries_clan ON entries(clan_id, role, created_at)",
+  "CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, type TEXT NOT NULL, clan TEXT NOT NULL, details TEXT NOT NULL, operator TEXT NOT NULL, token TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS device_tokens (token TEXT PRIMARY KEY, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS archives (id INTEGER PRIMARY KEY AUTOINCREMENT, period TEXT NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS rate_limits (scope TEXT NOT NULL, ip TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (scope, ip))",
+  "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
+  "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
+  "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)"
+];
+async function ensureSchema(db) {
+  if (!db || schemaEnsuredDbs.has(db)) return;
+  schemaEnsuredDbs.add(db);
+  try {
+    await db.batch(SCHEMA_DDL.map(sql => db.prepare(sql)));
+  } catch (error) {
+    console.warn("ensureSchema failed:", error && error.message);
+  }
+  // 旧版 0004 建的 login_records 没有 token 列，补一列用于按设备令牌绑定身份。
+  // 列已存在 / 表不可用时抛错，忽略即可。
+  try {
+    await stmt(db, "ALTER TABLE login_records ADD COLUMN token TEXT NOT NULL DEFAULT ''").run();
+  } catch (error) { /* 忽略：列已存在 */ }
+}
+
 // 写入一条登入记录（管理员登录 / 访客访问）。
+// token 记录设备令牌，用于把「谁登入」与「谁报名 / 改了什么」绑定起来。
 // 任何失败都不影响主流程：迁移未执行、表不存在时静默跳过。
-async function recordLoginRecord(db, request, { kind, success = 1, detail = "" }) {
+async function recordLoginRecord(db, request, { kind, success = 1, detail = "", token = "" }) {
+  const values = [
+    Date.now(),
+    kind,
+    success ? 1 : 0,
+    clientIp(request),
+    String(request.headers.get("user-agent") || "").slice(0, 300),
+    String(detail || "").slice(0, 300),
+    String(token || "").slice(0, 64)
+  ];
   try {
     await stmt(
       db,
-      "INSERT INTO login_records(time, kind, success, ip, user_agent, detail) VALUES(?, ?, ?, ?, ?, ?)",
-      Date.now(),
-      kind,
-      success ? 1 : 0,
-      clientIp(request),
-      String(request.headers.get("user-agent") || "").slice(0, 300),
-      String(detail || "").slice(0, 300)
+      "INSERT INTO login_records(time, kind, success, ip, user_agent, detail, token) VALUES(?, ?, ?, ?, ?, ?, ?)",
+      ...values
     ).run();
   } catch (error) {
-    console.warn("login_records unavailable, skipping record:", error && error.message);
+    // 极老的表可能没有 token 列：退回写 6 列，保证记录不丢。
+    try {
+      await stmt(
+        db,
+        "INSERT INTO login_records(time, kind, success, ip, user_agent, detail) VALUES(?, ?, ?, ?, ?, ?)",
+        ...values.slice(0, 6)
+      ).run();
+    } catch (error2) {
+      console.warn("login_records unavailable, skipping record:", error2 && error2.message);
+    }
   }
 }
 
@@ -283,7 +338,7 @@ async function estimateUsageBytes(db) {
     safe(`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(COALESCE(ip,''))), 0) AS text_bytes FROM login_attempts`),
     safe(`SELECT COUNT(*) AS n,
       COALESCE(SUM(LENGTH(COALESCE(kind,'')) + LENGTH(COALESCE(ip,'')) + LENGTH(COALESCE(user_agent,''))
-        + LENGTH(COALESCE(detail,''))), 0) AS text_bytes FROM login_records`),
+        + LENGTH(COALESCE(detail,'')) + LENGTH(COALESCE(token,''))), 0) AS text_bytes FROM login_records`),
     safe(`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(COALESCE(scope,'')) + LENGTH(COALESCE(ip,''))), 0) AS text_bytes FROM rate_limits`),
     safe(`SELECT COUNT(*) AS n,
       COALESCE(SUM(LENGTH(COALESCE(id,'')) + LENGTH(COALESCE(name,'')) + LENGTH(COALESCE(tag,''))
@@ -862,11 +917,26 @@ async function saveChange(db, change, log) {
   return results[0]?.meta?.changes || 0;
 }
 
+// 解析 settings.texts：返回「键 -> 覆盖文本」的对象，异常或空值一律回落为 {}。
+function parseTexts(raw) {
+  try {
+    const value = JSON.parse(raw || "{}");
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const clean = {};
+    for (const [key, text] of Object.entries(value)) {
+      if (typeof text === "string" && text) clean[String(key).slice(0, 60)] = text.slice(0, MAX_TEXT_VALUE);
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
 async function buildState(db, request) {
   const token = await adminToken(request, db);
   const device = deviceToken(request);
   const [settings, clanRows, entryRows] = await Promise.all([
-    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'rev')"),
+    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev')"),
     all(db, "SELECT * FROM clans ORDER BY sort ASC"),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
@@ -893,7 +963,8 @@ async function buildState(db, request) {
       mainTitle: setting.mainTitle || "",
       subTitle: setting.subTitle || "",
       fontFamily: setting.fontFamily || "",
-      fontScale: setting.fontScale || "1"
+      fontScale: setting.fontScale || "1",
+      texts: parseTexts(setting.texts)
     },
     rankOptions: JSON.parse(setting.rankOptions || "[]"),
     clans: clanRows.map(clan => {
@@ -978,6 +1049,7 @@ async function handle(request, env) {
   const path = url.pathname;
   const method = request.method.toUpperCase();
   const db = env.DB;
+  await ensureSchema(db);
 
   if (path === "/api/device") {
     if (method !== "POST") return json({ error: "method" }, 405);
@@ -987,9 +1059,31 @@ async function handle(request, env) {
     // 记录签发过的令牌，报名/修改时据此校验，杜绝伪造令牌制造垃圾数据。
     try { await registerDeviceToken(db, token); }
     catch (error) { console.warn("registerDeviceToken failed:", error && error.message); }
-    // 记录一次「访客访问本站」（每次新设备首次打开页面会领取令牌）。
-    await recordLoginRecord(db, request, { kind: "visitor", success: 1, detail: `领取设备令牌 ${token}` });
+    // 记录一次「访客首次访问本站并领取令牌」。
+    await recordLoginRecord(db, request, { kind: "visitor", success: 1, detail: `领取设备令牌 ${token}`, token });
     return json({ deviceToken: token });
+  }
+
+  // 每次打开页面都会调用：把「设备令牌 → 身份」与访问行为记入登入记录，
+  // 让管理员能看到谁在什么时候访问、对应哪个设备令牌（旧实现只记录首次领取令牌）。
+  if (path === "/api/visit") {
+    if (method !== "POST") return json({ error: "method" }, 405);
+    const rate = await checkRateLimit(db, request, "visit", VISIT_RATE_LIMIT, VISIT_RATE_WINDOW_MS);
+    if (rate.exceeded) return json({ ok: false, error: "请求过于频繁，请稍后再试" }, 429);
+    const admin = await adminToken(request, db);
+    const device = await validDeviceToken(db, request);
+    const detail = admin
+      ? `管理员会话访问本站${device ? `（设备 ${device}）` : ""}`
+      : device
+        ? `访客访问本站（设备 ${device}）`
+        : "访客访问本站（未携带设备令牌）";
+    await recordLoginRecord(db, request, {
+      kind: "visitor",
+      success: 1,
+      detail,
+      token: device || ""
+    });
+    return json({ ok: true });
   }
 
   if (path === "/api/admin/setup/status") {
@@ -1099,7 +1193,7 @@ async function handle(request, env) {
     try {
       rows = await all(
         db,
-        "SELECT time, kind, success, ip, user_agent, detail FROM login_records ORDER BY id DESC LIMIT ?",
+        "SELECT time, kind, success, ip, user_agent, detail, token FROM login_records ORDER BY id DESC LIMIT ?",
         LOGIN_RECORD_MAX_ROWS
       );
     } catch (error) {
@@ -1114,7 +1208,8 @@ async function handle(request, env) {
       adminSuccess: adminRows.filter(row => row.success).length,
       adminFailed: adminRows.filter(row => !row.success).length,
       visitorTotal: visitorRows.length,
-      uniqueVisitorIps: new Set(visitorRows.map(row => row.ip)).size
+      uniqueVisitorIps: new Set(visitorRows.map(row => row.ip)).size,
+      uniqueDevices: new Set(visitorRows.map(row => row.token).filter(Boolean)).size
     };
     return json({
       summary,
@@ -1124,7 +1219,8 @@ async function handle(request, env) {
         success: !!row.success,
         ip: row.ip,
         userAgent: row.user_agent,
-        detail: row.detail
+        detail: row.detail,
+        token: row.token || ""
       }))
     });
   }
@@ -1487,6 +1583,17 @@ async function handle(request, env) {
       const scale = String(body.fontScale || "1");
       updates.push(["fontScale", FONT_SCALE_VALUES.has(scale) ? scale : "1"]);
       labels.push("字号");
+    }
+    // 全站文案：整包替换。空字符串表示恢复默认（不写入该键）。
+    if (body.texts && typeof body.texts === "object" && !Array.isArray(body.texts)) {
+      const entries = Object.entries(body.texts).slice(0, MAX_TEXT_ENTRIES);
+      const clean = {};
+      for (const [key, value] of entries) {
+        const text = String(value == null ? "" : value).slice(0, MAX_TEXT_VALUE);
+        if (text) clean[String(key).slice(0, 60)] = text;
+      }
+      updates.push(["texts", JSON.stringify(clean)]);
+      labels.push("文案");
     }
     if (!updates.length) return json({ error: "没有需要更新的内容" }, 400);
     const statements = updates.map(([key, value]) =>

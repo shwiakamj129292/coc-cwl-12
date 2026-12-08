@@ -37,6 +37,10 @@ const ADMIN_LOG_TOKEN = '#ADMIN';
 const LOGIN_RECORD_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const LOGIN_RECORD_MAX_ROWS = 1000;
 const FONT_SCALE_VALUES = new Set(['0.9', '1', '1.1', '1.25', '1.5']);
+// 全站文案自定义：管理员可改写页面上任意文字（键值对），让站点可被改造成任意用途。
+// 限制条目数与单条长度，避免被写入超大数据。
+const MAX_TEXT_ENTRIES = 400;
+const MAX_TEXT_VALUE = 500;
 // 微信批量导入写入的报名归属该标记：没有任何设备令牌能认领，
 // 因此只能由管理员维护（与系统预置名单一致）。
 const IMPORT_OWNER_TOKEN = '#SYS_PRESET';
@@ -94,11 +98,14 @@ db.exec(`
     success INTEGER NOT NULL,
     ip TEXT NOT NULL,
     user_agent TEXT NOT NULL,
-    detail TEXT NOT NULL
+    detail TEXT NOT NULL,
+    token TEXT NOT NULL DEFAULT ''
   );
   CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time);
   CREATE INDEX IF NOT EXISTS idx_entries_clan ON entries(clan_id, role, created_at);
 `);
+// 兼容已建过旧版（无 token 列）表的数据库：补上 token 列；列已存在时报错，忽略即可。
+try { db.exec('ALTER TABLE login_records ADD COLUMN token TEXT NOT NULL DEFAULT \'\''); } catch (e) { /* 列已存在 */ }
 
 const DEFAULT_RANKS = [
   { value: '冠军3', label: '冠军3', color: 'rose' },
@@ -160,12 +167,14 @@ function addLog(type, clan, details, operator, token) {
 }
 
 // 记录一次登入事件（管理员登录成功/失败，或访客访问本站）。
+// token 记录设备令牌，用于把「谁登入」与「谁报名 / 改了什么」绑定起来。
 // fail-open：表不存在或写入异常时静默跳过，不影响正常登录/报名。
-function recordLoginRecord(req, kind, success, detail) {
+function recordLoginRecord(req, kind, success, detail, token = '') {
   try {
-    db.prepare('INSERT INTO login_records(time, kind, success, ip, user_agent, detail) VALUES(?,?,?,?,?,?)')
+    db.prepare('INSERT INTO login_records(time, kind, success, ip, user_agent, detail, token) VALUES(?,?,?,?,?,?,?)')
       .run(Date.now(), kind, success ? 1 : 0, requestIp(req),
-        String(req.headers['user-agent'] || '').slice(0, 300), String(detail || '').slice(0, 300));
+        String(req.headers['user-agent'] || '').slice(0, 300), String(detail || '').slice(0, 300),
+        String(token || '').slice(0, 64));
   } catch (e) {
     console.warn('login_records 写入失败，已跳过:', e && e.message);
   }
@@ -479,6 +488,21 @@ function ipRateLimited(scope, ip, limit, windowMs) {
 // ---------------------------------------------------------------------------
 // 状态读取
 // ---------------------------------------------------------------------------
+// 解析 settings.texts：返回「键 -> 覆盖文本」的对象，异常或空值一律回落为 {}。
+function parseTexts(raw) {
+  try {
+    const value = JSON.parse(raw || '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const clean = {};
+    for (const [key, text] of Object.entries(value)) {
+      if (typeof text === 'string' && text) clean[String(key).slice(0, 60)] = text.slice(0, MAX_TEXT_VALUE);
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
 function buildState(req) {
   const admin = !!getAdminToken(req);
   const device = getDeviceToken(req);
@@ -508,7 +532,8 @@ function buildState(req) {
       mainTitle: getSetting('mainTitle', ''),
       subTitle: getSetting('subTitle', ''),
       fontFamily: getSetting('fontFamily', ''),
-      fontScale: getSetting('fontScale', '1')
+      fontScale: getSetting('fontScale', '1'),
+      texts: parseTexts(getSetting('texts', '{}'))
     },
     rankOptions: JSON.parse(getSetting('rankOptions', '[]')),
     clans
@@ -571,8 +596,26 @@ const server = http.createServer(async (req, res) => {
       }
       const token = '#U-' + crypto.randomBytes(8).toString('hex').toUpperCase();
       registerDeviceToken(token);
-      recordLoginRecord(req, 'visitor', 1, `领取设备令牌 ${token}`);
+      recordLoginRecord(req, 'visitor', 1, `领取设备令牌 ${token}`, token);
       return sendJson(res, 200, { deviceToken: token });
+    }
+
+    // 每次打开页面都会调用：把「设备令牌 → 身份」与访问行为记入登入记录，
+    // 让管理员能看到谁在什么时候访问、对应哪个设备令牌（旧实现只记录首次领取令牌）。
+    if (p === '/api/visit' && method === 'POST') {
+      if (ipRateLimited('visit', requestIp(req), 60, 10 * 60 * 1000)) {
+        return sendJson(res, 429, { ok: false, error: '请求过于频繁，请稍后再试' });
+      }
+      const admin = !!getAdminToken(req);
+      const candidate = getDeviceToken(req);
+      const device = candidate && isValidDeviceToken(candidate) ? candidate : '';
+      const detail = admin
+        ? `管理员会话访问本站${device ? `（设备 ${device}）` : ''}`
+        : device
+          ? `访客访问本站（设备 ${device}）`
+          : '访客访问本站（未携带设备令牌）';
+      recordLoginRecord(req, 'visitor', 1, detail, device);
+      return sendJson(res, 200, { ok: true });
     }
 
     // ---------- 管理端登录 ----------
@@ -728,7 +771,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/login-records' && method === 'GET') {
       let rows = [];
       try {
-        rows = db.prepare('SELECT time, kind, success, ip, user_agent, detail FROM login_records ORDER BY id DESC LIMIT ?')
+        rows = db.prepare('SELECT time, kind, success, ip, user_agent, detail, token FROM login_records ORDER BY id DESC LIMIT ?')
           .all(LOGIN_RECORD_MAX_ROWS);
       } catch (e) { rows = []; }
       const adminRows = rows.filter(r => r.kind === 'admin');
@@ -738,7 +781,8 @@ const server = http.createServer(async (req, res) => {
         adminSuccess: adminRows.filter(r => r.success).length,
         adminFailed: adminRows.filter(r => !r.success).length,
         visitorTotal: visitorRows.length,
-        uniqueVisitorIps: new Set(visitorRows.map(r => r.ip)).size
+        uniqueVisitorIps: new Set(visitorRows.map(r => r.ip)).size,
+        uniqueDevices: new Set(visitorRows.map(r => r.token).filter(Boolean)).size
       };
       return sendJson(res, 200, {
         summary,
@@ -748,7 +792,8 @@ const server = http.createServer(async (req, res) => {
           success: !!r.success,
           ip: r.ip,
           userAgent: r.user_agent,
-          detail: r.detail
+          detail: r.detail,
+          token: r.token || ''
         }))
       });
     }
@@ -789,6 +834,16 @@ const server = http.createServer(async (req, res) => {
         const scale = String(body.fontScale || '1');
         setSetting('fontScale', FONT_SCALE_VALUES.has(scale) ? scale : '1');
         labels.push('字号');
+      }
+      // 全站文案：整包替换。空字符串表示恢复默认（不写入该键）。
+      if (body.texts && typeof body.texts === 'object' && !Array.isArray(body.texts)) {
+        const clean = {};
+        for (const [key, value] of Object.entries(body.texts).slice(0, MAX_TEXT_ENTRIES)) {
+          const text = String(value == null ? '' : value).slice(0, MAX_TEXT_VALUE);
+          if (text) clean[String(key).slice(0, 60)] = text;
+        }
+        setSetting('texts', JSON.stringify(clean));
+        labels.push('文案');
       }
       if (!labels.length) return sendJson(res, 400, { error: '没有需要更新的内容' });
       addLog('EDIT', '全局设置', `更新全局设置（${labels.join('、')}）`, '管理员', ADMIN_LOG_TOKEN);
