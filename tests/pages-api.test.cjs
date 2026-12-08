@@ -31,11 +31,13 @@ class TestStatement {
 }
 
 class TestD1 {
-  constructor() {
+  // skip：要跳过的迁移文件名列表，用于模拟线上漏执行某个迁移的数据库。
+  constructor(skip = []) {
     this.database = new DatabaseSync(":memory:");
     const migrationsDir = path.join(__dirname, "../migrations");
     const migrations = fs.readdirSync(migrationsDir)
       .filter(name => name.endsWith(".sql"))
+      .filter(name => !skip.includes(name))
       .sort();
     for (const name of migrations) {
       this.database.exec(fs.readFileSync(path.join(migrationsDir, name), "utf8"));
@@ -1124,6 +1126,47 @@ test("admin can customize the global font and it is exposed in state meta", asyn
   assert.equal(response.status, 400);
 });
 
+test("admin can override site-wide texts and they are exposed in state meta", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "texts-password-2026" };
+  const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.30" },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD })
+  }));
+  const adminHeaders = { authorization: `Bearer ${login.adminToken}`, "content-type": "application/json" };
+
+  // 非管理员不能改文案。
+  let response = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ texts: { "footer.button": "破解" } })
+  });
+  assert.equal(response.status, 403);
+
+  response = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ texts: { "footer.button": "下载手册", "empty.key": "" } })
+  });
+  assert.equal(response.status, 200);
+
+  let state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.equal(state.meta.texts["footer.button"], "下载手册");
+  assert.equal(Object.hasOwn(state.meta.texts, "empty.key"), false, "空文案不应写入");
+
+  // 单条长度超限应被截断为 500 字；整包替换会清掉未随本次提交的旧键。
+  response = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ texts: { "long.key": "长".repeat(600) } })
+  });
+  assert.equal(response.status, 200);
+  state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.equal(state.meta.texts["long.key"].length, 500);
+  assert.equal(Object.hasOwn(state.meta.texts, "footer.button"), false);
+});
+
 test("admin can add and delete custom clans with an unlimited main capacity", async () => {
   const { onRequest } = await import(workerUrl);
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "clan-password-2026" };
@@ -1226,4 +1269,64 @@ test("login records capture admin logins and visitor access for admins", async (
   assert.ok(data.records.some(rec => rec.kind === "admin" && rec.success === false));
   assert.ok(data.records.some(rec => rec.kind === "visitor" && rec.success === true));
   assert.ok(data.records.every(rec => typeof rec.time === "string" && rec.time.length > 0));
+});
+
+test("/api/visit records every visit and binds the visitor's device token", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "visit-password-2026" };
+
+  // 领取设备令牌。
+  const token = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.210" }
+  }))).deviceToken;
+
+  // 同一设备令牌连续访问两次：每次都应有记录（修复前只在首次领取令牌时记录）。
+  for (let i = 0; i < 2; i += 1) {
+    const response = await runApi(onRequest, env, "/api/visit", {
+      method: "POST",
+      headers: { "x-device-token": token, "cf-connecting-ip": "203.0.113.210" }
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await readJson(response)).ok, true);
+  }
+
+  const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.211" },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD })
+  }));
+  const data = await readJson(await runApi(onRequest, env, "/api/admin/login-records", {
+    headers: { authorization: `Bearer ${login.adminToken}` }
+  }));
+
+  // 领取令牌 1 次 + 访问 2 次 = 至少 3 条带该设备令牌的访客记录。
+  const visits = data.records.filter(rec => rec.kind === "visitor" && rec.token === token);
+  assert.ok(visits.length >= 3, "每次访问都应留下记录并带上设备令牌");
+  assert.ok(data.summary.uniqueDevices >= 1, "汇总应统计独立设备数");
+});
+
+test("Worker self-creates login_records when the 0004 migration was not run", async () => {
+  const { onRequest } = await import(workerUrl);
+  // 只跑 0001~0003，模拟线上漏执行 0004 的数据库；Worker 应自动补建 login_records。
+  const env = { DB: new TestD1(["0004_login_records.sql"]), ADMIN_PASSWORD: "selfheal-password-2026" };
+
+  const token = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.220" }
+  }))).deviceToken;
+  assert.ok(token);
+
+  const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.221" },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD })
+  }));
+  const data = await readJson(await runApi(onRequest, env, "/api/admin/login-records", {
+    headers: { authorization: `Bearer ${login.adminToken}` }
+  }));
+
+  assert.ok(data.summary.adminSuccess >= 1, "自动补建的表应记录管理员登录");
+  assert.ok(data.summary.visitorTotal >= 1, "自动补建的表应记录访客访问");
+  assert.ok(data.records.some(rec => rec.token === token), "登入记录应带设备令牌");
 });

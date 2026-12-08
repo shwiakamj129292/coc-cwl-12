@@ -5,7 +5,7 @@
 ## Workers Git 部署
 
 1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/)，进入 **Workers & Pages → D1 SQL Database**，新建数据库 `coc-cwl-signup`。
-2. 打开新数据库的 **Console**，按顺序执行 `0001_init.sql`、`0002_storage_and_limits.sql`、`0003_redact_admin_session_logs.sql`，每项只执行一次。初始化数据包含 7 个部落和 44 条旧报名；后两个迁移用于启用令牌登记、IP 限流并清理旧日志。
+2. 打开新数据库的 **Console**，按顺序执行 `0001_init.sql`、`0002_storage_and_limits.sql`、`0003_redact_admin_session_logs.sql`、`0004_login_records.sql`，每项只执行一次。初始化数据包含 7 个部落和 44 条旧报名；后几个迁移用于启用令牌登记、IP 限流、清理旧日志并记录登入情况。
 3. 进入 **Workers & Pages → Create application → Connect to Git**，选择本仓库和要部署的分支，使用 Workers Builds（不是 Pages）。
 4. 构建设置使用 `npm run build`，部署命令使用 `npx wrangler deploy`。预览构建也使用 `npm run build`；仓库中的 `wrangler.jsonc` 会提供 Worker 入口、静态资源和 D1 绑定配置，输出目录为 `dist`。
 5. D1 绑定由 `wrangler.jsonc` 的 `d1_databases` 统一声明（绑定名 `DB`、数据库名 `coc-cwl-signup`）。部署前请把其中的 `database_id` 改成第 1 步新建数据库显示的 ID；`npx wrangler deploy` 会自动带上该绑定，**无需**在 Dashboard 的 **Settings → Bindings** 再手动添加。
@@ -24,10 +24,13 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒管理员。
 每次清理还会顺带删除**已过期的管理员会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
 
-首次部署新数据库时，按 `0001`、`0002`、`0003` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
+首次部署新数据库时，按 `0001`、`0002`、`0003`、`0004` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
 
 1. [migrations/0002_storage_and_limits.sql](migrations/0002_storage_and_limits.sql)：创建 `device_tokens`（设备令牌签发登记）与 `rate_limits`（报名 / 取令牌的 IP 限速）并回填旧报名已绑定令牌。
 2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的管理员会话令牌。
+3. [migrations/0004_login_records.sql](migrations/0004_login_records.sql)：创建 `login_records`（管理员登录 + 访客访问记录，含设备令牌），供管理端「登入记录」查看。**未执行时登入记录会一直为空。**
+
+> 从本版本起 Worker 会在首次请求时**自动补建缺失的表**（仅建表、不含种子数据），因此 `0004` 即使漏跑也不会导致「登入记录」失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
 
 可在 D1 控制台 **Console** 粘贴 SQL 执行，或在首次部署时运行：
 
@@ -35,6 +38,7 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0001_init.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0002_storage_and_limits.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0003_redact_admin_session_logs.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0004_login_records.sql
 ```
 
 每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**未执行 `0002` 时，令牌登记与 IP 限流会降级放行**，因此不要把代码中的限流视为已生效，直到确认迁移完成。

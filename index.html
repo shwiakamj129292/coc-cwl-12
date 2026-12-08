@@ -9,6 +9,12 @@
     <style>
         body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
         .hidden { display: none !important; }
+        /* 全站文案编辑：进入编辑模式后，可编辑文字会被虚线框标出，点击即可修改 */
+        body.text-edit-mode [data-t],
+        body.text-edit-mode [data-t-ph] { outline: 1px dashed rgba(245, 158, 11, .85); outline-offset: 2px; border-radius: 3px; cursor: pointer; }
+        body.text-edit-mode [data-t]:hover,
+        body.text-edit-mode [data-t-ph]:hover { outline-style: solid; background-color: rgba(245, 158, 11, .12); }
+        body.text-edit-mode [data-t]::after { content: " ✎"; color: #f59e0b; font-size: .8em; }
     </style>
 </head>
 <body class="min-h-screen pb-12">
@@ -43,7 +49,7 @@
             <div class="flex items-center space-x-2">
                 <button onclick="openExportModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
                     <i class="fa-solid fa-copy"></i>
-                    <span>生成群简报</span>
+                    <span data-t="export.button.header">生成群简报</span>
                 </button>
                 <div id="manager-control-panel" class="flex items-center space-x-2"></div>
             </div>
@@ -57,7 +63,7 @@
             <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
                     <h2 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
-                        <i class="fa-solid fa-filter text-amber-400"></i> 按段位筛选部落：
+                        <i class="fa-solid fa-filter text-amber-400"></i> <span data-t="filter.heading">按段位筛选部落：</span>
                     </h2>
                     <div id="filter-buttons" class="flex flex-wrap gap-2 mt-2"></div>
                 </div>
@@ -68,7 +74,7 @@
                             <i class="fa-solid fa-spinner fa-spin"></i> 正在连接服务器...
                         </span>
                         <button onclick="manualRefresh()" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded transition" title="立即从云端刷新">
-                            <i class="fa-solid fa-arrows-rotate"></i> 刷新
+                            <i class="fa-solid fa-arrows-rotate"></i> <span data-t="sync.refresh">刷新</span>
                         </button>
                     </div>
                 </div>
@@ -77,10 +83,10 @@
             <div class="text-[11px] text-slate-300 bg-slate-900/70 px-3 py-2 rounded-lg border border-slate-700/70 flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                     <i class="fa-solid fa-fingerprint text-emerald-400"></i>
-                    <span>我的专属认证符号：<strong id="my-user-token-display" class="font-mono text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-500/30">加载中...</strong></span>
-                    <button onclick="copyMyToken()" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded border border-slate-600" title="复制认证码（可用于换手机找回权限）">复制</button>
+                    <span><span data-t="token.label">我的专属认证符号：</span><strong id="my-user-token-display" class="font-mono text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-500/30">加载中...</strong></span>
+                    <button onclick="copyMyToken()" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded border border-slate-600" title="复制认证码（可用于换手机找回权限）"><span data-t="token.copy">复制</span></button>
                 </div>
-                <span class="text-slate-400">你报名的所有大小号均自动绑定此符号，仅你本人与管理员可修改</span>
+                <span class="text-slate-400" data-t="token.hint">你报名的所有大小号均自动绑定此符号，仅你本人与管理员可修改</span>
             </div>
         </div>
 
@@ -89,13 +95,13 @@
 
         <!-- Bottom Share Box -->
         <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center space-y-4 shadow-xl">
-            <h3 class="text-lg font-bold text-amber-400"><i class="fa-solid fa-shield-cat"></i> 专属认证隔离 · 防篡改多号绑定</h3>
-            <p class="text-xs text-slate-300 leading-relaxed max-w-xl mx-auto">
+            <h3 class="text-lg font-bold text-amber-400"><i class="fa-solid fa-shield-cat"></i> <span data-t="footer.heading">专属认证隔离 · 防篡改多号绑定</span></h3>
+            <p class="text-xs text-slate-300 leading-relaxed max-w-xl mx-auto" data-t="footer.desc">
                 系统已为每位群友自动生成唯一识别符号。你报名的所有大号、小号都会归集在你的符号名下，别人无法修改你的信息；管理员可在后台查看所有成员的绑定清单与完整操作记录。
             </p>
             <div class="flex justify-center gap-3">
                 <button onclick="openExportModal()" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-6 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-2">
-                    <i class="fa-solid fa-square-poll-horizontal"></i> 生成微信群简报文本
+                    <i class="fa-solid fa-square-poll-horizontal"></i> <span data-t="footer.button">生成微信群简报文本</span>
                 </button>
             </div>
         </div>
@@ -111,31 +117,31 @@
             <form id="signup-form" onsubmit="handleSignup(event)" class="space-y-4">
                 <input type="hidden" id="modal-clan-index">
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">报名位置类型：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="signup.role.label">报名位置类型：</label>
                     <div class="grid grid-cols-2 gap-2">
                         <label class="cursor-pointer">
                             <input type="radio" name="signup-role" id="role-main" value="main" class="peer sr-only" checked>
                             <div class="text-center py-2 px-3 rounded-xl border border-slate-700 bg-slate-800 text-slate-300 text-xs font-semibold peer-checked:bg-amber-500 peer-checked:text-slate-900 peer-checked:border-amber-500 transition">
-                                <i class="fa-solid fa-swords mr-1"></i> 正选名额
+                                <i class="fa-solid fa-swords mr-1"></i> <span data-t="signup.role.main">正选名额</span>
                             </div>
                         </label>
                         <label class="cursor-pointer">
                             <input type="radio" name="signup-role" id="role-sub" value="sub" class="peer sr-only">
                             <div class="text-center py-2 px-3 rounded-xl border border-slate-700 bg-slate-800 text-slate-300 text-xs font-semibold peer-checked:bg-sky-500 peer-checked:text-slate-900 peer-checked:border-sky-500 transition">
-                                <i class="fa-solid fa-user-clock mr-1"></i> 替补席位
+                                <i class="fa-solid fa-user-clock mr-1"></i> <span data-t="signup.role.sub">替补席位</span>
                             </div>
                         </label>
                     </div>
                     <p id="role-hint" class="text-[11px] text-amber-400/90 mt-1.5 hidden"></p>
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">游戏昵称 / 角色名：</label>
-                    <input type="text" id="player-name" required placeholder="例如：永恒星河" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="signup.name.label">游戏昵称 / 角色名：</label>
+                    <input type="text" id="player-name" required data-t-ph="signup.name.placeholder" placeholder="例如：永恒星河" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">大本营等级 (可选)：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="signup.th.label">大本营等级 (可选)：</label>
                     <select id="player-th" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-                        <option value="">不标注大本</option>
+                        <option value="" data-t="signup.th.none">不标注大本</option>
                         <option value="19本">19本</option>
                         <option value="18本">18本</option>
                         <option value="17本">17本</option>
@@ -148,8 +154,8 @@
                     <p id="modal-clan-time"></p>
                 </div>
                 <div class="flex space-x-3 pt-2">
-                    <button type="button" onclick="closeModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                    <button type="submit" id="submit-signup-btn" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">确认报名并绑定</button>
+                    <button type="button" onclick="closeModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                    <button type="submit" id="submit-signup-btn" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="signup.submit">确认报名并绑定</button>
                 </div>
             </form>
         </div>
@@ -159,7 +165,7 @@
     <div id="edit-my-signup-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-user-pen"></i> 修改或取消报名信息</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-user-pen"></i> <span data-t="edit.signup.title">修改或取消报名信息</span></h3>
                 <button onclick="closeEditMySignupModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div id="edit-owner-badge-box" class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-xs text-emerald-300">
@@ -171,11 +177,11 @@
                 <input type="hidden" id="edit-my-old-entry">
                 <input type="hidden" id="edit-my-role">
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">修改后的游戏昵称 / 角色名：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="edit.signup.name.label">修改后的游戏昵称 / 角色名：</label>
                     <input type="text" id="edit-my-player-name" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">修改后的大本营等级：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="edit.signup.th.label">修改后的大本营等级：</label>
                     <select id="edit-my-player-th" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
                         <option value="">不标注大本</option>
                         <option value="19本">19本</option>
@@ -186,9 +192,9 @@
                     </select>
                 </div>
                 <div class="flex flex-col gap-2 pt-2">
-                    <button type="submit" id="save-edit-btn" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存修改</button>
-                    <button type="button" id="delete-edit-btn" onclick="handleDeleteMySignup()" class="w-full bg-rose-600/80 hover:bg-rose-500 text-white py-2 rounded-xl text-xs font-medium transition">取消此报名（退赛）</button>
-                    <button type="button" onclick="closeEditMySignupModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 rounded-xl text-xs font-medium transition">返回</button>
+                    <button type="submit" id="save-edit-btn" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="edit.signup.save">保存修改</button>
+                    <button type="button" id="delete-edit-btn" onclick="handleDeleteMySignup()" class="w-full bg-rose-600/80 hover:bg-rose-500 text-white py-2 rounded-xl text-xs font-medium transition" data-t="edit.signup.delete">取消此报名（退赛）</button>
+                    <button type="button" onclick="closeEditMySignupModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 rounded-xl text-xs font-medium transition" data-t="edit.signup.back">返回</button>
                 </div>
             </form>
         </div>
@@ -198,21 +204,21 @@
     <div id="edit-title-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-pen-to-square"></i> 修改本月联赛标题</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-pen-to-square"></i> <span data-t="edit.title.title">修改本月联赛标题</span></h3>
                 <button onclick="closeEditTitleModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <form onsubmit="saveSystemTitle(event)" class="space-y-4">
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">主标题：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="edit.title.main">主标题：</label>
                     <input type="text" id="input-main-title" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">副标题：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="edit.title.sub">副标题：</label>
                     <input type="text" id="input-sub-title" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
                 </div>
                 <div class="flex space-x-3 pt-2">
-                    <button type="button" onclick="closeEditTitleModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                    <button type="submit" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存并同步</button>
+                    <button type="button" onclick="closeEditTitleModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                    <button type="submit" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="edit.title.save">保存并同步</button>
                 </div>
             </form>
         </div>
@@ -229,40 +235,40 @@
                 <input type="hidden" id="edit-clan-id">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">部落名称：</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.name.label">部落名称：</label>
                         <input type="text" id="edit-clan-name" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">部落标签：</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.tag.label">部落标签：</label>
                         <input type="text" id="edit-clan-tag" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-amber-500">
                     </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">当前段位：</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.rank.label">当前段位：</label>
                         <input type="text" id="edit-clan-rank" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">筛选归类（段位）：</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.category.label">筛选归类（段位）：</label>
                         <select id="edit-clan-category" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"></select>
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">正选人数上限：</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.capacity.label">正选人数上限：</label>
                         <input type="number" id="edit-clan-capacity" min="1" step="1" required placeholder="如 15、30，或更大数字" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500">
-                        <p class="text-[10px] text-slate-500 mt-1">可填任意正整数，不设上限。</p>
+                        <p class="text-[10px] text-slate-500 mt-1" data-t="clan.capacity.hint">可填任意正整数，不设上限。</p>
                     </div>
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">本月开战时间：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.time.label">本月开战时间：</label>
                     <input type="text" id="edit-clan-time" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">报名要求与考核说明：</label>
+                    <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.requirement.label">报名要求与考核说明：</label>
                     <textarea id="edit-clan-requirement" rows="3" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"></textarea>
                 </div>
                 <div class="flex space-x-3 pt-2">
-                    <button type="button" onclick="closeEditClanModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                    <button type="submit" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存修改并同步</button>
+                    <button type="button" onclick="closeEditClanModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                    <button type="submit" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="clan.edit.save">保存修改并同步</button>
                 </div>
             </form>
         </div>
@@ -272,33 +278,33 @@
     <div id="font-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-font"></i> 全站字体设置</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-font"></i> <span data-t="font.title">全站字体设置</span></h3>
                 <button onclick="closeFontModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">此处修改会同步到全群所有人的页面，正文、标题等全部文字都会一起变化。</p>
+            <p class="text-xs text-slate-400" data-t="font.desc">此处修改会同步到全群所有人的页面，正文、标题等全部文字都会一起变化。</p>
             <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1">字体：</label>
+                <label class="block text-xs font-medium text-slate-300 mb-1" data-t="font.family.label">字体：</label>
                 <select id="font-family-select" onchange="onFontFamilyChange()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></select>
-                <input type="text" id="font-family-custom" placeholder="自定义字体栈，如 微软雅黑, Microsoft YaHei, sans-serif" class="mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500 hidden">
-                <p class="text-[10px] text-slate-500 mt-1">自定义字体需为访客设备已安装的字体，或用逗号分隔的字体栈。</p>
+                <input type="text" id="font-family-custom" data-t-ph="font.family.placeholder" placeholder="自定义字体栈，如 微软雅黑, Microsoft YaHei, sans-serif" class="mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500 hidden">
+                <p class="text-[10px] text-slate-500 mt-1" data-t="font.family.hint">自定义字体需为访客设备已安装的字体，或用逗号分隔的字体栈。</p>
             </div>
             <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1">字号大小：</label>
+                <label class="block text-xs font-medium text-slate-300 mb-1" data-t="font.scale.label">字号大小：</label>
                 <select id="font-scale-select" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-                    <option value="0.9">偏小（90%）</option>
-                    <option value="1">标准（100%）</option>
-                    <option value="1.1">偏大（110%）</option>
-                    <option value="1.25">更大（125%）</option>
-                    <option value="1.5">特大（150%）</option>
+                    <option value="0.9" data-t="font.scale.small">偏小（90%）</option>
+                    <option value="1" data-t="font.scale.normal">标准（100%）</option>
+                    <option value="1.1" data-t="font.scale.large">偏大（110%）</option>
+                    <option value="1.25" data-t="font.scale.xlarge">更大（125%）</option>
+                    <option value="1.5" data-t="font.scale.huge">特大（150%）</option>
                 </select>
             </div>
             <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                <div class="text-[10px] text-slate-500 mb-1">预览效果：</div>
-                <div id="font-preview" class="text-sm text-slate-200">示例文字：报名系统 123 ABC 部落冲突</div>
+                <div class="text-[10px] text-slate-500 mb-1" data-t="font.preview.label">预览效果：</div>
+                <div id="font-preview" class="text-sm text-slate-200" data-t="font.preview.sample">示例文字：报名系统 123 ABC 部落冲突</div>
             </div>
             <div class="flex space-x-3 pt-2">
-                <button type="button" onclick="closeFontModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" onclick="saveFontSettings()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存并同步</button>
+                <button type="button" onclick="closeFontModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                <button type="button" onclick="saveFontSettings()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="font.save">保存并同步</button>
             </div>
         </div>
     </div>
@@ -307,18 +313,18 @@
     <div id="rank-manage-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-layer-group"></i> 段位遴选管理</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-layer-group"></i> <span data-t="rank.title">段位遴选管理</span></h3>
                 <button onclick="closeRankManageModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">在此维护段位库（如：冠军3、泰坦3、大师、水晶2、传奇、黄金…）。新增或修改后，顶部筛选按钮与部落归类下拉框会同步更新。</p>
+            <p class="text-xs text-slate-400" data-t="rank.desc">在此维护段位库（如：冠军3、泰坦3、大师、水晶2、传奇、黄金…）。新增或修改后，顶部筛选按钮与部落归类下拉框会同步更新。</p>
             <div class="flex justify-between items-center">
                 <span class="text-xs text-slate-400">共 <strong id="rank-count" class="text-amber-400">0</strong> 个段位</span>
-                <button type="button" onclick="addRankRow('', 'sky')" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition"><i class="fa-solid fa-plus mr-1"></i> 新增段位</button>
+                <button type="button" onclick="addRankRow('', 'sky')" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition"><i class="fa-solid fa-plus mr-1"></i> <span data-t="rank.add">新增段位</span></button>
             </div>
             <div id="rank-rows" class="overflow-y-auto space-y-2 pr-1 flex-1"></div>
             <div class="flex space-x-3 pt-2 border-t border-slate-800">
-                <button type="button" onclick="closeRankManageModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" onclick="saveRankOptions()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存并同步</button>
+                <button type="button" onclick="closeRankManageModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                <button type="button" onclick="saveRankOptions()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="rank.save">保存并同步</button>
             </div>
         </div>
     </div>
@@ -327,38 +333,38 @@
     <div id="import-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-file-import"></i> 微信批量导入报名</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-file-import"></i> <span data-t="import.title">微信批量导入报名</span></h3>
                 <button onclick="closeImportModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">生成时会先同步网站最新配置，模板列出全部部落名称、段位/分组、游戏标签和报名要求。段位不会从游戏内自动抓取；管理员更新网站资料后重新生成即可，已发到群里的旧模板不会自动变化。</p>
+            <p class="text-xs text-slate-400" data-t="import.desc">生成时会先同步网站最新配置，模板列出全部部落名称、段位/分组、游戏标签和报名要求。段位不会从游戏内自动抓取；管理员更新网站资料后重新生成即可，已发到群里的旧模板不会自动变化。</p>
             <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs text-slate-300 font-mono leading-relaxed">
-                #接龙<br>
-                多部落联赛报名接龙<br>
-                请查看下方各部落段位、标签和要求，按「部落名 | 昵称 | 本数 | 正选/替补」接龙
+                <span data-t="import.tpl.line1">#接龙</span><br>
+                <span data-t="import.tpl.line2">多部落联赛报名接龙</span><br>
+                <span data-t="import.tpl.line3">请查看下方各部落段位、标签和要求，按「部落名 | 昵称 | 本数 | 正选/替补」接龙</span>
             </div>
-            <p class="text-[11px] text-slate-500">接龙里的说明和序号会自动忽略；本数可省略，角色可填正选或替补。每条写了部落名就按该部落导入；没写部落名时才使用下方默认部落。<br>若某条报「正选」但该部落正选已满，会自动改报「替补」，并在导入结果里逐条列出改了哪些人；正选与替补都满才会跳过。</p>
+            <p class="text-[11px] text-slate-500"><span data-t="import.help.line1">接龙里的说明和序号会自动忽略；本数可省略，角色可填正选或替补。每条写了部落名就按该部落导入；没写部落名时才使用下方默认部落。</span><br><span data-t="import.help.line2">若某条报「正选」但该部落正选已满，会自动改报「替补」，并在导入结果里逐条列出改了哪些人；正选与替补都满才会跳过。</span></p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label class="text-xs text-slate-400 space-y-1 block">
-                    <span>默认部落（可留空，表示按每行行首的部落名识别）</span>
+                    <span data-t="import.clan.label">默认部落（可留空，表示按每行行首的部落名识别）</span>
                     <select id="import-clan" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></select>
                 </label>
                 <label class="text-xs text-slate-400 space-y-1 block">
-                    <span>默认角色</span>
+                    <span data-t="import.role.label">默认角色</span>
                     <select id="import-role" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-                        <option value="main">正选</option>
-                        <option value="sub">替补</option>
+                        <option value="main" data-t="import.role.main">正选</option>
+                        <option value="sub" data-t="import.role.sub">替补</option>
                     </select>
                 </label>
             </div>
             <button type="button" onclick="generateRelayTemplate()" class="w-full bg-cyan-700/40 hover:bg-cyan-700/60 border border-cyan-600/60 text-cyan-100 py-2.5 rounded-xl text-sm font-medium transition flex items-center justify-center space-x-2">
                 <i class="fa-solid fa-wand-magic-sparkles"></i>
-                <span>生成全部部落接龙模板并复制</span>
+                <span data-t="import.generate">生成全部部落接龙模板并复制</span>
             </button>
-            <textarea id="import-text" rows="8" spellcheck="false" placeholder="#接龙&#10;多部落联赛报名接龙&#10;请查看各部落标签和要求&#10;1. 夕阳之秋 (晋级组) | 张三 | 19本 | 正选" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500"></textarea>
+            <textarea id="import-text" rows="8" spellcheck="false" data-t-ph="import.placeholder" placeholder="#接龙&#10;多部落联赛报名接龙&#10;请查看各部落标签和要求&#10;1. 夕阳之秋 (晋级组) | 张三 | 19本 | 正选" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500"></textarea>
             <div id="import-result" class="hidden text-xs rounded-xl border p-3 space-y-1 max-h-40 overflow-y-auto"></div>
             <div class="flex space-x-3 pt-2 border-t border-slate-800">
-                <button type="button" onclick="closeImportModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" id="import-submit" onclick="submitBatchImport()" class="flex-1 bg-teal-600 hover:bg-teal-500 text-white py-2.5 rounded-xl text-sm font-bold transition shadow"><i class="fa-solid fa-cloud-arrow-up mr-1"></i> 一键导入</button>
+                <button type="button" onclick="closeImportModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                <button type="button" id="import-submit" onclick="submitBatchImport()" class="flex-1 bg-teal-600 hover:bg-teal-500 text-white py-2.5 rounded-xl text-sm font-bold transition shadow"><i class="fa-solid fa-cloud-arrow-up mr-1"></i> <span data-t="import.submit">一键导入</span></button>
             </div>
         </div>
     </div>
@@ -367,34 +373,34 @@
     <div id="manager-login-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-lock"></i> 管理者登录</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-lock"></i> <span data-t="manager.login.title">管理者登录</span></h3>
                 <button onclick="closeManagerLoginModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">请输入管理员密码以开启全员管理、多号绑定查看与审计日志权限：</p>
+            <p class="text-xs text-slate-400" data-t="manager.login.desc">请输入管理员密码以开启全员管理、多号绑定查看与审计日志权限：</p>
             <div>
-                <input type="password" id="manager-pwd-input" placeholder="请输入管理密码" onkeydown="if(event.key==='Enter') verifyManagerLogin()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                <input type="password" id="manager-pwd-input" data-t-ph="manager.login.placeholder" placeholder="请输入管理密码" onkeydown="if(event.key==='Enter') verifyManagerLogin()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
             </div>
             <div class="flex space-x-3 pt-2">
-                <button type="button" onclick="closeManagerLoginModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" id="manager-login-btn" onclick="verifyManagerLogin()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">登录</button>
+                <button type="button" onclick="closeManagerLoginModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                <button type="button" id="manager-login-btn" onclick="verifyManagerLogin()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="manager.login.submit">登录</button>
             </div>
-            <button type="button" id="admin-setup-link" onclick="openAdminSetupModal()" class="hidden w-full text-xs text-amber-400 hover:text-amber-300 pt-1">首次设置管理员密码</button>
+            <button type="button" id="admin-setup-link" onclick="openAdminSetupModal()" class="hidden w-full text-xs text-amber-400 hover:text-amber-300 pt-1" data-t="manager.login.setup">首次设置管理员密码</button>
         </div>
     </div>
 
     <div id="admin-setup-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-key"></i> 初始化管理员密码</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-key"></i> <span data-t="admin.setup.title">初始化管理员密码</span></h3>
                 <button type="button" onclick="closeAdminSetupModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <p id="admin-setup-hint" class="text-xs text-slate-400">密码需为 12 至 128 个字符。</p>
-            <input type="text" id="admin-setup-token" autocomplete="off" spellcheck="false" placeholder="粘贴一次性授权码（如已设置）" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 hidden">
-            <input type="password" id="admin-setup-password" autocomplete="new-password" placeholder="设置管理员密码（至少 12 位）" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-            <input type="password" id="admin-setup-confirm" autocomplete="new-password" placeholder="再次输入密码" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+            <input type="text" id="admin-setup-token" autocomplete="off" spellcheck="false" data-t-ph="admin.setup.token" placeholder="粘贴一次性授权码（如已设置）" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 hidden">
+            <input type="password" id="admin-setup-password" autocomplete="new-password" data-t-ph="admin.setup.password" placeholder="设置管理员密码（至少 12 位）" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+            <input type="password" id="admin-setup-confirm" autocomplete="new-password" data-t-ph="admin.setup.confirm" placeholder="再次输入密码" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
             <div class="flex space-x-3 pt-2">
-                <button type="button" onclick="closeAdminSetupModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" id="admin-setup-submit" onclick="submitAdminSetup()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">设置密码</button>
+                <button type="button" onclick="closeAdminSetupModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                <button type="button" id="admin-setup-submit" onclick="submitAdminSetup()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="admin.setup.submit">设置密码</button>
             </div>
         </div>
     </div>
@@ -403,16 +409,16 @@
     <div id="admin-change-password-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-key"></i> 修改管理员密码</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-key"></i> <span data-t="admin.pwd.title">修改管理员密码</span></h3>
                 <button type="button" onclick="closeChangePasswordModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">修改后需用新密码重新登录。</p>
-            <input type="password" id="change-pwd-old" autocomplete="current-password" placeholder="当前密码" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-            <input type="password" id="change-pwd-new" autocomplete="new-password" placeholder="新密码（12 至 128 位）" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-            <input type="password" id="change-pwd-confirm" autocomplete="new-password" placeholder="再次输入新密码" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+            <p class="text-xs text-slate-400" data-t="admin.pwd.desc">修改后需用新密码重新登录。</p>
+            <input type="password" id="change-pwd-old" autocomplete="current-password" data-t-ph="admin.pwd.old" placeholder="当前密码" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+            <input type="password" id="change-pwd-new" autocomplete="new-password" data-t-ph="admin.pwd.new" placeholder="新密码（12 至 128 位）" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+            <input type="password" id="change-pwd-confirm" autocomplete="new-password" data-t-ph="admin.pwd.confirm" placeholder="再次输入新密码" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
             <div class="flex space-x-3 pt-2">
-                <button type="button" onclick="closeChangePasswordModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" id="change-pwd-submit" onclick="submitChangePassword()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">确认修改</button>
+                <button type="button" onclick="closeChangePasswordModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.cancel">取消</button>
+                <button type="button" id="change-pwd-submit" onclick="submitChangePassword()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow" data-t="admin.pwd.submit">确认修改</button>
             </div>
         </div>
     </div>
@@ -421,15 +427,15 @@
     <div id="storage-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-hard-drive"></i> 存储容量检测</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-hard-drive"></i> <span data-t="storage.title">存储容量检测</span></h3>
                 <button onclick="closeStorageModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div id="storage-body" class="overflow-y-auto space-y-3 pr-1 flex-1 min-h-0 text-sm">
                 <p class="text-xs text-slate-400">加载中...</p>
             </div>
             <div class="flex space-x-3 pt-2 border-t border-slate-800">
-                <button type="button" onclick="runStoragePrune()" id="storage-prune-btn" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white py-2.5 rounded-xl text-sm font-bold transition">立即检查并清理</button>
-                <button type="button" onclick="closeStorageModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">关闭</button>
+                <button type="button" onclick="runStoragePrune()" id="storage-prune-btn" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white py-2.5 rounded-xl text-sm font-bold transition" data-t="storage.prune">立即检查并清理</button>
+                <button type="button" onclick="closeStorageModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="storage.close">关闭</button>
             </div>
         </div>
     </div>
@@ -438,26 +444,26 @@
     <div id="history-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-user-secret"></i> 管理员专属：认证号绑定与修改审计</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-user-secret"></i> <span data-t="history.title">管理员专属：认证号绑定与修改审计</span></h3>
                 <button onclick="closeHistoryModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
             
             <!-- Tabs -->
             <div class="flex flex-wrap gap-2 border-b border-slate-800 pb-2">
                 <button id="tab-btn-bindings" onclick="switchAuditTab('bindings')" class="bg-amber-500 text-slate-900 font-bold text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-id-card-clip mr-1"></i> 多号绑定总览
+                    <i class="fa-solid fa-id-card-clip mr-1"></i> <span data-t="history.tab.bindings">多号绑定总览</span>
                 </button>
                 <button id="tab-btn-legacy" onclick="switchAuditTab('legacy')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-clock-rotate-left mr-1"></i> 旧设备码记录（迁移前）
+                    <i class="fa-solid fa-clock-rotate-left mr-1"></i> <span data-t="history.tab.legacy">旧设备码记录（迁移前）</span>
                 </button>
                 <button id="tab-btn-removed" onclick="switchAuditTab('removed')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-trash-can mr-1"></i> 已删除报名记录
+                    <i class="fa-solid fa-trash-can mr-1"></i> <span data-t="history.tab.removed">已删除报名记录</span>
                 </button>
                 <button id="tab-btn-logs" onclick="switchAuditTab('logs')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-list-ul mr-1"></i> 全部修改流水日志
+                    <i class="fa-solid fa-list-ul mr-1"></i> <span data-t="history.tab.logs">全部修改流水日志</span>
                 </button>
                 <button id="tab-btn-logins" onclick="switchAuditTab('logins')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-right-to-bracket mr-1"></i> 登入情况记录
+                    <i class="fa-solid fa-right-to-bracket mr-1"></i> <span data-t="history.tab.logins">登入情况记录</span>
                 </button>
             </div>
 
@@ -477,7 +483,7 @@
             <div id="audit-logins-view" class="hidden overflow-y-auto space-y-2 pr-1 flex-1 min-h-0"></div>
 
             <div class="flex justify-between items-center pt-2 border-t border-slate-800">
-                <button onclick="closeHistoryModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-5 py-2.5 rounded-xl transition font-medium w-full">关闭</button>
+                <button onclick="closeHistoryModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-5 py-2.5 rounded-xl transition font-medium w-full" data-t="common.close">关闭</button>
             </div>
         </div>
     </div>
@@ -486,18 +492,40 @@
     <div id="export-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-copy"></i> 微信群防刷屏简报</h3>
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-copy"></i> <span data-t="export.title">微信群防刷屏简报</span></h3>
                 <button onclick="closeExportModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">复制下方文字发到微信群，任何人打开网页即可查看与自主报名/修改：</p>
+            <p class="text-xs text-slate-400" data-t="export.desc">复制下方文字发到微信群，任何人打开网页即可查看与自主报名/修改：</p>
             <textarea id="export-textarea" readonly rows="11" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 font-mono focus:outline-none"></textarea>
             <div class="flex space-x-3">
                 <button onclick="copyExportText()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-clipboard"></i> 一键复制简报
+                    <i class="fa-solid fa-clipboard"></i> <span data-t="export.copy">一键复制简报</span>
                 </button>
-                <button onclick="closeExportModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-5 py-2.5 rounded-xl text-sm font-medium transition">关闭</button>
+                <button onclick="closeExportModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-5 py-2.5 rounded-xl text-sm font-medium transition" data-t="common.close">关闭</button>
             </div>
         </div>
+    </div>
+
+    <!-- 全站文案编辑弹窗（管理员） -->
+    <div id="text-edit-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-pen-to-square"></i> 修改页面文字</h3>
+                <button type="button" onclick="closeTextEditModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">键名：<span id="text-edit-key" class="font-mono text-amber-300"></span></p>
+            <textarea id="text-edit-input" rows="3" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></textarea>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="resetTextValue()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-rose-300 py-2.5 rounded-xl text-sm font-medium transition">恢复默认</button>
+                <button type="button" onclick="saveTextValue()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存并同步</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 文案编辑模式浮动提示条 -->
+    <div id="text-edit-bar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[65] bg-slate-900/95 border border-amber-500/50 rounded-xl px-4 py-2.5 shadow-2xl items-center gap-3 text-xs text-slate-200 flex">
+        <span><i class="fa-solid fa-pen-to-square text-amber-400"></i> 文案编辑模式：点击页面上任意虚框文字即可修改</span>
+        <button type="button" onclick="toggleTextEditMode(false)" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-1 rounded-lg font-bold">完成</button>
     </div>
 
     <script>
@@ -550,7 +578,8 @@
             mainTitle: "COC 12月联赛统一报名",
             subTitle: "微信群专属防刷屏多部落同步报名系统",
             fontFamily: "",
-            fontScale: "1"
+            fontScale: "1",
+            texts: {}
         };
 
         // ===== 运行期状态 =====
@@ -564,6 +593,9 @@
         let rev = -1;
         let isFetching = false;
         let storageAlerts = [];
+        // 全站文案编辑：textDefaults 记录每个键的原始默认文案，textEditMode 标记是否处于可视化编辑模式。
+        const textDefaults = {};
+        let textEditMode = false;
 
         try { deviceToken = localStorage.getItem(DEVICE_TOKEN_KEY) || ''; } catch(e) {}
         try { adminToken = localStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch(e) {}
@@ -613,6 +645,13 @@
             return ensureDeviceToken();
         }
 
+        // 每次打开页面都上报一次访问：服务端会把「设备令牌 / 管理员身份」记入登入记录，
+        // 使管理员能看到谁在什么时候访问本站，并据此追踪其报名与修改（失败不影响使用）。
+        async function recordVisit() {
+            try { await api('/api/visit', { method: 'POST', device: true, auth: true }); }
+            catch (e) { /* 记录失败不影响正常使用 */ }
+        }
+
         // 校验已保存的管理端令牌是否仍然有效
         async function checkAdminSession() {
             if (!adminToken) return false;
@@ -655,6 +694,7 @@
                 renderSystemMeta();
                 renderClans();
                 renderManagerPanel();
+                applyTexts();
             }
         }
 
@@ -730,16 +770,112 @@
                 if (isManager) editBtn.classList.remove('hidden');
                 else editBtn.classList.add('hidden');
             }
+            applyTexts();
         }
 
         // 把管理员设置的字体 / 字号应用到整个页面（含所有正文与标题）。
         // fontScale 通过调整根元素 html 的字号实现，Tailwind 的 rem 字号会整体缩放。
+        // 字体同时写在根元素与 body 上并加 !important：这样能覆盖 Tailwind 预置样式、
+        // 以及内联 <style> 里 body 的兜底字体规则，连输入框 / 按钮 / 下拉框等表单控件
+        // 也能稳定跟随切换——避免出现「改了字体但页面看起来没变」的情况。
         function applyFontSettings() {
             const root = document.documentElement;
             const scale = parseFloat(systemMeta.fontScale);
             root.style.fontSize = (Number.isFinite(scale) && scale > 0 ? 16 * scale : 16) + 'px';
             const family = String(systemMeta.fontFamily || '').trim();
-            document.body.style.fontFamily = family || '';
+            if (family) {
+                root.style.setProperty('font-family', family, 'important');
+                document.body.style.setProperty('font-family', family, 'important');
+            } else {
+                root.style.removeProperty('font-family');
+                document.body.style.removeProperty('font-family');
+            }
+        }
+
+        // ===== 全站文案自定义 =====
+        // 需要在页面上可编辑的文字用 data-t="键" 标注；输入框提示文字用 data-t-ph="键" 标注。
+        // 管理员保存的覆盖文案存于 systemMeta.texts（键 -> 文本）；未覆盖时回落到元素自带默认文案。
+        function textOverride(key) {
+            return systemMeta.texts && systemMeta.texts[key] != null && systemMeta.texts[key] !== ''
+                ? systemMeta.texts[key] : null;
+        }
+        // 把当前生效文案应用到全部标注元素；首次运行会记录默认文案，供「恢复默认」使用。
+        function applyTexts() {
+            document.querySelectorAll('[data-t]').forEach(el => {
+                const key = el.getAttribute('data-t');
+                if (!key) return;
+                if (!(key in textDefaults)) textDefaults[key] = el.textContent;
+                const ov = textOverride(key);
+                el.textContent = ov != null ? ov : textDefaults[key];
+            });
+            document.querySelectorAll('[data-t-ph]').forEach(el => {
+                const key = el.getAttribute('data-t-ph');
+                if (!key) return;
+                if (!(key in textDefaults)) textDefaults[key] = el.getAttribute('placeholder') || '';
+                const ov = textOverride(key);
+                el.setAttribute('placeholder', ov != null ? ov : textDefaults[key]);
+            });
+        }
+
+        // 进入 / 退出可视化文案编辑模式（仅管理员可用，入口在管理面板）。
+        function toggleTextEditMode(force) {
+            const next = typeof force === 'boolean' ? force : !textEditMode;
+            if (next && !isManager) return;
+            textEditMode = next;
+            document.body.classList.toggle('text-edit-mode', textEditMode);
+            const bar = document.getElementById('text-edit-bar');
+            if (bar) bar.classList.toggle('hidden', !textEditMode);
+            const btn = document.getElementById('text-edit-toggle-btn');
+            if (btn) btn.classList.toggle('ring-2', textEditMode);
+        }
+
+        // 编辑模式下点击任意标注文字：拦截默认行为，改为打开文案编辑弹窗。
+        document.addEventListener('click', function (e) {
+            if (!textEditMode) return;
+            const el = e.target.closest && e.target.closest('[data-t], [data-t-ph]');
+            if (!el) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const key = el.getAttribute('data-t') || el.getAttribute('data-t-ph');
+            if (key) openTextEditModal(key);
+        }, true);
+
+        let editingTextKey = '';
+        function openTextEditModal(key) {
+            if (!isManager) return;
+            editingTextKey = key;
+            document.getElementById('text-edit-key').textContent = key;
+            document.getElementById('text-edit-input').value = textOverride(key) != null ? textOverride(key) : (textDefaults[key] || '');
+            document.getElementById('text-edit-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('text-edit-input').focus(), 50);
+        }
+        function closeTextEditModal() { document.getElementById('text-edit-modal').classList.add('hidden'); }
+        // 保存当前文案：非空写入覆盖，空字符串表示恢复默认（从覆盖表删除）。
+        async function saveTextValue() {
+            if (!isManager || !editingTextKey) return;
+            const value = document.getElementById('text-edit-input').value;
+            if (!systemMeta.texts || typeof systemMeta.texts !== 'object') systemMeta.texts = {};
+            if (value) systemMeta.texts[editingTextKey] = value;
+            else delete systemMeta.texts[editingTextKey];
+            closeTextEditModal();
+            applyTexts();
+            await persistTexts();
+        }
+        // 一键恢复某个键的默认文案。
+        async function resetTextValue() {
+            if (!isManager || !editingTextKey) return;
+            if (systemMeta.texts) delete systemMeta.texts[editingTextKey];
+            closeTextEditModal();
+            applyTexts();
+            await persistTexts();
+        }
+        async function persistTexts() {
+            try {
+                await api('/api/settings', { method: 'PUT', auth: true, body: { texts: systemMeta.texts || {} } });
+                await fetchState(true);
+            } catch (e) {
+                alert('保存失败：' + (e.data && e.data.error || e.message));
+            }
         }
 
         function renderManagerPanel() {
@@ -754,6 +890,10 @@
                     <button onclick="openFontModal()" class="bg-violet-600 hover:bg-violet-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="修改全站字体与字号">
                         <i class="fa-solid fa-font"></i>
                         <span>字体设置</span>
+                    </button>
+                    <button id="text-edit-toggle-btn" onclick="toggleTextEditMode()" class="bg-amber-600 hover:bg-amber-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="开启后可点击页面上任意文字直接修改，把本网站改成任意用途">
+                        <i class="fa-solid fa-pen-to-square"></i>
+                        <span>文案编辑</span>
                     </button>
                     <button onclick="openCreateClanModal()" class="bg-lime-600 hover:bg-lime-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="新增自定义部落">
                         <i class="fa-solid fa-circle-plus"></i>
@@ -892,6 +1032,7 @@
             adminToken = '';
             isManager = false;
             storageAlerts = [];
+            toggleTextEditMode(false);
             try { localStorage.removeItem(ADMIN_TOKEN_KEY); } catch(e) {}
             renderSystemMeta();
             renderManagerPanel();
@@ -1514,16 +1655,27 @@
             }
             const summary = data.summary || {};
             const records = Array.isArray(data.records) ? data.records : [];
+            // 设备令牌 → 已绑定报名 的映射：把「谁登入」与「谁报名」对应起来。
+            const bindingByToken = {};
+            computeBindings().forEach(u => { bindingByToken[u.token] = u; });
+            const bindingText = (token) => {
+                if (!token) return '';
+                const u = bindingByToken[token];
+                if (!u || !u.historyNames.size) return '暂未查到该设备的报名记录';
+                const names = Array.from(u.historyNames).slice(0, 8);
+                return `该设备已报名：${names.join('、')}${u.historyNames.size > 8 ? ' …' : ''}`;
+            };
             const summaryHtml = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 text-[11px] flex flex-wrap gap-x-4 gap-y-1">
                 <span class="text-slate-400">管理员登入成功：<strong class="text-emerald-400">${summary.adminSuccess || 0}</strong></span>
                 <span class="text-slate-400">登入失败：<strong class="text-rose-400">${summary.adminFailed || 0}</strong></span>
                 <span class="text-slate-400">访客访问：<strong class="text-amber-400">${summary.visitorTotal || 0}</strong></span>
                 <span class="text-slate-400">独立访客IP：<strong class="text-sky-400">${summary.uniqueVisitorIps || 0}</strong></span>
+                <span class="text-slate-400">独立设备：<strong class="text-purple-400">${summary.uniqueDevices || 0}</strong></span>
             </div>`;
             if (records.length === 0) {
                 container.innerHTML = summaryHtml + `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60 space-y-2">
                     <div>暂无登入记录</div>
-                    <div class="text-[10px] text-slate-600">管理员每次登录尝试、以及每位访客首次打开本站，都会记录在这里。</div>
+                    <div class="text-[10px] text-slate-600">管理员每次登录尝试、以及访客每次打开本站，都会记录在这里，并附上其设备令牌。</div>
                 </div>`;
                 return;
             }
@@ -1535,6 +1687,10 @@
                     : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
                 const badgeText = isAdmin ? (ok ? '管理员登入' : '管理员登入失败') : '访客访问';
                 const icon = isAdmin ? (ok ? 'fa-user-shield' : 'fa-user-lock') : 'fa-user';
+                const tokenLine = rec.token
+                    ? `<div>身份令牌：<strong class="font-mono text-amber-400">${escapeHtml(rec.token)}</strong></div>
+                       <div class="text-slate-500">${escapeHtml(bindingText(rec.token))}</div>`
+                    : '';
                 return `
                     <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 text-xs space-y-1">
                         <div class="flex justify-between items-center text-slate-400">
@@ -1544,6 +1700,7 @@
                         <div class="text-slate-200">${escapeHtml(rec.detail || '')}</div>
                         <div class="text-[11px] text-slate-400 pt-1 border-t border-slate-700/40 space-y-0.5">
                             <div>来源 IP：<strong class="font-mono text-sky-400">${escapeHtml(rec.ip || '未知')}</strong></div>
+                            ${tokenLine}
                             <div class="truncate">设备信息：<span class="text-slate-500">${escapeHtml(rec.userAgent || '未知')}</span></div>
                         </div>
                     </div>
@@ -2069,6 +2226,9 @@
             // 2. 校验已保存的管理端会话
             isManager = await checkAdminSession();
             if (isManager) refreshStorageBadge();
+
+            // 2.5 上报一次本次访问（记录设备令牌 / 管理员身份，便于追溯谁登入、报名、修改）
+            recordVisit();
 
             // 3. 拉取权威状态
             await fetchState(false);
