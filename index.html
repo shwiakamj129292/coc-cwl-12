@@ -675,26 +675,38 @@
             if (isFetching) return;
             isFetching = true;
             if (force) updateSyncBadge('loading', '正在拉取最新名单...');
+            // 关键：只有「数据真的变化」时才重绘。
+            // 旧实现无论数据是否变化，每 10 秒轮询都会把整页卡片与按钮的 DOM 全部重建一遍，
+            // 重建会打断正在进行中的点击（mousedown 在旧节点、mouseup 在新节点 → click 不触发），
+            // 表现就是「按钮时不时点了没反应、页面偶尔卡一下」。这里改为按需重绘即可根治。
+            let changed = false;
             try {
                 const query = force ? '?full=1' : (rev >= 0 ? `?rev=${rev}` : '');
                 const data = await api('/api/state' + query, { device: true, auth: true });
-                if (!data.unchanged) applyState(data);
+                if (data && data.unchanged) {
+                    // 服务器判定无变化：保持现有 DOM 不动，仅更新同步状态徽标。
+                } else {
+                    applyState(data);
+                    changed = true;
+                }
                 updateSyncBadge('ok', '全群实时同步中 · ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}));
             } catch (e) {
                 console.warn('同步异常:', e);
                 if (clans.length === 0) {
                     try {
                         const cached = JSON.parse(localStorage.getItem(STATE_CACHE_KEY));
-                        if (cached) { systemMeta = cached.meta || systemMeta; rankOptions = cached.rankOptions || rankOptions; clans = cached.clans || []; }
+                        if (cached) { systemMeta = cached.meta || systemMeta; rankOptions = cached.rankOptions || rankOptions; clans = cached.clans || []; changed = true; }
                     } catch(err) {}
                 }
                 updateSyncBadge('error', e.message || '无法连接报名服务，点击刷新重试');
             } finally {
                 isFetching = false;
-                renderSystemMeta();
-                renderClans();
-                renderManagerPanel();
-                applyTexts();
+                if (changed) {
+                    renderSystemMeta();
+                    renderClans();
+                    renderManagerPanel();
+                    applyTexts();
+                }
             }
         }
 
