@@ -26,12 +26,16 @@ const MAX_TEXT_VALUE = 500;
 // 页内可选开启“数据填报表”，用于外人报名、填报表、记录游玩状态等。
 const MAX_PAGES = 100;
 const MAX_PAGE_TITLE = 60;
+// 主页面导航名称上限。
+const MAX_NAV_LABEL = 16;
 const MAX_PAGE_ICON = 40;
 const MAX_PAGE_CONTENT = 20000;
 const MAX_PAGE_FIELDS = 20;
 const MAX_FIELD_LABEL = 40;
 const MAX_FIELD_VALUE = 500;
 const MAX_FIELD_OPTIONS = 30;
+// 每个页面自带的段位选项上限（管理者可管理自己页面的段位）。
+const MAX_RANK_OPTIONS = 60;
 const MAX_PAGE_ITEMS = 2000;
 const PAGE_ACCESS = new Set(["public", "admin"]);
 const PAGE_FIELD_TYPES = new Set(["text", "textarea", "number", "select"]);
@@ -271,7 +275,7 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者（次级管理员）：由管理员创建、可登入，但权限受限于被分配的页面与操作。
@@ -293,10 +297,11 @@ async function ensureSchema(db) {
   try {
     await stmt(db, "ALTER TABLE login_records ADD COLUMN token TEXT NOT NULL DEFAULT ''").run();
   } catch (error) { /* 忽略：列已存在 */ }
-  // 页面访问密码（0007）与管理者封禁列（0007）：旧库补列，列已存在时忽略。
+  // 页面访问密码（0007）、管理者封禁列（0007）、页面段位（0008）：旧库补列，列已存在时忽略。
   const columnMigrations = [
     "ALTER TABLE custom_pages ADD COLUMN page_password_enabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE custom_pages ADD COLUMN page_password_hash TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE custom_pages ADD COLUMN rank_options TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0"
   ];
   for (const sql of columnMigrations) {
@@ -1201,8 +1206,43 @@ function sanitizePageFields(input) {
   return clean;
 }
 
+// 解析页面自带的段位选项（每页独立，与管理者的「段位管理」对应）。
+// 结构 [{ value, label, color }]，与全局段位库一致；异常或空值回落为 []。
+function parseRanks(raw) {
+  try {
+    const value = JSON.parse(raw || "[]");
+    if (!Array.isArray(value)) return [];
+    const clean = [];
+    const seen = new Set();
+    for (const item of value.slice(0, MAX_RANK_OPTIONS)) {
+      const label = String((item && (item.label || item.value)) || "").trim().slice(0, 20);
+      if (!label || seen.has(label)) continue;
+      seen.add(label);
+      clean.push({ value: label, label, color: VALID_COLORS.has(item && item.color) ? item.color : "sky" });
+    }
+    return clean;
+  } catch {
+    return [];
+  }
+}
+
+// 清洗管理者/管理员提交的页面段位：去重、限长、限数量；返回 [] 表示该页面不使用段位。
+function sanitizeRanks(input) {
+  if (!Array.isArray(input)) return [];
+  const clean = [];
+  const seen = new Set();
+  for (const item of input.slice(0, MAX_RANK_OPTIONS)) {
+    const label = String((item && (item.label || item.value)) || "").trim().slice(0, 20);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    clean.push({ value: label, label, color: VALID_COLORS.has(item && item.color) ? item.color : "sky" });
+  }
+  return clean;
+}
+
 // 依据字段定义清洗一条录入数据：仅保留已定义字段，限长，数字字段只留数字，选项字段校验取值。
-function sanitizePageItemData(fields, input) {
+// ranks 非空时额外保留一个系统段位字段 __rank（取值须在段位库内）。
+function sanitizePageItemData(fields, input, ranks = []) {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const data = {};
   for (const field of fields) {
@@ -1210,6 +1250,11 @@ function sanitizePageItemData(fields, input) {
     if (field.type === "number") value = value.replace(/[^0-9.\-]/g, "").slice(0, 40);
     if (field.type === "select" && value && !field.options.includes(value)) value = "";
     data[field.key] = value;
+  }
+  if (Array.isArray(ranks) && ranks.length) {
+    let rank = String(source.__rank == null ? "" : source.__rank).trim().slice(0, 20);
+    if (rank && !ranks.some(r => r.value === rank)) rank = "";
+    data.__rank = rank;
   }
   return data;
 }
@@ -1227,7 +1272,8 @@ function normalizePageInput(body, existing) {
   const submitRaw = body.submitAccess != null ? body.submitAccess : base.submit_access;
   const submitAccess = PAGE_ACCESS.has(submitRaw) ? submitRaw : "public";
   const fields = body.fields != null ? sanitizePageFields(body.fields) : parsePageFields(base.fields);
-  return { title, icon, access, content, formEnabled, submitAccess, fields };
+  const ranks = body.ranks != null ? sanitizeRanks(body.ranks) : parseRanks(base.rank_options);
+  return { title, icon, access, content, formEnabled, submitAccess, fields, ranks };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -1324,8 +1370,11 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       formEnabled: !!page.form_enabled,
       submitAccess: page.submit_access,
       fields: locked ? [] : parsePageFields(page.fields),
+      ranks: locked ? [] : parseRanks(page.rank_options),
       canSubmit,
       canDelete: canManageItems,
+      canEditItems: canManageItems,
+      canManageRanks: canManageItems,
       canViewOwners,
       items
     };
@@ -1380,7 +1429,7 @@ async function buildState(db, request) {
   }
   const canSeeOwners = !!token || !!(manager && managerPermissionsOf(manager).includes("manage_clans"));
   const [settings, clanRows, entryRows] = await Promise.all([
-    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev')"),
+    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId')"),
     all(db, "SELECT * FROM clans ORDER BY sort ASC"),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
@@ -1406,10 +1455,13 @@ async function buildState(db, request) {
     meta: {
       mainTitle: setting.mainTitle || "",
       subTitle: setting.subTitle || "",
+      mainLabel: setting.mainLabel || "",
+      mainContent: setting.mainContent || "",
       fontFamily: setting.fontFamily || "",
       fontScale: setting.fontScale || "1",
       texts: parseTexts(setting.texts)
     },
+    defaultPageId: setting.defaultPageId || "",
     rankOptions: JSON.parse(setting.rankOptions || "[]"),
     clans: clanRows.map(clan => {
       const entries = byClan.get(clan.id) || [];
@@ -1985,11 +2037,11 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
-          pw.enabled ? 1 : 0, pw.hash, Date.now()
+          pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, "管理员", ADMIN_LOG_TOKEN),
         revStatement(db)
@@ -2035,7 +2087,8 @@ async function handle(request, env) {
       if (Number(countRow.n) >= MAX_PAGE_ITEMS) return json({ error: "该页面数据量已达上限" }, 409);
       const body = await readJson(request);
       const fields = parsePageFields(page.fields);
-      const data = sanitizePageItemData(fields, body.data != null ? body.data : body);
+      const ranks = parseRanks(page.rank_options);
+      const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks);
       if (!Object.values(data).some(value => value)) return json({ error: "请至少填写一项内容" }, 400);
       const id = `pi_${randomHex(8)}`;
       const statements = [
@@ -2072,6 +2125,31 @@ async function handle(request, env) {
           db,
           "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'REMOVE', ?, ?, '管理者', ?)",
           Date.now(), `页面：${page.title}`, `删除了一条填报记录`, manager.tag || manager.id
+        ));
+      }
+      await batch(db, statements);
+      return json({ ok: true });
+    }
+
+    // 修改页面记录：仅管理员或拥有「增删改页面数据」权限的该页面管理者。
+    if (method === "PUT" && itemId) {
+      const item = await first(db, "SELECT * FROM page_items WHERE id = ? AND page_id = ?", itemId, pageId);
+      if (!item) return json({ error: "数据不存在" }, 404);
+      if (!admin && !managerCanManage) return json({ error: "无权修改该数据" }, 403);
+      const body = await readJson(request);
+      const fields = parsePageFields(page.fields);
+      const ranks = parseRanks(page.rank_options);
+      const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks);
+      if (!Object.values(data).some(value => value)) return json({ error: "请至少填写一项内容" }, 400);
+      const statements = [
+        stmt(db, "UPDATE page_items SET data = ? WHERE id = ? AND page_id = ?", JSON.stringify(data), itemId, pageId),
+        revStatement(db)
+      ];
+      if (managerCanManage) {
+        statements.splice(1, 0, stmt(
+          db,
+          "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, '管理者', ?)",
+          Date.now(), `页面：${page.title}`, `修改了一条填报记录`, manager.tag || manager.id
         ));
       }
       await batch(db, statements);
@@ -2130,6 +2208,34 @@ async function handle(request, env) {
     return json({ ok: true, passwordEnabled: pw.enabled });
   }
 
+  // 页面段位管理：管理员或该页面的管理者（拥有「增删改页面数据」权限）可编辑该页面的段位选项。
+  const pageRanksMatch = /^\/api\/pages\/([^/]+)\/ranks$/.exec(path);
+  if (pageRanksMatch) {
+    if (method !== "PUT") return json({ error: "method" }, 405);
+    const pageId = decodePathPart(pageRanksMatch[1]);
+    const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
+    if (!page) return json({ error: "页面不存在" }, 404);
+    const isAdmin = !!(await adminToken(request, db));
+    const manager = isAdmin ? null : await managerSession(request, db);
+    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    const canManage = isAdmin || (assigned && managerPermissionsOf(manager).includes("manage_items"));
+    if (!canManage) return json({ error: "需要管理员权限" }, 403);
+    const body = await readJson(request);
+    const list = sanitizeRanks(Array.isArray(body.rankOptions) ? body.rankOptions : []);
+    const operator = isAdmin ? "管理员" : "管理者";
+    const token = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
+    await batch(db, [
+      stmt(db, "UPDATE custom_pages SET rank_options = ? WHERE id = ?", JSON.stringify(list), pageId),
+      stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
+        Date.now(), `页面：${page.title}`, `更新页面段位（共 ${list.length} 个）`, operator, token
+      ),
+      revStatement(db)
+    ]);
+    return json({ ok: true, ranks: list });
+  }
+
   // 页面配置的编辑 / 删除（仅管理员）。
   const pageMatch = /^\/api\/pages\/([^/]+)$/.exec(path);
   if (pageMatch) {
@@ -2147,9 +2253,9 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ? WHERE id = ?",
           next.title, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
-          JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, pageId
+          JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), pageId
         ),
         logStatement(db, "EDIT", "自定义页面", `更新页面：${next.title}（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`, "管理员", ADMIN_LOG_TOKEN),
         revStatement(db)
@@ -2548,6 +2654,25 @@ async function handle(request, env) {
       const scale = String(body.fontScale || "1");
       updates.push(["fontScale", FONT_SCALE_VALUES.has(scale) ? scale : "1"]);
       labels.push("字号");
+    }
+    // 主页面自定义：导航名称（mainLabel）与主页面正文（mainContent）。
+    if (Object.prototype.hasOwnProperty.call(body, "mainLabel")) {
+      updates.push(["mainLabel", String(body.mainLabel || "").trim().slice(0, MAX_NAV_LABEL)]);
+      labels.push("主页面名称");
+    }
+    if (Object.prototype.hasOwnProperty.call(body, "mainContent")) {
+      updates.push(["mainContent", String(body.mainContent || "").slice(0, MAX_PAGE_CONTENT)]);
+      labels.push("主页面正文");
+    }
+    // 默认首页：设为一个自定义页面 id（空字符串 = 主界面）。
+    if (Object.prototype.hasOwnProperty.call(body, "defaultPageId")) {
+      const pageId = String(body.defaultPageId || "").trim();
+      if (pageId) {
+        const exists = await first(db, "SELECT id FROM custom_pages WHERE id = ?", pageId);
+        if (!exists) return json({ error: "默认首页不存在" }, 400);
+      }
+      updates.push(["defaultPageId", pageId]);
+      labels.push("默认首页");
     }
     // 全站文案：整包替换。空字符串表示恢复默认（不写入该键）。
     if (body.texts && typeof body.texts === "object" && !Array.isArray(body.texts)) {
