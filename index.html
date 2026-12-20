@@ -1106,10 +1106,20 @@
 
         async function manualRefresh() { return fetchState(true); }
 
+        // 顶部大标题跟随当前所在页面：进入哪个自定义页面就显示哪个页面的名称（每页独立），
+        // 主界面 / 引导页仍显示全站标题。副标题沿用全站文案。
+        function applyHeaderTitle() {
+            const titleEl = document.getElementById('system-main-title');
+            if (!titleEl) return;
+            const page = currentPage();
+            const title = page ? page.title : systemMeta.mainTitle;
+            titleEl.textContent = title;
+            document.title = title;
+        }
+
         function renderSystemMeta() {
-            document.getElementById('system-main-title').textContent = systemMeta.mainTitle;
+            applyHeaderTitle();
             document.getElementById('system-sub-title').textContent = systemMeta.subTitle;
-            document.title = systemMeta.mainTitle;
             document.getElementById('my-user-token-display').textContent = deviceToken || '获取中...';
             applyFontSettings();
             const editBtn = document.getElementById('edit-title-btn');
@@ -2764,6 +2774,7 @@
             if (main) main.classList.toggle('hidden', !isMain);
             if (custom) custom.classList.toggle('hidden', isMain || isPortal);
             if (portal) portal.classList.toggle('hidden', !isPortal);
+            applyHeaderTitle();
             renderPageNav();
             // 报名功能区（筛选/统计/认证符号/部落列表/简报）是一块可移动内容：
             // 主界面 / 引导页时挂回主界面，进入自定义页面时由 renderCustomPage 挂到页面底部。
@@ -2774,29 +2785,32 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
-        // 进入引导：只列出「公开」页面，供访客自行选择要报名联赛的页面并进入。
-        // 「仅管理员可见」的隐藏页面、以及页面访问密码都不在此暴露（有密码的页面选后再输入密码）。
+        // 进入引导：列出可进入的页面，供访客自行选择要报名联赛的页面并进入。
+        // 访客仅看到「公开」页面（「仅管理员可见」页面与访问密码正文都不暴露，有密码的页面选后再输入密码）；
+        // 管理员则可见并进入全部页面（含「仅管理员」页面）。
         function renderPortal() {
             const wrap = document.getElementById('portal-view');
             if (!wrap || currentView !== 'portal') return;
-            const pages = customPages.filter(p => p.access === 'public');
+            const pages = isAdmin ? customPages.slice() : customPages.filter(p => p.access === 'public');
             if (!pages.length) {
-                // 没有可选的公开页面时，退回主界面。
+                // 没有任何可选页面时，退回主界面。
                 switchView('main');
                 return;
             }
             const title = String((systemMeta && systemMeta.mainTitle) || '').trim() || '联赛报名';
             const cards = pages.map(page => {
-                const badge = page.passwordEnabled
+                const badges = [];
+                if (page.access === 'admin') badges.push('<span class="text-[10px] px-2 py-0.5 rounded-full border bg-rose-500/20 text-rose-300 border-rose-500/40">仅管理员</span>');
+                badges.push(page.passwordEnabled
                     ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-amber-500/20 text-amber-300 border-amber-500/40"><i class="fa-solid fa-lock mr-0.5"></i>需密码</span>'
-                    : '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">可直接进入</span>';
+                    : '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">可直接进入</span>');
                 const count = (page.items || []).length;
                 return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="w-full text-left bg-slate-800/90 border border-slate-700 hover:border-amber-500/70 hover:bg-slate-800 rounded-2xl p-5 shadow transition flex items-center gap-4">
                     <span class="text-2xl w-10 text-center shrink-0">${renderPageIcon(page.icon) || '<i class="fa-solid fa-people-group text-amber-400"></i>'}</span>
                     <span class="min-w-0 flex-1">
                         <span class="flex items-center gap-2 flex-wrap">
                             <span class="text-base font-bold text-white truncate">${escapeHtml(page.title)}</span>
-                            ${badge}
+                            ${badges.join('')}
                         </span>
                         <span class="block text-[11px] text-slate-400 mt-1">${count} 条已报名记录</span>
                     </span>
@@ -2839,7 +2853,9 @@
             nav.classList.remove('hidden');
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
             const hasPublicPage = customPages.some(p => p.access === 'public');
-            const portalBtn = (hasPublicPage && currentView !== 'portal')
+            // 管理员即使没有公开页面，也可通过「选择页面」查看并进入全部页面（含仅管理员页面）。
+            const canOpenPortal = hasPublicPage || (isAdmin && customPages.length > 0);
+            const portalBtn = (canOpenPortal && currentView !== 'portal')
                 ? `<button onclick="switchView('portal')" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-house"></i>选择页面</button>`
                 : '';
             // 主界面标签仅管理员可见并保留入口：访客 / 管理者默认从引导页进入各自页面，
@@ -2852,10 +2868,23 @@
                 const lock = page.access === 'admin' ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1" title="仅管理员可见"></i>' : '';
                 return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${lock}</button>`;
             }).join('');
+            // 当前自定义页面的管理工具（段位 / 本数 / 记录 / 访问密码）放到顶部导航，
+            // 与「页面管理」并列，位置更醒目、更好用（原先放在页面正文里，不太好用）。
+            const curPage = currentPage();
+            let pageTools = '';
+            if (curPage && canManagePage(curPage)) {
+                if (curPage.canManageRanks) pageTools += `<button onclick="openPageRankModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-indigo-500 hover:text-white text-indigo-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-layer-group"></i>段位管理</button>`;
+                if (curPage.canManageTh) pageTools += `<button onclick="openPageThModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-emerald-500 hover:text-white text-emerald-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-cubes"></i>本数管理</button>`;
+                if (curPage.canEditItems) pageTools += `<button onclick="openPageRecordsModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-sky-500 hover:text-white text-sky-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-list-check"></i>记录管理</button>`;
+                pageTools += `<button onclick="openPagePasswordModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-key"></i>页面访问密码</button>`;
+            }
             const manageBtn = isAdmin
-                ? `<button onclick="openPageManagerModal()" class="ml-auto bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-table-columns"></i>页面管理</button>`
+                ? `<button onclick="openPageManagerModal()" class="bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-table-columns"></i>页面管理</button>`
                 : '';
-            nav.innerHTML = portalBtn + tabsHtml + manageBtn;
+            const rightGroup = (pageTools || manageBtn)
+                ? `<div class="ml-auto flex flex-wrap items-center gap-2">${pageTools}${manageBtn}</div>`
+                : '';
+            nav.innerHTML = portalBtn + tabsHtml + rightGroup;
         }
 
         // 是否可管理指定页面（真管理员，或该页面的管理者）。
@@ -2903,29 +2932,12 @@
             const pwBadge = page.passwordEnabled
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-amber-500/20 text-amber-300 border-amber-500/40"><i class="fa-solid fa-lock mr-0.5"></i>已设访问密码</span>'
                 : '';
-            const pwBtn = canManagePage(page)
-                ? `<button onclick="openPagePasswordModal('${escapeQuotes(page.id)}')" class="text-xs bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg transition flex items-center gap-1"><i class="fa-solid fa-key"></i>页面访问密码</button>`
-                : '';
-            // 简化版管理入口：段位管理（维护本页段位选项）+ 记录管理（查看/修改/删除本页报名记录）。
-            const ranksBtn = page.canManageRanks
-                ? `<button onclick="openPageRankModal('${escapeQuotes(page.id)}')" class="text-xs bg-slate-700 hover:bg-indigo-500 hover:text-white text-indigo-300 px-3 py-1.5 rounded-lg transition flex items-center gap-1"><i class="fa-solid fa-layer-group"></i>段位管理</button>`
-                : '';
-            const thBtn = page.canManageTh
-                ? `<button onclick="openPageThModal('${escapeQuotes(page.id)}')" class="text-xs bg-slate-700 hover:bg-emerald-500 hover:text-white text-emerald-300 px-3 py-1.5 rounded-lg transition flex items-center gap-1"><i class="fa-solid fa-cubes"></i>本数管理</button>`
-                : '';
-            const recordsBtn = page.canEditItems
-                ? `<button onclick="openPageRecordsModal('${escapeQuotes(page.id)}')" class="text-xs bg-slate-700 hover:bg-sky-500 hover:text-white text-sky-300 px-3 py-1.5 rounded-lg transition flex items-center gap-1"><i class="fa-solid fa-list-check"></i>记录管理</button>`
-                : '';
-            const tools = (ranksBtn || thBtn || recordsBtn || pwBtn)
-                ? `<div class="ml-auto flex flex-wrap items-center gap-2">${ranksBtn}${thBtn}${recordsBtn}${pwBtn}</div>`
-                : '';
+            // 段位 / 本数 / 记录 / 访问密码等管理入口已统一移到顶部导航栏（见 renderPageNav），
+            // 这里只保留页面标题与状态徽标，正文更干净。
             stashSignup();
             wrap.innerHTML = `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <h2 class="text-lg font-bold text-white flex items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
-                        ${tools}
-                    </div>
+                    <h2 class="text-lg font-bold text-white flex flex-wrap items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
                     ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
                 </div>
                 ${page.formEnabled ? renderPageForm(page) : ''}
