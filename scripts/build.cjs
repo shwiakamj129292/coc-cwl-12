@@ -36,6 +36,16 @@ const fontAwesomeCss = ["fontawesome.min.css", "solid.min.css", "regular.min.css
   });
 // daisyUI 官方主题变量（MIT，见 styles/daisyui-themes.css）；与 Tailwind / 图标一起内联进 HTML，
 // 保持「不依赖第三方 CDN」的部署方式。页面自身样式的适配层在 index.html 里引用这些变量。
+// 真实海景照片（按「季节 + 时段」自动切换的背景），本地托管、随构建拷进 dist/scenes。
+// 只拷贝图片，归属说明（CREDITS.md）留仓库即可，不需对外发布。
+const scenesSrc = path.join(root, "styles", "scenes");
+if (fs.existsSync(scenesSrc)) {
+  const scenesDist = path.join(dist, "scenes");
+  fs.mkdirSync(scenesDist, { recursive: true });
+  for (const name of fs.readdirSync(scenesSrc)) {
+    if (/\.jpg$/i.test(name)) fs.copyFileSync(path.join(scenesSrc, name), path.join(scenesDist, name));
+  }
+}
 const daisyThemesCss = fs.readFileSync(path.join(root, "styles", "daisyui-themes.css"), "utf8");
 const bundledStyles = `<style>${daisyThemesCss}\n${tailwindCss}\n${fontAwesomeCss}</style>`;
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8")
