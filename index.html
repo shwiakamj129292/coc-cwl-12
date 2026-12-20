@@ -1216,6 +1216,7 @@
                 <h3 class="font-bold text-base text-rose-400"><i class="fa-solid fa-triangle-exclamation"></i> <span id="danger-title">危险操作确认</span></h3>
                 <button type="button" onclick="closeDangerModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
+            <p class="text-sm text-slate-300">本次操作：<span id="danger-op" class="font-bold text-rose-300">—</span></p>
             <p id="danger-message" class="text-sm text-slate-300 whitespace-pre-wrap leading-relaxed"></p>
             <p class="text-[11px] text-slate-500">为避免误操作，确认按钮将在 <span id="danger-count" class="font-bold text-rose-400">10</span> 秒后可用。</p>
             <div class="flex space-x-3 pt-1">
@@ -2546,7 +2547,9 @@
                 dangerResolve = resolve;
                 const btn = document.getElementById('danger-confirm-btn');
                 const label = opts.confirmText || '确认执行';
-                document.getElementById('danger-title').textContent = opts.title || '危险操作确认';
+                document.getElementById('danger-title').textContent = '危险操作确认';
+                // opts.title 即本次破坏性操作的名称（如「删除页面」），用于醒目地标出用户将要做什么。
+                document.getElementById('danger-op').textContent = opts.op || opts.title || '危险操作';
                 document.getElementById('danger-message').textContent = message;
                 document.getElementById('danger-count').textContent = DANGER_WAIT_SECONDS;
                 btn.textContent = `请等待 ${DANGER_WAIT_SECONDS}s…`;
@@ -2638,7 +2641,7 @@
                 alert('两次输入的新密码不一致。');
                 return;
             }
-            if (!await dangerConfirm('确定修改站点所有者的登录密码吗？修改后需用新密码重新登录。', { title: '修改登录密码', confirmText: '确认修改' })) return;
+            if (!await dangerConfirm('确定修改你的登录密码吗？修改后需用新密码重新登录。', { title: '修改登录密码', confirmText: '确认修改' })) return;
             if (btn) { btn.disabled = true; btn.textContent = '修改中...'; }
             try {
                 await api('/api/admin/password', {
