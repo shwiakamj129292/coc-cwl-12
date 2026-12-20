@@ -1049,8 +1049,11 @@ function resolveClan(token, clans) {
   if (byId) return byId;
   const exact = clans.find(c => normalizeClanKey(c.name) === key);
   if (exact) return exact;
+  // 模糊「包含」匹配要求部落名至少 2 个字符。否则一个名为「1」之类的单字部落
+  // 会吞掉任何含该字符的导入行（如「张三 16本」），把整行误判给它、昵称被解析成空。
   return clans.find(c => {
     const name = normalizeClanKey(c.name);
+    if (name.length < 2) return false;
     return name.includes(key) || key.includes(name);
   }) || null;
 }

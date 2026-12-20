@@ -2151,3 +2151,44 @@ test("managers never receive pages they are not assigned to (hidden pages stay h
   const guest = await readJson(await runApi(onRequest, env, "/api/pages"));
   assert.deepEqual(guest.pages.map(p => p.id), [publicPage.id]);
 });
+
+test("批量导入：单字部落名不会吞掉无部落名的导入行", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "import-guard-password" };
+
+  const adminToken = (await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "import-guard-password" })
+  }))).adminToken;
+  const adminHeaders = { "content-type": "application/json", authorization: `Bearer ${adminToken}` };
+
+  const createClan = name => runApi(onRequest, env, "/api/clans", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ pageId: "main", name, tag: "#T", rank: "测试", category: "测试", capacity: 30, time: "自检", requirement: "自检" })
+  });
+
+  // 站点上存在一个单字部落「1」，是已知会触发模糊匹配误伤的边界数据。
+  await createClan("1");
+
+  // 不含部落名、且未指定默认部落的行：应报「未找到对应部落」，
+  // 而不是被误判给部落「1」后报「昵称为空」。
+  let res = await readJson(await runApi(onRequest, env, "/api/admin/import", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ pageId: "main", role: "main", text: "张三 16本" })
+  }));
+  assert.equal(res.added, 0);
+  assert.equal(res.skipped.length, 1);
+  assert.equal(res.skipped[0].reason, "未找到对应部落");
+
+  // 明确写了部落名 + 昵称 + 本数的行仍应正常导入。
+  await createClan("火焰");
+  res = await readJson(await runApi(onRequest, env, "/api/admin/import", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ pageId: "main", role: "main", text: "火焰 | 李四 | 16本" })
+  }));
+  assert.equal(res.added, 1);
+});
