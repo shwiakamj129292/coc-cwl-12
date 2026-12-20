@@ -70,6 +70,10 @@
             --sun-glow: rgba(255, 252, 226, .55);
             --horizon-line: rgba(255, 255, 255, .6);
             --horizon: 58%;
+            /* 太阳 / 云 / 海面反光：让画面像「画出来的海边」，而不是纯色块 */
+            --sun-x: 70%; --sun-y: 37%; --sun-op: .95;
+            --sun-color: #fffdec; --sun-halo: rgba(255, 250, 214, .6);
+            --cloud-op: .72; --glitter-op: .5;
             --wave-op: .8; --stars: 0;
             --page-bg: #bfdced;
             /* —— 界面（面板 / 按钮 / 文字）跟随主题 —— 白天：浅玻璃 + 深海字 */
@@ -88,6 +92,9 @@
             --sea1: #3a4270; --sea2: #131c3a;
             --sun-glow: rgba(255, 194, 170, .4);
             --horizon-line: rgba(255, 206, 186, .48);
+            --sun-x: 70%; --sun-y: 56%; --sun-op: 0;
+            --sun-color: #ffcbb0; --sun-halo: rgba(255, 190, 160, .5);
+            --cloud-op: .3; --glitter-op: .5;
             --wave-op: .5; --stars: .85;
             --page-bg: #3d4672;
             --panel: rgba(40, 48, 84, .55);
@@ -105,6 +112,9 @@
             --sea1: #e2a877; --sea2: #a56a4d;
             --sun-glow: rgba(255, 206, 136, .7);
             --horizon-line: rgba(255, 226, 178, .78);
+            --sun-x: 72%; --sun-y: 52%; --sun-op: 1;
+            --sun-color: #ffd98a; --sun-halo: rgba(255, 186, 104, .85);
+            --cloud-op: .55; --glitter-op: .75;
             --wave-op: .8; --stars: 0;
             --page-bg: #dcc0ab;
             --panel: rgba(255, 250, 244, .66);
@@ -122,6 +132,9 @@
             --sea1: #ab7891; --sea2: #554370;
             --sun-glow: rgba(255, 176, 118, .58);
             --horizon-line: rgba(255, 196, 150, .68);
+            --sun-x: 67%; --sun-y: 53%; --sun-op: 1;
+            --sun-color: #ffa45f; --sun-halo: rgba(255, 138, 78, .82);
+            --cloud-op: .5; --glitter-op: .75;
             --wave-op: .68; --stars: .35;
             --page-bg: #8a6c88;
             --panel: rgba(52, 44, 78, .55);
@@ -139,6 +152,9 @@
             --sea1: #1b3055; --sea2: #060d1e;
             --sun-glow: rgba(190, 216, 255, .24);
             --horizon-line: rgba(178, 208, 255, .42);
+            --sun-x: 30%; --sun-y: 40%; --sun-op: 0;
+            --sun-color: #dbe8ff; --sun-halo: rgba(180, 208, 255, .3);
+            --cloud-op: .16; --glitter-op: .25;
             --wave-op: .38; --stars: 1;
             --page-bg: #16264e;
             --panel: rgba(20, 30, 56, .6);
@@ -167,6 +183,43 @@
             height: 2px; margin-top: -1px;
             background: linear-gradient(90deg, transparent, var(--horizon-line, rgba(255, 255, 255, .5)), transparent);
             box-shadow: 0 0 16px 3px var(--horizon-line, rgba(255, 255, 255, .4));
+        }
+        /* 太阳：地平线上方一颗带光晕的日轮（凌晨 / 夜晚由 --sun-op 隐藏） */
+        .ocean-sun {
+            position: absolute; left: var(--sun-x, 70%); top: var(--sun-y, 40%);
+            width: 76px; height: 76px; border-radius: 50%; transform: translate(-50%, -50%);
+            background: radial-gradient(circle, var(--sun-color, #fffdec) 0%, var(--sun-color, #fffdec) 46%, rgba(255, 255, 255, 0) 72%);
+            box-shadow: 0 0 90px 30px var(--sun-halo, rgba(255, 250, 214, .55));
+            opacity: var(--sun-op, .95); transition: opacity 1.4s ease;
+        }
+        /* 云：几团被高斯模糊过的白，浮在天空；日出日落时会被天光染色 */
+        .ocean-clouds {
+            position: absolute; inset: 0; opacity: var(--cloud-op, .7); transition: opacity 1.4s ease;
+            filter: blur(15px);
+            background-image:
+                radial-gradient(23% 9% at 16% 17%, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 72%),
+                radial-gradient(15% 7% at 29% 11%, rgba(255, 255, 255, .78), rgba(255, 255, 255, 0) 72%),
+                radial-gradient(26% 10% at 74% 23%, rgba(255, 255, 255, .85), rgba(255, 255, 255, 0) 72%),
+                radial-gradient(13% 6% at 87% 15%, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 72%),
+                radial-gradient(20% 8% at 49% 6%, rgba(255, 255, 255, .6), rgba(255, 255, 255, 0) 72%);
+        }
+        /* 海面日照反光：从地平线往下的一条柔光带 */
+        .ocean-glitter {
+            position: absolute; left: var(--sun-x, 70%); top: var(--horizon, 58%);
+            width: 20%; height: 40vh; transform: translateX(-50%);
+            opacity: var(--glitter-op, .5); transition: opacity 1.4s ease;
+            background: linear-gradient(180deg, var(--sun-halo, rgba(255, 240, 200, .6)), rgba(255, 255, 255, 0) 90%);
+            filter: blur(7px);
+        }
+        /* 胶片颗粒：极细的噪点，让渐变有「画出来」的质感，不再像纯色卡 */
+        .ocean-grain {
+            position: absolute; inset: 0; opacity: .06; mix-blend-mode: overlay;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+        }
+        /* 暗角：四角轻轻压暗，视线收到画面中间，更像摄影 / 绘画取景 */
+        .ocean-vignette {
+            position: absolute; inset: 0;
+            background: radial-gradient(125% 95% at 50% 42%, rgba(0, 0, 0, 0) 52%, rgba(10, 30, 50, .22) 100%);
         }
         /* 星空：仅凌晨 / 夜晚可见（由 --stars 控制透明度） */
         .ocean-stars {
@@ -263,18 +316,19 @@
         .role-bubble-core:active { transform: scale(.94); }
         .role-bubble-core.is-open { box-shadow: 0 0 0 3px rgba(255, 255, 255, .8), 0 0 18px rgba(255, 255, 255, .65), 0 7px 18px var(--shadow); }
 
-        /* ===== 气泡点开后的功能面板（底部浮起的玻璃卡片） ===== */
+        /* ===== 气泡点开后的功能面板：从「联赛报名」标题正下方展开的玻璃卡片 ===== */
         #topbar-panel {
-            position: fixed; z-index: 46; left: 50%; bottom: 1rem; transform: translateX(-50%);
-            width: min(46rem, calc(100vw - 1.5rem)); max-height: 66vh; overflow-y: auto;
-            padding: .9rem 1rem; border-radius: 1.4rem;
+            position: absolute; z-index: 46; top: 100%; left: 0; right: 0;
+            width: min(46rem, calc(100vw - 1.5rem)); margin: 0 auto;
+            max-height: 66vh; overflow-y: auto;
+            padding: .9rem 1rem; border-radius: 0 0 1.4rem 1.4rem;
             background: var(--panel-strong);
-            border: 1px solid var(--panel-brd);
+            border: 1px solid var(--panel-brd); border-top: none;
             box-shadow: 0 22px 55px var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .25);
             backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-            animation: panelRise .24s ease;
+            animation: panelDrop .22s ease;
         }
-        @keyframes panelRise { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        @keyframes panelDrop { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: translateY(0); } }
         .tp-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; }
         .tp-title { font-size: .82rem; font-weight: 800; color: var(--ink); letter-spacing: .02em; display: flex; align-items: center; gap: .4rem; }
         .tp-dot { width: .6rem; height: .6rem; border-radius: 9999px; box-shadow: 0 0 0 2px var(--panel-brd); }
@@ -388,9 +442,14 @@
     <div class="ocean-scene" aria-hidden="true">
         <div class="ocean-stars"></div>
         <div class="ocean-moon"></div>
+        <div class="ocean-sun"></div>
+        <div class="ocean-clouds"></div>
+        <div class="ocean-glitter"></div>
         <span class="ocean-wave w1"></span>
         <span class="ocean-wave w2"></span>
         <span class="ocean-wave w3"></span>
+        <div class="ocean-grain"></div>
+        <div class="ocean-vignette"></div>
     </div>
     <!-- Tailwind 安全白名单：保证运行期动态生成的段位配色类名也能被编译 -->
     <div class="hidden" aria-hidden="true">
@@ -421,29 +480,28 @@
                 </div>
             </div>
         </div>
+        <!-- 气泡点开后的功能导航面板：从「联赛报名」标题正下方展开（保留原导航栏的全部功能按钮） -->
+        <div id="topbar-panel" class="hidden">
+            <div class="tp-head">
+                <div class="tp-title"><span class="tp-dot" id="tp-dot"></span><span id="tp-title-text">功能菜单</span></div>
+                <button class="tp-close" onclick="closeRolePanel()" title="收起"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
+            <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
+            <div class="tp-themes" id="theme-picker">
+                <span class="tp-themes-label">海边时段</span>
+                <button type="button" class="theme-chip" data-theme-choice="auto" onclick="setTheme('auto')">自动</button>
+                <button type="button" class="theme-chip" data-theme-choice="dawn" onclick="setTheme('dawn')">凌晨</button>
+                <button type="button" class="theme-chip" data-theme-choice="sunrise" onclick="setTheme('sunrise')">日出</button>
+                <button type="button" class="theme-chip" data-theme-choice="day" onclick="setTheme('day')">白天</button>
+                <button type="button" class="theme-chip" data-theme-choice="dusk" onclick="setTheme('dusk')">傍晚</button>
+                <button type="button" class="theme-chip" data-theme-choice="night" onclick="setTheme('night')">夜晚</button>
+            </div>
+        </div>
     </header>
 
     <!-- 浮动角色气泡容器：访客（青）/ 管理者（湖绿）/ 管理员（海蓝），由 JS 按权限渲染，在屏幕上飘来飘去 -->
     <div id="floating-bubbles"></div>
-
-    <!-- 气泡点开后的功能导航面板（底部浮起的玻璃卡片）：保留原导航栏的全部功能按钮 -->
-    <div id="topbar-panel" class="hidden">
-        <div class="tp-head">
-            <div class="tp-title"><span class="tp-dot" id="tp-dot"></span><span id="tp-title-text">功能菜单</span></div>
-            <button class="tp-close" onclick="closeRolePanel()" title="收起"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-        <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
-        <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
-        <div class="tp-themes" id="theme-picker">
-            <span class="tp-themes-label">海边时段</span>
-            <button type="button" class="theme-chip" data-theme-choice="auto" onclick="setTheme('auto')">自动</button>
-            <button type="button" class="theme-chip" data-theme-choice="dawn" onclick="setTheme('dawn')">凌晨</button>
-            <button type="button" class="theme-chip" data-theme-choice="sunrise" onclick="setTheme('sunrise')">日出</button>
-            <button type="button" class="theme-chip" data-theme-choice="day" onclick="setTheme('day')">白天</button>
-            <button type="button" class="theme-chip" data-theme-choice="dusk" onclick="setTheme('dusk')">傍晚</button>
-            <button type="button" class="theme-chip" data-theme-choice="night" onclick="setTheme('night')">夜晚</button>
-        </div>
-    </div>
 
     <!-- Main Container -->
     <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
