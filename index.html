@@ -2744,11 +2744,8 @@
             // 本页筛选栏：按本页段位筛选部落 + 统计 + 我的专属认证符号（与主页面功能区对齐，各页独立）。
             const filterBar = renderPageFilterBar(page);
             // 本页部落报名（含报名名单）：只属于本页，绝不涉及主页面或其他页面。
-            const clansSection = `
-                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-people-group"></i>本页部落报名</h3>
-                    <div id="page-clans-container" class="space-y-4"></div>
-                </div>`;
+            // 与主界面一致：每个部落各自独立成卡片，不再套一层「本页部落报名」外壳。
+            const clansSection = `<div id="page-clans-container" class="space-y-4"></div>`;
             // 页面底部：与主界面一致的「专属认证隔离 · 防篡改多号绑定」说明卡（含本页简报导出）。
             const footerCard = `
                 <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center space-y-4 shadow-xl">
