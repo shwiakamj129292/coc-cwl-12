@@ -60,16 +60,15 @@ Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不
 
 ## 主题与特效
 
-- **主题**：界面配色接入 [daisyUI](https://daisyui.com/) 官方 35+ 内置主题（MIT，变量文件 [styles/daisyui-themes.css](styles/daisyui-themes.css)），
-  用 `html[data-theme]` 一键整体换肤，纯 CSS 变量、无 JS 无动画，开销极低。默认「自动」跟随系统浅/深色；
-  在顶部气泡面板的「功能菜单 → 主题」里可任选（浅色 / 深色 / 翡翠 / 合成波 / 北欧 / 德古拉 …）。
+- **配色**：界面配色基于 [daisyUI](https://daisyui.com/) 的调色变量（MIT，变量文件 [styles/daisyui-themes.css](styles/daisyui-themes.css)），
+  纯 CSS 变量、无 JS 无动画，开销极低；配色跟随系统浅/深色（`html[data-theme]`），不再在页面里提供换肤入口。
 - **特效**：默认「流畅」模式，关闭毛玻璃 `backdrop-filter`、上升气泡、胶片颗粒等重动效，明显降低卡顿；
-  需要更多海边动效时，在同一面板把「特效：流畅」切成「全开」（照片缓慢推移、上升气泡、胶片颗粒；选择记在本地 `localStorage`）。
+  需要更多海边动效时，在顶部气泡面板的「功能菜单」里把「特效：流畅」切成「全开」（照片缓慢推移、上升气泡、胶片颗粒；选择记在本地 `localStorage`）。
   角色气泡在两种档位下都会持续漂浮（只用 `transform`，GPU 合成，开销很低）。
-- **海景背景**：改用**真实自由版权海景照片**，按「当前月份判季节（春/夏/秋/冬）+ 当前钟点判时段（晨/昼/昏/夜）」自动切换，
-  照片之上叠一层跟随当前主题色的柔光，于是 35 套主题都能与照片协调。图片本地托管、随构建拷进 `dist/scenes/`，
+- **海景背景**：使用**真实自由版权海景照片**，按「当前月份判季节（春/夏/秋/冬）+ 当前钟点判时段（晨/昼/昏/夜）」自动切换，
+  照片以海/浪/天空等自然元素为主，之上叠一层跟随当前配色的柔光。图片本地托管、随构建拷进 `dist/scenes/`，
   仍不依赖第三方 CDN；素材来源与授权见 [styles/scenes/CREDITS.md](styles/scenes/CREDITS.md)。
-- 构建时 daisyUI 主题变量与 Tailwind、Font Awesome 一起内联进 HTML，仍不依赖第三方 CDN。
+- 构建时 daisyUI 配色变量与 Tailwind、Font Awesome 一起内联进 HTML，仍不依赖第三方 CDN。
 
 ## 重要
 
