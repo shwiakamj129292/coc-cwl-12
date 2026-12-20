@@ -151,7 +151,7 @@
             backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
 
-        /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，透亮水泡，在屏幕里轻快地飘来飘去 ===== */
+        /* ===== 浮动角色气泡：访客 / 管理者 / 站点所有者，透亮水泡，在屏幕里轻快地飘来飘去 ===== */
         #floating-bubbles { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
         .role-bubble { position: fixed; animation: floatDrift var(--dur, 9s) ease-in-out infinite alternate; will-change: transform; }
         @keyframes floatDrift {
@@ -444,7 +444,7 @@
         </div>
     </header>
 
-    <!-- 浮动角色气泡容器：访客（青）/ 管理者（湖绿）/ 管理员（海蓝），由 JS 按权限渲染，在屏幕上飘来飘去 -->
+    <!-- 浮动角色气泡容器：访客（青）/ 管理者（湖绿）/ 站点所有者（海蓝），由 JS 按权限渲染，在屏幕上飘来飘去 -->
     <div id="floating-bubbles"></div>
 
     <!-- 「只看背景」沉浸模式的退出按钮：仅在该模式下显示于右上角，点一下恢复界面 -->
@@ -464,9 +464,9 @@
     <!-- Main Container -->
     <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
         <!-- 主界面默认隐藏：访客一律先进入引导选择页，不默认展示主界面；
-             加载完成后由 applyInitialView() 决定实际显示的视图（管理员仍可看到主界面）。 -->
+             加载完成后由 applyInitialView() 决定实际显示的视图（站点所有者仍可看到主界面）。 -->
         <div id="main-view" class="space-y-6 hidden">
-        <!-- 主页面正文（管理员可自定义） -->
+        <!-- 主页面正文（站点所有者可自定义） -->
         <div id="main-content-block" class="hidden bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed"></div>
         <!-- 主页面功能区（筛选/统计/认证符号/部落列表/简报）。
              仅属于主页面；自定义页面各自拥有独立的段位 / 本数 / 记录功能，互不共用。 -->
@@ -871,7 +871,7 @@
         </div>
     </div>
 
-    <!-- Admin: Manager Management Modal (管理员管理管理者) -->
+    <!-- Admin: Manager Management Modal (站点所有者管理管理者) -->
     <div id="manager-admin-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -898,7 +898,7 @@
         </div>
     </div>
 
-    <!-- Page Access Password Modal (页面访问密码：管理员或该页面管理者可设置) -->
+    <!-- Page Access Password Modal (页面访问密码：站点所有者或该页面管理者可设置) -->
     <div id="page-password-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -1001,7 +1001,7 @@
         </div>
     </div>
 
-    <!-- 全站文案编辑弹窗（管理员） -->
+    <!-- 全站文案编辑弹窗（站点所有者） -->
     <div id="text-edit-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -1067,7 +1067,7 @@
         </div>
     </div>
 
-    <!-- 自定义页面管理（管理员）：列出全部页面，可新增/编辑/删除 -->
+    <!-- 自定义页面管理（站点所有者）：列出全部页面，可新增/编辑/删除 -->
     <div id="page-manager-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -1087,7 +1087,7 @@
         </div>
     </div>
 
-    <!-- 自定义页面编辑（管理员）：标题、图标、访问权限、正文、访问密码 -->
+    <!-- 自定义页面编辑（站点所有者）：标题、图标、访问权限、正文、访问密码 -->
     <div id="page-edit-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -1214,7 +1214,7 @@
         </div>
     </div>
 
-    <!-- 报名数据绑定查看（本页范围）：管理者 / 管理员查看本页报名归属的身份码 -->
+    <!-- 报名数据绑定查看（本页范围）：管理者 / 站点所有者查看本页报名归属的身份码 -->
     <div id="page-bindings-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[72] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -1236,7 +1236,7 @@
         </div>
     </div>
 
-    <!-- 主页面设置（管理员）：主页面名称 + 正文 + 默认首页 -->
+    <!-- 主页面设置（站点所有者）：主页面名称 + 正文 + 默认首页 -->
     <div id="main-page-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[75] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -1313,7 +1313,7 @@
         let rankOptions = JSON.parse(JSON.stringify(defaultRankOptions));
 
         const defaultMeta = {
-            // 标题 / 副标题默认留空：避免刷新时先闪出旧文案（实际文案由管理员在后台设置）。
+            // 标题 / 副标题默认留空：避免刷新时先闪出旧文案（实际文案由站点所有者在后台设置）。
             mainTitle: "",
             subTitle: "",
             // 主页面自定义：导航名称（mainLabel）与正文（mainContent），留空则用默认文案 / 不显示正文。
@@ -1330,7 +1330,7 @@
         let logsData = [];
         let deviceToken = '';
         let adminToken = '';
-        // 管理身份：isAdmin=真管理员；isManager=已登入管理端（管理员或管理者）。
+        // 管理身份：isAdmin=真站点所有者；isManager=已登入管理端（站点所有者或管理者）。
         // managerInfo/managerPerms/managerPages 仅管理者登入时有效，管理者看不到特别标签与他人的页面权限。
         let managerToken = '';
         let isAdmin = false;
@@ -1344,14 +1344,14 @@
         let rev = -1;
         let isFetching = false;
         let storageAlerts = [];
-        // 自定义页面：主界面之外可无限新增页面（公开 / 仅管理员）。
+        // 自定义页面：主界面之外可无限新增页面（公开 / 仅站点所有者）。
         let customPages = [];
         let pagesRev = -1;
         let currentView = 'main';
         let editingPageId = '';
-        // 默认首页：管理员可指定某个自定义页面作为访客 / 管理者登入后默认进入的页面（空字符串 = 主界面）。
+        // 默认首页：站点所有者可指定某个自定义页面作为访客 / 管理者登入后默认进入的页面（空字符串 = 主界面）。
         let defaultPageId = '';
-        // 自助建页开关（缺省开启）：管理员可一键关闭，访客端据此隐藏「创建我的页面」入口。
+        // 自助建页开关（缺省开启）：站点所有者可一键关闭，访客端据此隐藏「创建我的页面」入口。
         let selfServeEnabled = true;
         // 本页记录：当前正在编辑的记录（空字符串 = 新增）。
         let pageItemEditing = { pageId: '', itemId: '' };
@@ -1367,9 +1367,9 @@
         try { managerToken = localStorage.getItem(MANAGER_TOKEN_KEY) || ''; } catch(e) {}
         try { pageUnlockTokens = JSON.parse(localStorage.getItem(PAGE_TOKENS_KEY) || '{}') || {}; } catch(e) { pageUnlockTokens = {}; }
 
-        // 当前管理端令牌：管理员优先，其次管理者（两者互斥，任一时刻只有一个有效）。
+        // 当前管理端令牌：站点所有者优先，其次管理者（两者互斥，任一时刻只有一个有效）。
         function staffToken() { return adminToken || managerToken; }
-        // 是否拥有「管理主界面部落」权限（管理员默认拥有）。
+        // 是否拥有「管理主界面部落」权限（站点所有者默认拥有）。
         function canManageClans() { return isAdmin || managerPerms.includes('manage_clans'); }
         // 部落 / 报名按页面隔离：主页面用全局 clans，自定义页面用各页自带的 clans。
         function clansForPage(pageId) {
@@ -1396,7 +1396,7 @@
             const p = customPages.find(x => x.id === pageId);
             return (p && p.thOptions) || [];
         }
-        // 是否拥有「管理段位库」权限（决定「按段位筛选部落」的筛选分类，管理员默认拥有）。
+        // 是否拥有「管理段位库」权限（决定「按段位筛选部落」的筛选分类，站点所有者默认拥有）。
         function canManageRanks() { return isAdmin || managerPerms.includes('manage_ranks'); }
 
         // ===== 通用 API 请求封装 =====
@@ -1445,14 +1445,14 @@
             return ensureDeviceToken();
         }
 
-        // 每次打开页面都上报一次访问：服务端会把「设备令牌 / 管理员身份」记入登入记录，
-        // 使管理员能看到谁在什么时候访问本站，并据此追踪其报名与修改（失败不影响使用）。
+        // 每次打开页面都上报一次访问：服务端会把「设备令牌 / 站点所有者身份」记入登入记录，
+        // 使站点所有者能看到谁在什么时候访问本站，并据此追踪其报名与修改（失败不影响使用）。
         async function recordVisit() {
             try { await api('/api/visit', { method: 'POST', device: true, auth: true }); }
             catch (e) { /* 记录失败不影响正常使用 */ }
         }
 
-        // 校验已保存的管理端会话：管理员优先，其次管理者。
+        // 校验已保存的管理端会话：站点所有者优先，其次管理者。
         async function checkStaffSession() {
             if (adminToken) {
                 try {
@@ -1586,7 +1586,7 @@
         }
 
         // 从当前权威状态推导「设备令牌 → 在列报名」绑定总览（服务端已校验归属，这里仅做展示）
-        // 注意：包含 #SYS_PRESET（系统预置），让管理员能看到全部报名，不再因为全是预置名单而显示空。
+        // 注意：包含 #SYS_PRESET（系统预置），让站点所有者能看到全部报名，不再因为全是预置名单而显示空。
         function computeBindings() {
             const map = {};
             const ensure = (tok) => {
@@ -1659,7 +1659,7 @@
             applyTexts();
         }
 
-        // 主页面正文：管理员可自定义（mainContent），留空则隐藏该区块。
+        // 主页面正文：站点所有者可自定义（mainContent），留空则隐藏该区块。
         function renderMainContent() {
             const block = document.getElementById('main-content-block');
             if (!block) return;
@@ -1672,7 +1672,7 @@
                 block.classList.add('hidden');
             }
         }
-        // 把管理员设置的字体 / 字号应用到整个页面（含所有正文与标题）。
+        // 把站点所有者设置的字体 / 字号应用到整个页面（含所有正文与标题）。
         // fontScale 通过调整根元素 html 的字号实现，Tailwind 的 rem 字号会整体缩放。
         // 字体同时写在根元素与 body 上并加 !important：这样能覆盖 Tailwind 预置样式、
         // 以及内联 <style> 里 body 的兜底字体规则，连输入框 / 按钮 / 下拉框等表单控件
@@ -1695,7 +1695,7 @@
 
         // ===== 全站文案自定义 =====
         // 需要在页面上可编辑的文字用 data-t="键" 标注；输入框提示文字用 data-t-ph="键" 标注。
-        // 管理员保存的覆盖文案存于 systemMeta.texts（键 -> 文本）；未覆盖时回落到元素自带默认文案。
+        // 站点所有者保存的覆盖文案存于 systemMeta.texts（键 -> 文本）；未覆盖时回落到元素自带默认文案。
         function textOverride(key) {
             return systemMeta.texts && systemMeta.texts[key] != null && systemMeta.texts[key] !== ''
                 ? systemMeta.texts[key] : null;
@@ -1718,7 +1718,7 @@
             });
         }
 
-        // 进入 / 退出可视化文案编辑模式（仅管理员可用，入口在管理面板）。
+        // 进入 / 退出可视化文案编辑模式（仅站点所有者可用，入口在管理面板）。
         function toggleTextEditMode(force) {
             const next = typeof force === 'boolean' ? force : !textEditMode;
             if (next && !isAdmin) return;
@@ -1798,8 +1798,8 @@
             return `<button onclick="switchView('${escapeQuotes(id)}')" class="${cls}">${icon ? renderPageIcon(icon) : ''}<span>${escapeHtml(title)}</span>${lock}</button>`;
         }
 
-        // 菜单面板：按「点开的是哪个气泡」渲染对应级别的按钮——访客 / 管理者 / 管理员各看到不同菜单。
-        // 访客只有页面导航与登录入口；管理者多出本页工具；管理员才看得到全局管理。
+        // 菜单面板：按「点开的是哪个气泡」渲染对应级别的按钮——访客 / 管理者 / 站点所有者各看到不同菜单。
+        // 访客只有页面导航与登录入口；管理者多出本页工具；站点所有者才看得到全局管理。
         function menuGroup(label, buttons) {
             if (!buttons.length) return '';
             return `<div class="tp-group"><div class="tp-group-label">${label}</div><div class="tp-group-btns">${buttons.join('')}</div></div>`;
@@ -1809,24 +1809,24 @@
             const toolbar = document.getElementById('topbar-toolbar');
             if (!actions || !toolbar) return;
             const role = activeRole || 'visitor';                                // 未指定时按访客渲染
-            const asAdmin = role === 'admin' && isAdmin;                         // 管理员气泡：全局管理
-            const asManager = isManager && (role === 'manager' || role === 'admin'); // 管理者/管理员气泡：本页工具
+            const asAdmin = role === 'admin' && isAdmin;                         // 站点所有者气泡：全局管理
+            const asManager = isManager && (role === 'manager' || role === 'admin'); // 管理者/站点所有者气泡：本页工具
             const page = currentPage();
             const pid = page ? escapeQuotes(page.id) : '';
 
-            // —— 主干动作：生成群简报 + 退出登录 / 管理员登录 ——
+            // —— 主干动作：生成群简报 + 退出登录 / 站点所有者登录 ——
             const actionBtns = [
                 barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报',
                     { primary: true, dataT: 'export.button.header', title: '把本页报名生成一段可复制的群简报' })
             ];
-            // 自助建页：任何人都能给自己开一个页面（管理员可一键关闭）。
+            // 自助建页：任何人都能给自己开一个页面（站点所有者可一键关闭）。
             if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
                 { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
             if (isManager) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
             else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '登录'));
             actions.innerHTML = actionBtns.join('');
 
-            // —— 页面导航：访客只看到公开页面；管理者/管理员额外看到管理页与报名记录 ——
+            // —— 页面导航：访客只看到公开页面；管理者/站点所有者额外看到管理页与报名记录 ——
             const pageBtns = [];
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
             const hasPublicPage = customPages.some(p => p.access === 'public');
@@ -1836,12 +1836,12 @@
             customPages.forEach(p => { if (asManager || p.access === 'public') pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')); });
             if (asManager && page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
 
-            // —— 本页工具：仅管理者（含管理员）气泡；访客气泡不出现 ——
+            // —— 本页工具：仅管理者（含站点所有者）气泡；访客气泡不出现 ——
             const pageToolBtns = [];
             if (asManager) {
                 pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
                 if (page && canManagePage(page)) {
-                    // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（管理员与页面管理者均可改）。
+                    // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（站点所有者与页面管理者均可改）。
                     pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
                     if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
                     if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
@@ -1853,7 +1853,7 @@
                 }
             }
 
-            // —— 全局管理：仅管理员气泡 ——
+            // —— 全局管理：仅站点所有者气泡 ——
             const adminBtns = [];
             if (asAdmin) {
                 adminBtns.push(
@@ -1882,10 +1882,10 @@
             renderRoleBubbles();
         }
 
-        // ===== 浮动角色气泡：访客 / 管理者 / 管理员，都是透亮的海水泡泡 =====
-        // 访客只看到「访客」一种泡泡；管理者额外看到「管理者」；管理员三种全看到。
+        // ===== 浮动角色气泡：访客 / 管理者 / 站点所有者，都是透亮的海水泡泡 =====
+        // 访客只看到「访客」一种泡泡；管理者额外看到「管理者」；站点所有者三种全看到。
         // 泡泡刻意做得很透、融入背景海面，用自然的海洋色区分角色（青 / 湖绿 / 海蓝）。
-        // 点某颗泡泡 → 展开「菜单」面板，且只显示该身份对应的功能（访客 / 管理者 / 管理员各不相同）。
+        // 点某颗泡泡 → 展开「菜单」面板，且只显示该身份对应的功能（访客 / 管理者 / 站点所有者各不相同）。
         const ROLE_DEFS = [
             { id: 'visitor', b1: 'rgba(150, 240, 252, .42)', b2: 'rgba(76, 202, 236, .26)' },  // 青
             { id: 'manager', b1: 'rgba(150, 245, 214, .42)', b2: 'rgba(66, 208, 172, .26)' },  // 湖绿
@@ -2181,7 +2181,7 @@
             if (btn) { btn.disabled = true; btn.textContent = '验证中...'; }
             try {
                 if (username) {
-                    // 管理者登录：独立入口，与管理员会话完全隔离。
+                    // 管理者登录：独立入口，与站点所有者会话完全隔离。
                     const data = await api('/api/manager/login', { method: 'POST', body: { username, password: pwd } });
                     managerToken = data.managerToken;
                     adminToken = '';
@@ -2198,9 +2198,9 @@
                     await fetchState(true);
                     // 管理者登入后优先进入其被分配的页面。
                     applyInitialView();
-                    alert('验证成功，已进入管理端。');
+                    alert('验证成功，已进入管理模式。');
                 } else {
-                    // 管理员登录：用户名留空，凭管理员密码进入。
+                    // 站点所有者登录：用户名留空，凭站点所有者密码进入。
                     const data = await api('/api/admin/login', { method: 'POST', body: { password: pwd } });
                     adminToken = data.adminToken;
                     managerToken = '';
@@ -2276,7 +2276,7 @@
                         managerPassword: password
                     }
                 });
-                // 创建成功后直接以「本页管理者」身份登录：与管理者登录 / 管理员登录完全一致地切换登录态。
+                // 创建成功后直接以「本页管理者」身份登录：与管理者登录 / 站点所有者登录完全一致地切换登录态。
                 adminToken = '';
                 isAdmin = false;
                 isManager = true;
@@ -2299,7 +2299,7 @@
             }
         }
 
-        // 管理员开关：一键开放 / 关闭访客自助建页。
+        // 站点所有者开关：一键开放 / 关闭访客自助建页。
         async function toggleSelfServe(checked) {
             if (!isAdmin) { renderPageManagerList(); return; }
             try {
@@ -2350,7 +2350,7 @@
             }
         }
 
-        // ===== 管理员：管理者管理（查看/新增/编辑/删除管理者） =====
+        // ===== 站点所有者：管理者管理（查看/新增/编辑/删除管理者） =====
         const MANAGER_PERM_LABELS = {
             view: '查看页面报名/数据',
             manage_items: '删除/修改页面数据',
@@ -2566,7 +2566,7 @@
         }
 
         // ===== 全站字体设置 =====
-        // 可选字体库：均为常见、终端大概率已安装的字体栈；「自定义」允许管理员手填。
+        // 可选字体库：均为常见、终端大概率已安装的字体栈；「自定义」允许站点所有者手填。
         const FONT_CHOICES = [
             { label: '系统默认（推荐）', value: '' },
             { label: '微软雅黑 Microsoft YaHei', value: "\"Microsoft YaHei\", \"微软雅黑\", sans-serif" },
@@ -2727,7 +2727,7 @@
             } catch (e) { alert('删除失败：' + (e.data && e.data.error || e.message)); }
         }
 
-        // ===== 段位遴选管理（管理员，或拥有「管理段位库」权限的管理者） =====
+        // ===== 段位遴选管理（站点所有者，或拥有「管理段位库」权限的管理者） =====
         function openRankManageModal() {
             if (!canManageRanks()) return;
             const rows = document.getElementById('rank-rows');
@@ -2794,7 +2794,7 @@
             } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
         }
 
-        // ===== 主页面自定义（管理员）：名称 + 正文 + 默认首页 =====
+        // ===== 主页面自定义（站点所有者）：名称 + 正文 + 默认首页 =====
         function openMainPageModal() {
             if (!isAdmin) return;
             document.getElementById('main-page-label').value = systemMeta.mainLabel || '';
@@ -2828,7 +2828,7 @@
             }
         }
 
-        // 决定登入后默认显示的页面：管理者优先进入其被分配的页面；管理员按默认首页；
+        // 决定登入后默认显示的页面：管理者优先进入其被分配的页面；站点所有者按默认首页；
         // 访客每次进入先显示「引导选择页」（只列公开页面），没有公开页面时才回退主界面。
         function applyInitialView() {
             if (isManager && !isAdmin && managerPages.length) {
@@ -3007,11 +3007,11 @@
             const map = {};
             logsData.forEach(log => {
                 const tok = log.token;
-                if (!tok || !/^#U-/i.test(tok)) return; // 只统计真实设备码，跳过管理员会话令牌
+                if (!tok || !/^#U-/i.test(tok)) return; // 只统计真实设备码，跳过站点所有者会话令牌
                 if (!map[tok]) map[tok] = { token: tok, names: new Set(), count: 0, lastTime: '' };
                 const rec = map[tok];
                 rec.count += 1;
-                if (log.operator && log.operator !== '管理员') rec.names.add(log.operator);
+                if (log.operator && log.operator !== '站点所有者') rec.names.add(log.operator);
                 if (!rec.lastTime) rec.lastTime = log.time; // logs 按时间倒序，首条即最近一次
             });
             return Object.values(map).sort((a, b) => b.count - a.count);
@@ -3024,7 +3024,7 @@
             document.getElementById('history-modal').classList.remove('hidden');
             switchAuditTab('bindings');
 
-            // 以管理员身份强制刷新状态，确保所有报名的 ownerToken 可见
+            // 以站点所有者身份强制刷新状态，确保所有报名的 ownerToken 可见
             // （否则若 clans 是登录前加载的，会缺失归属令牌，绑定面板显示为空）
             try { await fetchState(true); } catch (e) {}
 
@@ -3081,7 +3081,7 @@
             }
 
             // 1b. 渲染「旧版本（迁移前）设备码」独立区域：从操作日志聚合，
-            //     与上方新报名名单分开放，方便管理员核对迁移前的旧数据。
+            //     与上方新报名名单分开放，方便站点所有者核对迁移前的旧数据。
             const legacyContainer = document.getElementById('audit-legacy-view');
             const legacyRecords = computeLegacyRecords();
             if (legacyRecords.length === 0) {
@@ -3176,11 +3176,11 @@
                 }).join('');
             }
 
-            // 4. 渲染「登入情况记录」：管理员登入（成功/失败）+ 访客访问本站记录
+            // 4. 渲染「登入情况记录」：站点所有者登入（成功/失败）+ 访客访问本站记录
             await renderLoginRecords();
         }
 
-        // 拉取并渲染登入记录：管理员登入情况 + 其他访客访问记录的合并列表
+        // 拉取并渲染登入记录：站点所有者登入情况 + 其他访客访问记录的合并列表
         async function renderLoginRecords() {
             const container = document.getElementById('audit-logins-view');
             if (!container) return;
@@ -3390,7 +3390,7 @@
             if (statsEl) statsEl.innerHTML = `<span data-t="stats.main">正选</span>：${totalSigned}/${totalCap} | <span data-t="stats.sub">替补</span>：${totalSubs} 人`;
         }
 
-        // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅管理员 =====
+        // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅站点所有者 =====
         function currentPage() {
             if (currentView === 'main' || currentView === 'portal') return null;
             return customPages.find(p => p.id === currentView) || null;
@@ -3434,8 +3434,8 @@
         }
 
         // 进入引导：列出可进入的页面，供访客自行选择要报名联赛的页面并进入。
-        // 访客仅看到「公开」页面（「仅管理员可见」页面与访问密码正文都不暴露，有密码的页面选后再输入密码）；
-        // 管理员则可见并进入全部页面（含「仅管理员」页面）。
+        // 访客仅看到「公开」页面（「仅站点所有者可见」页面与访问密码正文都不暴露，有密码的页面选后再输入密码）；
+        // 站点所有者则可见并进入全部页面（含「仅站点所有者」页面）。
         function renderPortal() {
             const wrap = document.getElementById('portal-view');
             if (!wrap || currentView !== 'portal') return;
@@ -3477,7 +3477,7 @@
             `;
         }
 
-        // 是否可管理指定页面（真管理员，或该页面的管理者）。
+        // 是否可管理指定页面（真站点所有者，或该页面的管理者）。
         function canManagePage(page) {
             if (!page) return false;
             return isAdmin || (isManager && managerPages.includes(page.id));
@@ -3515,7 +3515,7 @@
             // 本页部落报名（含报名名单）：只属于本页，绝不涉及主页面或其他页面。
             // 与主界面一致：每个部落各自独立成卡片，不再套一层「本页部落报名」外壳。
             const clansSection = `<div id="page-clans-container" class="space-y-4"></div>`;
-            // 本页自定义正文（管理员为该页写的说明文案）。页面标题 / 权限徽章 / 管理工具都已上移到顶部栏位，正文不再重复。
+            // 本页自定义正文（站点所有者为该页写的说明文案）。页面标题 / 权限徽章 / 管理工具都已上移到顶部栏位，正文不再重复。
             const contentCard = page.content
                 ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                 : '';
@@ -3811,7 +3811,7 @@
             }
         }
 
-        // 打开「页面访问密码」设置弹窗（管理员或该页面管理者）。
+        // 打开「页面访问密码」设置弹窗（站点所有者或该页面管理者）。
         function openPagePasswordModal(pageId) {
             const page = customPages.find(p => p.id === pageId);
             if (!page) return;
@@ -3844,7 +3844,7 @@
             }
         }
 
-        // ===== 页面管理（管理员） =====
+        // ===== 页面管理（站点所有者） =====
         function openPageManagerModal() {
             if (!isAdmin) return;
             renderPageManagerList();
@@ -3873,7 +3873,7 @@
                 </div>`).join('');
         }
         function openPageEditModal(id) {
-            // 管理员可编辑任意页面；页面管理者仅能编辑自己被分配到的那一页（服务端同样会强制校验）。
+            // 站点所有者可编辑任意页面；页面管理者仅能编辑自己被分配到的那一页（服务端同样会强制校验）。
             editingPageId = id || '';
             const page = id ? customPages.find(p => p.id === id) : null;
             if (!isAdmin && !(page && canManagePage(page))) return;
@@ -3883,7 +3883,7 @@
             document.getElementById('page-edit-name').value = page ? page.title : '';
             document.getElementById('page-edit-subtitle').value = page ? (page.subtitle || '') : '';
             document.getElementById('page-edit-icon').value = page ? (page.icon || '') : '';
-            // 可见性：管理员与页面管理者都可以选「公开」或「隐藏」（隐藏后只有登录本页管理者账号才能查看）。
+            // 可见性：站点所有者与页面管理者都可以选「公开」或「隐藏」（隐藏后只有登录本页管理者账号才能查看）。
             const accessEl = document.getElementById('page-edit-access');
             accessEl.value = page ? page.access : 'public';
             accessEl.disabled = false;
@@ -4020,7 +4020,7 @@
             } catch (e) { alert('删除失败：' + ((e.data && e.data.error) || e.message)); }
         }
 
-        // ===== 存储容量检测（管理员） =====
+        // ===== 存储容量检测（站点所有者） =====
         function formatBytes(n) {
             if (!Number.isFinite(n) || n <= 0) return '0 B';
             const units = ['B', 'KB', 'MB', 'GB'];
@@ -4252,7 +4252,7 @@
             const targetObj = list.find(item => item.id === entryId);
             if (!targetObj) return;
 
-            // 预置名单只允许管理员/该页面管理者维护；普通用户只能修改自己绑定的账号。
+            // 预置名单只允许站点所有者/该页面管理者维护；普通用户只能修改自己绑定的账号。
             if (!manage && targetObj.ownerToken !== deviceToken) {
                 alert('⚠️ 权限拒绝：预置名单仅管理者可维护，你只能修改自己报名的账号。');
                 return;
@@ -4267,7 +4267,7 @@
             if (manage && targetObj.ownerToken === '#SYS_PRESET') {
                 badgeBox.innerHTML = '<i class="fa-solid fa-user-shield mr-1"></i> 管理维护：系统预置名单仅管理者可修改';
             } else if (manage && targetObj.ownerToken !== deviceToken) {
-                badgeBox.innerHTML = `<i class="fa-solid fa-user-shield mr-1"></i> 越权维护：正在修改归属于 <strong>${escapeHtml(targetObj.ownerToken)}</strong> 的报名`;
+                badgeBox.innerHTML = `<i class="fa-solid fa-user-shield mr-1"></i> 跨页维护：正在修改归属于 <strong>${escapeHtml(targetObj.ownerToken)}</strong> 的报名`;
             } else {
                 badgeBox.innerHTML = `<i class="fa-solid fa-circle-check mr-1"></i> 认证通过（${deviceToken}）：正在修改你绑定的报名账号`;
             }
@@ -4429,17 +4429,17 @@
             try { await ensureDeviceToken(); }
             catch (e) { console.warn('设备令牌获取失败:', e); }
 
-            // 2. 校验已保存的管理端会话（管理员或管理者）
+            // 2. 校验已保存的管理端会话（站点所有者或管理者）
             await checkStaffSession();
             if (isAdmin) refreshStorageBadge();
 
-            // 2.5 上报一次本次访问（记录设备令牌 / 管理员身份，便于追溯谁登入、报名、修改）
+            // 2.5 上报一次本次访问（记录设备令牌 / 站点所有者身份，便于追溯谁登入、报名、修改）
             recordVisit();
 
             // 3. 拉取权威状态
             await fetchState(false);
 
-            // 3.5 应用进入方式：管理者进入被分配页面；管理员按默认首页；访客先进入引导选择页。
+            // 3.5 应用进入方式：管理者进入被分配页面；站点所有者按默认首页；访客先进入引导选择页。
             applyInitialView();
 
             // 4. 轮询最新版本（仅页面可见时）
