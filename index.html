@@ -2940,7 +2940,6 @@
                     <h2 class="text-lg font-bold text-white flex flex-wrap items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
                     ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
                 </div>
-                ${page.formEnabled ? renderPageForm(page) : ''}
                 <div class="space-y-2">
                     <h3 class="text-sm font-bold text-slate-300">已提交记录（${(page.items || []).length}）：</h3>
                     ${renderPageItems(page)}
