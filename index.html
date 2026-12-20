@@ -1620,7 +1620,7 @@
                 } catch (pageErr) {
                     console.warn('页面同步异常:', pageErr);
                 }
-                updateSyncBadge('ok', '全群实时同步中 · ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}));
+                updateSyncBadge('ok', '全群实时同步中 · ' + formatSyncClock());
             } catch (e) {
                 console.warn('同步异常:', e);
                 if (clans.length === 0) {
@@ -1659,19 +1659,44 @@
                 alert(`已复制你的专属认证符号：${deviceToken}`);
             }).catch(() => alert(`你的专属认证符号是：${deviceToken}`));
         }
-        function updateSyncBadge(status, text) {
-            const badge = document.getElementById('sync-badge');
+        // 同步时间统一使用马来西亚时区（MYT / UTC+8），并在时间前标明时区，
+        // 方便不同地区的群友对齐「上一次同步」的时间。
+        function formatSyncClock(date) {
+            const d = date || new Date();
+            let hhmmss;
+            try {
+                hhmmss = d.toLocaleTimeString('en-GB', {
+                    timeZone: 'Asia/Kuala_Lumpur', hour12: false,
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+            } catch (e) {
+                hhmmss = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            }
+            return '马来西亚(MYT) ' + hhmmss;
+        }
+        // 最近一次同步状态：主界面与各自定义页面的同步徽标共用同一状态。
+        let lastSyncStatus = 'loading';
+        let lastSyncText = '';
+        function paintSyncBadge(badge) {
             if (!badge) return;
-            if (status === 'ok') {
+            const text = lastSyncText;
+            if (lastSyncStatus === 'ok') {
                 badge.className = "text-[11px] text-emerald-400 flex items-center gap-1";
                 badge.innerHTML = `<i class="fa-solid fa-cloud-check"></i> ${text || '云端实时同步中'}`;
-            } else if (status === 'loading') {
+            } else if (lastSyncStatus === 'loading') {
                 badge.className = "text-[11px] text-amber-400 flex items-center gap-1";
                 badge.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${text || '正在同步数据...'}`;
             } else {
                 badge.className = "text-[11px] text-rose-400 flex items-center gap-1";
                 badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${text || '网络异常，重试中'}`;
             }
+        }
+        function updateSyncBadge(status, text) {
+            lastSyncStatus = status;
+            lastSyncText = text || '';
+            // 主界面与自定义页面的同步徽标同时更新（自定义页面用它显示实时同步时间）。
+            paintSyncBadge(document.getElementById('sync-badge'));
+            paintSyncBadge(document.getElementById('page-sync-badge'));
         }
 
         // 从当前权威状态推导「设备令牌 → 在列报名」绑定总览（服务端已校验归属，这里仅做展示）
@@ -3785,6 +3810,8 @@
                 pageId: page.id, manage: !!page.canManageClans, filter: pageFilters[page.id] || 'all'
             });
             renderPageStats(page);
+            // 重绘后立即恢复本页同步徽标（刷新按钮旁的实时同步时间）。
+            paintSyncBadge(document.getElementById('page-sync-badge'));
         }
 
         // 本页筛选栏：段位筛选（用本页独立段位库）+ 统计 + 我的专属认证符号。
@@ -3808,7 +3835,10 @@
                         </div>
                         <div class="w-full md:w-auto flex flex-col items-end gap-1.5">
                             <span id="page-total-stats" class="text-xs bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700 text-amber-400 font-mono"></span>
-                            <button onclick="manualRefresh()" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded transition" title="立即从云端刷新"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
+                            <div class="flex items-center gap-2">
+                                <span id="page-sync-badge" class="text-[11px] text-amber-400 flex items-center gap-1"></span>
+                                <button onclick="manualRefresh()" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded transition" title="立即从云端刷新"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
+                            </div>
                         </div>
                     </div>
                     <div class="text-[11px] text-slate-300 bg-slate-900/70 px-3 py-2 rounded-lg border border-slate-700/70 flex flex-wrap items-center justify-between gap-2">
