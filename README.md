@@ -1,6 +1,31 @@
 # COC CWL 报名系统
 
+> **线上地址：<https://coc-cwl.arn09.workers.dev/>**（这是可以分享给群友的真实链接；GitHub 仓库页 / GitHub Pages 都不是。）
+
 使用 Cloudflare Workers Static Assets + Worker Modules + D1。页面和报名 API 共用一个 `workers.dev` 链接；D1 在服务端持久保存报名数据，不需要付费持久磁盘。Tailwind CSS 与 Font Awesome 在构建时打包为本站静态资源，不依赖第三方 CDN。
+
+## 用途：不止联赛报名，任何「记录 / 收集 / 报名」都能用
+
+本站最初是为「部落冲突联赛报名」写的，但它其实是一套**可自定义的多人记录 / 报名 / 填报表系统**，同样的功能换个名字就能用于别的场景。举例：
+
+- 报名联赛、报名活动、报名开黑 / 组队；
+- 记录自己的**游戏进度**（进度、段位、装备、成就、每日打卡）；
+- 收集群友信息（填报表）、报名接龙、排班表、统计表；
+- 任何需要「多人分页登记 + 管理者维护」的用途。
+
+**旁白**：主界面是固定的「联赛报名」结构；除此之外可以无限新增「自定义页面」，每个页面彼此完全独立（各自的段位 / 本数 / 部落 / 记录 / 字体，互不影响，也不会改动主界面）。
+
+## 自助建页：任何人都能给自己开一个页面
+
+本站已对外开放「自助建页」：任何人都可以**自己创建一个页面，并自动获得该页面的管理者账号（用户名 + 密码）**，登录后即可管理自己那一页。
+
+- **入口**：打开线上地址 → 点右下角「访客」气泡 → 功能菜单里的「创建我的页面」。
+- **你会得到**：一个独立页面 + 一个只属于该页面的管理者账号（用户名可自填，留空由系统生成；密码自己设置）。
+- **管理者能做什么（本页范围内）**：改本页标题 / 图标 / 正文、设本页访问密码、开启「数据填报表」并自定义字段（文本 / 多行 / 数字 / 下拉，拿来记录任何东西）、维护本页段位 / 本数 / 部落 / 报名、给本页换字体。等于把主界面的能力**简化后下放到自己这一页**。
+- **管理者的边界**：管理员**只能操作自己被分配到的那一页**，看不到也改不了别人的页面（服务端强制校验，越权请求一律拒绝）。最高管理员权限仍完整保留，可查看 / 管理全部页面、账号与开关。
+- **风控**：自助建页有 **IP 限流（默认每 IP 每天 3 个）**防刷；**页面数与管理者数均不设上限**（人数不限）；管理员可在「页面管理」里**一键关闭**自助建页。
+
+> 部署时想改限流阈值，可调整 `functions/api/[[path]].js` 顶部的 `SELF_SERVE_RATE_LIMIT` / `SELF_SERVE_RATE_WINDOW_MS`。
 
 ## Workers Git 部署
 
@@ -24,7 +49,7 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒管理员。
 每次清理还会顺带删除**已过期的管理员会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
 
-首次部署新数据库时，按 `0001`、`0002`、`0003`、`0004`、`0005`、`0006`、`0007` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
+首次部署新数据库时，按 `0001` ~ `0011` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
 
 1. [migrations/0002_storage_and_limits.sql](migrations/0002_storage_and_limits.sql)：创建 `device_tokens`（设备令牌签发登记）与 `rate_limits`（报名 / 取令牌的 IP 限速）并回填旧报名已绑定令牌。
 2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的管理员会话令牌。
@@ -32,8 +57,10 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 4. [migrations/0005_custom_pages.sql](migrations/0005_custom_pages.sql)：创建 `custom_pages`（自定义页面）与 `page_items`（页面内填报数据）。
 5. [migrations/0006_managers.sql](migrations/0006_managers.sql)：创建 `managers`（管理者/次级管理员）与 `manager_sessions`（管理者会话）。
 6. [migrations/0007_page_password_and_ban.sql](migrations/0007_page_password_and_ban.sql)：为 `custom_pages` 增加页面访问密码字段、为 `managers` 增加封禁字段（依赖 `0005`、`0006`）。
+7. [migrations/0008_page_ranks.sql](migrations/0008_page_ranks.sql) / [0009_page_th_options.sql](migrations/0009_page_th_options.sql) / [0010_page_clans.sql](migrations/0010_page_clans.sql)：让每个自定义页面拥有独立的段位 / 本数 / 部落。
+8. [migrations/0011_page_custom_font.sql](migrations/0011_page_custom_font.sql)：为 `custom_pages` 增加本页字体字段（`font_family` / `font_scale`），供「自助建页」后管理者自定义本页字体。
 
-> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0007` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
+> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0011` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
 
 可在 D1 控制台 **Console** 粘贴 SQL 执行，或在首次部署时运行：
 
@@ -45,6 +72,10 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0004_login_rec
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0005_custom_pages.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0006_managers.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0007_page_password_and_ban.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0008_page_ranks.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0009_page_th_options.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0010_page_clans.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0011_page_custom_font.sql
 ```
 
 每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**未执行 `0002` 时，令牌登记与 IP 限流会降级放行**，因此不要把代码中的限流视为已生效，直到确认迁移完成。
