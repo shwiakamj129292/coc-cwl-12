@@ -1209,6 +1209,23 @@
         </div>
     </div>
 
+    <!-- 危险操作二次确认：必须读秒 10 秒后，确认按钮才可用，避免误触造成不可逆的数据丢失。 -->
+    <div id="danger-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[100] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-rose-500/40 w-full max-w-sm rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-rose-400"><i class="fa-solid fa-triangle-exclamation"></i> <span id="danger-title">危险操作确认</span></h3>
+                <button type="button" onclick="closeDangerModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-sm text-slate-300">本次操作：<span id="danger-op" class="font-bold text-rose-300">—</span></p>
+            <p id="danger-message" class="text-sm text-slate-300 whitespace-pre-wrap leading-relaxed"></p>
+            <p class="text-[11px] text-slate-500">为避免误操作，确认按钮将在 <span id="danger-count" class="font-bold text-rose-400">10</span> 秒后可用。</p>
+            <div class="flex space-x-3 pt-1">
+                <button type="button" onclick="closeDangerModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" id="danger-confirm-btn" onclick="confirmDanger()" disabled class="flex-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">请等待…</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 本页段位管理（每页独立，仅影响本页；主页面与其他页面不受影响） -->
     <div id="page-rank-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[72] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
@@ -2516,10 +2533,61 @@
                 alert('已保存。');
             } catch (e) { alert(e.message || '保存失败。'); }
         }
+        // ===== 危险操作二次确认：强制读秒 10 秒后，确认按钮才可用 =====
+        // 所有「不可逆 / 破坏性」操作（清空数据、删除页面/部落/管理者、改密码、清理存储等）
+        // 都走这里，避免误触直接造成数据丢失。
+        const DANGER_WAIT_SECONDS = 10;
+        let dangerTimer = null;
+        let dangerResolve = null;
+
+        // 返回 Promise<boolean>：读秒结束后点「确认执行」→ true；取消 / 关闭 → false。
+        function dangerConfirm(message, options) {
+            const opts = options || {};
+            return new Promise(resolve => {
+                dangerResolve = resolve;
+                const btn = document.getElementById('danger-confirm-btn');
+                const label = opts.confirmText || '确认执行';
+                document.getElementById('danger-title').textContent = '危险操作确认';
+                // opts.title 即本次破坏性操作的名称（如「删除页面」），用于醒目地标出用户将要做什么。
+                document.getElementById('danger-op').textContent = opts.op || opts.title || '危险操作';
+                document.getElementById('danger-message').textContent = message;
+                document.getElementById('danger-count').textContent = DANGER_WAIT_SECONDS;
+                btn.textContent = `请等待 ${DANGER_WAIT_SECONDS}s…`;
+                btn.disabled = true;
+                document.getElementById('danger-modal').classList.remove('hidden');
+                let left = DANGER_WAIT_SECONDS;
+                if (dangerTimer) { clearInterval(dangerTimer); dangerTimer = null; }
+                dangerTimer = setInterval(() => {
+                    left -= 1;
+                    document.getElementById('danger-count').textContent = Math.max(left, 0);
+                    if (left > 0) {
+                        btn.textContent = `请等待 ${left}s…`;
+                    } else {
+                        clearInterval(dangerTimer); dangerTimer = null;
+                        btn.disabled = false;
+                        btn.textContent = label;
+                    }
+                }, 1000);
+            });
+        }
+        function closeDangerModal() {
+            if (dangerTimer) { clearInterval(dangerTimer); dangerTimer = null; }
+            document.getElementById('danger-modal').classList.add('hidden');
+            if (dangerResolve) { const r = dangerResolve; dangerResolve = null; r(false); }
+        }
+        function confirmDanger() {
+            if (dangerTimer) return; // 仍在读秒，不接受确认
+            const btn = document.getElementById('danger-confirm-btn');
+            if (!btn || btn.disabled) return;
+            document.getElementById('danger-modal').classList.add('hidden');
+            if (dangerResolve) { const r = dangerResolve; dangerResolve = null; r(true); }
+        }
+
         async function resetManagerPassword(id) {
             const pwd = prompt('请输入该管理者的新密码（6 至 128 位）：');
             if (pwd == null) return;
             if (pwd.length < 6 || pwd.length > 128) { alert('密码需为 6 至 128 个字符。'); return; }
+            if (!await dangerConfirm('确定重置该管理者的登录密码吗？其现有登录会话将立即失效。', { title: '重置管理者密码', confirmText: '重置密码' })) return;
             try {
                 await api('/api/admin/managers/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { password: pwd } });
                 await renderManagerAdminList();
@@ -2527,7 +2595,7 @@
             } catch (e) { alert(e.message || '重置失败。'); }
         }
         async function deleteManagerAccount(id, name) {
-            if (!confirm(`确定删除管理者「${name}」吗？其登录会话将立即失效。`)) return;
+            if (!await dangerConfirm(`确定删除管理者「${name}」吗？其登录会话将立即失效。`, { title: '删除管理者', confirmText: '删除管理者' })) return;
             try {
                 await api('/api/admin/managers/' + encodeURIComponent(id), { method: 'DELETE', auth: true });
                 await renderManagerAdminList();
@@ -2537,7 +2605,12 @@
             const msg = disable
                 ? `确定封禁管理者「${name}」吗？其登录会话将立即失效，且无法再登入。`
                 : `确定解除对管理者「${name}」的封禁吗？`;
-            if (!confirm(msg)) return;
+            // 封禁是破坏性操作：走 10 秒读秒；解封不是，保持普通确认即可。
+            if (disable) {
+                if (!await dangerConfirm(msg, { title: '封禁管理者', confirmText: '封禁' })) return;
+            } else if (!confirm(msg)) {
+                return;
+            }
             try {
                 await api('/api/admin/managers/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { disabled: !!disable } });
                 await renderManagerAdminList();
@@ -2568,6 +2641,7 @@
                 alert('两次输入的新密码不一致。');
                 return;
             }
+            if (!await dangerConfirm('确定修改你的登录密码吗？修改后需用新密码重新登录。', { title: '修改登录密码', confirmText: '确认修改' })) return;
             if (btn) { btn.disabled = true; btn.textContent = '修改中...'; }
             try {
                 await api('/api/admin/password', {
@@ -2759,7 +2833,7 @@
             const clan = clansForPage(pageId)[index];
             if (!clan) return;
             const count = clan.players.length + (clan.subs ? clan.subs.length : 0);
-            if (!confirm(`确定要删除部落「${clan.name}」吗？\n将同时移除该部落下的 ${count} 条报名记录，删除后不可恢复。`)) return;
+            if (!await dangerConfirm(`确定要删除部落「${clan.name}」吗？\n将同时移除该部落下的 ${count} 条报名记录，删除后不可恢复。`, { title: '删除部落', confirmText: '删除部落' })) return;
             try {
                 await api('/api/clans/' + encodeURIComponent(clan.id), { method: 'DELETE', auth: true });
                 await fetchState(true);
@@ -3012,13 +3086,12 @@
             pageId = pageId || 'main';
             if (!canManageClansForPage(pageId)) return;
             const scope = pageId === 'main' ? '所有部落' : '本页面所有部落';
-            if (confirm(`⚠️ 确定要清空【${scope}】的正选和替补报名名单吗？（清空前会自动归档当期数据）`)) {
-                try {
-                    const res = await api('/api/reset', { method: 'POST', auth: true, body: { pageId } });
-                    await fetchState(true);
-                    alert(res.archived ? '报名名单已清空，当期数据已归档！' : '当前无报名数据，无需清空。');
-                } catch (e) { alert('操作失败：' + (e.data && e.data.error || e.message)); }
-            }
+            if (!await dangerConfirm(`确定要清空【${scope}】的正选和替补报名名单吗？\n清空前会自动归档当期数据，清空后不可恢复。`, { title: '清空报名名单', confirmText: '清空名单' })) return;
+            try {
+                const res = await api('/api/reset', { method: 'POST', auth: true, body: { pageId } });
+                await fetchState(true);
+                alert(res.archived ? '报名名单已清空，当期数据已归档！' : '当前无报名数据，无需清空。');
+            } catch (e) { alert('操作失败：' + (e.data && e.data.error || e.message)); }
         }
 
         function switchAuditTab(tab) {
@@ -3869,6 +3942,7 @@
             const enabled = document.getElementById('page-pwd-enabled').checked;
             const password = document.getElementById('page-pwd-value').value;
             const btn = document.getElementById('page-pwd-submit');
+            if (!await dangerConfirm('确定修改本页的访问密码吗？修改后已持有旧密码的人将无法再访问。', { title: '修改页面访问密码', confirmText: '确认修改' })) return;
             if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
             try {
                 await api('/api/pages/' + encodeURIComponent(editingPasswordPageId) + '/password', {
@@ -4054,7 +4128,7 @@
             if (!isAdmin) return;
             const page = customPages.find(p => p.id === id);
             const count = page ? (page.clans || []).reduce((s, c) => s + (c.players || []).length + (c.subs || []).length, 0) : 0;
-            if (!confirm(`确定删除页面「${page ? page.title : id}」吗？\n将同时移除该页面下的 ${count} 条报名记录，删除后不可恢复。`)) return;
+            if (!await dangerConfirm(`确定删除页面「${page ? page.title : id}」吗？\n将同时移除该页面下的 ${count} 条报名记录，删除后不可恢复。`, { title: '删除页面', confirmText: '删除页面' })) return;
             try {
                 await api('/api/pages/' + encodeURIComponent(id), { method: 'DELETE', auth: true });
                 if (currentView === id) currentView = 'main';
@@ -4158,6 +4232,7 @@
             } catch (e) { alert(e.message || '保存失败'); }
         }
         async function runStoragePrune() {
+            if (!await dangerConfirm('确定立即清理旧数据吗？将删除超过 3 个月、且容量已超阈值的报名与日志记录，删除后不可恢复。', { title: '清理存储', confirmText: '开始清理' })) return;
             const btn = document.getElementById('storage-prune-btn');
             if (btn) { btn.disabled = true; btn.textContent = '清理中...'; }
             try {
@@ -4370,22 +4445,21 @@
             const entryId = document.getElementById('edit-my-entry-id').value;
             const oldEntry = document.getElementById('edit-my-old-entry').value;
 
-            if (confirm(`确定要退赛/取消报名「${oldEntry}」吗？`)) {
-                const btn = document.getElementById('delete-edit-btn');
-                btn.disabled = true;
+            if (!await dangerConfirm(`确定要退赛/取消报名「${oldEntry}」吗？`, { title: '退赛 / 取消报名', confirmText: '确认退赛' })) return;
+            const btn = document.getElementById('delete-edit-btn');
+            btn.disabled = true;
+            try {
+                await ensureDeviceToken();
                 try {
-                    await ensureDeviceToken();
-                    try {
-                        await api('/api/entries/' + encodeURIComponent(entryId), { method: 'DELETE', device: true, auth: isManager });
-                        closeEditMySignupModal();
-                        await fetchState(true);
-                        alert('已成功取消报名！');
-                    } catch (err) {
-                        alert('取消失败：' + (err.data && err.data.error || err.message));
-                    }
-                } finally {
-                    btn.disabled = false;
+                    await api('/api/entries/' + encodeURIComponent(entryId), { method: 'DELETE', device: true, auth: isManager });
+                    closeEditMySignupModal();
+                    await fetchState(true);
+                    alert('已成功取消报名！');
+                } catch (err) {
+                    alert('取消失败：' + (err.data && err.data.error || err.message));
                 }
+            } finally {
+                btn.disabled = false;
             }
         }
 
@@ -4407,13 +4481,12 @@
             const targetObj = list.find(item => item.id === entryId);
             if (!targetObj) return;
 
-            if (confirm(`确定要强制移除「${targetObj.text}」吗？`)) {
-                try {
-                    await api('/api/entries/' + encodeURIComponent(entryId), { method: 'DELETE', auth: true, device: true });
-                    await fetchState(true);
-                } catch (err) {
-                    alert('操作失败：' + (err.data && err.data.error || err.message));
-                }
+            if (!await dangerConfirm(`确定要强制移除「${targetObj.text}」吗？`, { title: '移除报名', confirmText: '强制移除' })) return;
+            try {
+                await api('/api/entries/' + encodeURIComponent(entryId), { method: 'DELETE', auth: true, device: true });
+                await fetchState(true);
+            } catch (err) {
+                alert('操作失败：' + (err.data && err.data.error || err.message));
             }
         }
 
