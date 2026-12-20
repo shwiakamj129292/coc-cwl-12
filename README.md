@@ -164,7 +164,7 @@ Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不
 
 仍需处理或核实的事项：
 
-1. 页面 CSP 必须保留 `script-src 'unsafe-inline'`（页面使用内联 `onclick`），XSS 二次防线受限，因而更依赖前端的 `escapeHtml`。
+1. 页面 CSP 必须保留 `script-src 'unsafe-inline'`（页面使用内联 `onclick`），XSS 二次防线受限，因而更依赖前端的 `escapeHtml`。CSP 已放行 Cloudflare 自动注入的 Web Analytics beacon（`static.cloudflareinsights.com` / `cloudflareinsights.com`）；若你不使用该统计，可在 Cloudflare 后台关闭 Web Analytics 而不是收紧 CSP。
 2. 免费版 Workers CPU 预算有限，PBKDF2 迭代仅 10000 次，务必使用强密码。
 3. 限流为 IP 级；未执行 `0002` 迁移时会降级放行。
 4. `wrangler.jsonc` 中的 `database_id` 随仓库公开（仅 ID，凭它无法访问数据）。

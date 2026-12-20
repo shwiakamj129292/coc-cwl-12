@@ -4,17 +4,20 @@ import { onRequest, runMaintenance } from "./functions/api/[[path]].js";
 // 页面样式和图标均由本站静态资源提供；内联脚本与 onclick 仍需要 unsafe-inline。
 // 同时用 frame-ancestors 'none' / X-Frame-Options 防点击劫持、
 // object-src 'none' 与 base-uri 'self' 收紧其余面。
+// Cloudflare 会在边缘自动给 HTML 注入 Web Analytics 的 beacon.min.js，
+// 需放行它的脚本域（static.cloudflareinsights.com）与上报域（cloudflareinsights.com），
+// 否则浏览器会以 CSP 违规拦截并在控制台报错。
 const HTML_CSP = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
   "frame-ancestors 'none'",
   "form-action 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "img-src 'self' data: blob:",
-  "connect-src 'self'"
+  "connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com"
 ].join("; ");
 
 export default {
