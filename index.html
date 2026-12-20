@@ -87,6 +87,27 @@
             --sky1: color-mix(in oklab, var(--color-primary, #0284c7) 34%, var(--color-base-200, #e4f3fb));
             --sea2: color-mix(in oklab, var(--color-base-300, #d1e7f3) 74%, var(--color-base-content, #0b3a58));
         }
+        /* ===== 浅色主题减光 =====
+           daisyUI 的 light 主题底色接近纯白（base-100 = 100% 白），大块面板叠在明亮的白天海景上会过曝刺眼。
+           这里把浅色下的底色压成柔和的冷白、面板再透一点，并给照片压一层淡淡的薄雾，缓解「白墙」炫目。 */
+        html[data-theme="light"] {
+            --color-base-100: oklch(96.5% 0.008 232);
+            --color-base-200: oklch(93% 0.014 232);
+            --color-base-300: oklch(88% 0.018 232);
+            --panel-strong: color-mix(in oklab, var(--color-base-100) 80%, transparent);
+            --panel: color-mix(in oklab, var(--color-base-100) 64%, transparent);
+            --chip-bg: color-mix(in oklab, var(--color-base-100) 70%, transparent);
+        }
+        html[data-theme="light"] .ocean-photo { filter: brightness(.93) saturate(1.04); }
+        html[data-theme="light"] .ocean-tint {
+            background:
+                linear-gradient(180deg, color-mix(in oklab, var(--color-base-200) 66%, transparent), transparent 38%),
+                linear-gradient(0deg, color-mix(in oklab, var(--color-base-300) 54%, transparent), transparent 50%),
+                color-mix(in oklab, var(--color-base-100) 14%, transparent);
+        }
+        html[data-theme="light"] .ocean-vignette {
+            background: radial-gradient(125% 95% at 50% 42%, rgba(0, 0, 0, 0) 46%, rgba(12, 32, 52, .3) 100%);
+        }
         .ocean-scene {
             position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
             /* 兜底底色（照片加载前）：跟随主题的一条「天 → 海」渐变。 */
