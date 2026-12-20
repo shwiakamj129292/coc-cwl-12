@@ -1627,7 +1627,8 @@
             return `<button onclick="switchView('${escapeQuotes(id)}')" class="${cls}">${icon ? renderPageIcon(icon) : ''}<span>${escapeHtml(title)}</span>${lock}</button>`;
         }
 
-        // 菜单面板：按身份渲染功能按钮，并分组排版（页面 / 本页工具 / 全局管理），拉开间距不拥挤。
+        // 菜单面板：按「点开的是哪个气泡」渲染对应级别的按钮——访客 / 管理者 / 管理员各看到不同菜单。
+        // 访客只有页面导航与登录入口；管理者多出本页工具；管理员才看得到全局管理。
         function menuGroup(label, buttons) {
             if (!buttons.length) return '';
             return `<div class="tp-group"><div class="tp-group-label">${label}</div><div class="tp-group-btns">${buttons.join('')}</div></div>`;
@@ -1636,8 +1637,9 @@
             const actions = document.getElementById('topbar-actions');
             const toolbar = document.getElementById('topbar-toolbar');
             if (!actions || !toolbar) return;
-            const asAdmin = isAdmin;
-            const asManager = isManager;   // 管理员也是管理端身份
+            const role = activeRole || 'visitor';                                // 未指定时按访客渲染
+            const asAdmin = role === 'admin' && isAdmin;                         // 管理员气泡：全局管理
+            const asManager = isManager && (role === 'manager' || role === 'admin'); // 管理者/管理员气泡：本页工具
             const page = currentPage();
             const pid = page ? escapeQuotes(page.id) : '';
 
@@ -1646,34 +1648,36 @@
                 barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报',
                     { primary: true, dataT: 'export.button.header', title: '把本页报名生成一段可复制的群简报' })
             ];
-            if (asManager) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
+            if (isManager) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
             else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '管理员登录'));
             actions.innerHTML = actionBtns.join('');
 
-            // —— 页面：选择页面 / 主界面 / 各页签 / 报名记录 ——
+            // —— 页面导航：访客只看到公开页面；管理者/管理员额外看到管理页与报名记录 ——
             const pageBtns = [];
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
             const hasPublicPage = customPages.some(p => p.access === 'public');
-            const canOpenPortal = hasPublicPage || (asAdmin && customPages.length > 0);
+            const canOpenPortal = hasPublicPage || (asManager && customPages.length > 0);
             if (canOpenPortal && currentView !== 'portal') pageBtns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
-            if (asAdmin || !customPages.length) pageBtns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
+            if (asManager || !customPages.length) pageBtns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
             customPages.forEach(p => { if (asManager || p.access === 'public') pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')); });
-            if (page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
+            if (asManager && page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
 
-            // —— 本页工具：管理者（含管理员）在当前页可做的操作 ——
+            // —— 本页工具：仅管理者（含管理员）气泡；访客气泡不出现 ——
             const pageToolBtns = [];
-            if (asManager) pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
-            if (asManager && page && canManagePage(page)) {
-                if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
-                if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
-                if (page.canManageClans) pageToolBtns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
-                if (page.canManageClans) pageToolBtns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
-                if (page.canViewOwners) pageToolBtns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
-                if (page.canManageClans) pageToolBtns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
-                pageToolBtns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
+            if (asManager) {
+                pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
+                if (page && canManagePage(page)) {
+                    if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
+                    if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
+                    if (page.canManageClans) pageToolBtns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
+                    if (page.canManageClans) pageToolBtns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
+                    if (page.canViewOwners) pageToolBtns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
+                    if (page.canManageClans) pageToolBtns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
+                    pageToolBtns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
+                }
             }
 
-            // —— 全局管理：仅管理员 ——
+            // —— 全局管理：仅管理员气泡 ——
             const adminBtns = [];
             if (asAdmin) {
                 adminBtns.push(
