@@ -24,13 +24,16 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒管理员。
 每次清理还会顺带删除**已过期的管理员会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
 
-首次部署新数据库时，按 `0001`、`0002`、`0003`、`0004` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
+首次部署新数据库时，按 `0001`、`0002`、`0003`、`0004`、`0005`、`0006`、`0007` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
 
 1. [migrations/0002_storage_and_limits.sql](migrations/0002_storage_and_limits.sql)：创建 `device_tokens`（设备令牌签发登记）与 `rate_limits`（报名 / 取令牌的 IP 限速）并回填旧报名已绑定令牌。
 2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的管理员会话令牌。
 3. [migrations/0004_login_records.sql](migrations/0004_login_records.sql)：创建 `login_records`（管理员登录 + 访客访问记录，含设备令牌），供管理端「登入记录」查看。**未执行时登入记录会一直为空。**
+4. [migrations/0005_custom_pages.sql](migrations/0005_custom_pages.sql)：创建 `custom_pages`（自定义页面）与 `page_items`（页面内填报数据）。
+5. [migrations/0006_managers.sql](migrations/0006_managers.sql)：创建 `managers`（管理者/次级管理员）与 `manager_sessions`（管理者会话）。
+6. [migrations/0007_page_password_and_ban.sql](migrations/0007_page_password_and_ban.sql)：为 `custom_pages` 增加页面访问密码字段、为 `managers` 增加封禁字段（依赖 `0005`、`0006`）。
 
-> 从本版本起 Worker 会在首次请求时**自动补建缺失的表**（仅建表、不含种子数据），因此 `0004` 即使漏跑也不会导致「登入记录」失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
+> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0007` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
 
 可在 D1 控制台 **Console** 粘贴 SQL 执行，或在首次部署时运行：
 
@@ -39,6 +42,9 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0001_init.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0002_storage_and_limits.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0003_redact_admin_session_logs.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0004_login_records.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0005_custom_pages.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0006_managers.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0007_page_password_and_ban.sql
 ```
 
 每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**未执行 `0002` 时，令牌登记与 IP 限流会降级放行**，因此不要把代码中的限流视为已生效，直到确认迁移完成。
