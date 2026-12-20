@@ -113,24 +113,25 @@
         @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
-            width: 58px; height: 58px; border-radius: 50%;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 1.15rem; color: #06354f;
-            background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .99), var(--b1, #8ed6f7) 46%, var(--b2, #2f9fd6) 100%);
-            border: 2px solid rgba(255, 255, 255, .95);
-            box-shadow: inset 0 3px 8px rgba(255, 255, 255, .95), inset 0 -8px 16px rgba(6, 70, 105, .18), 0 10px 24px rgba(12, 86, 120, .32);
-            backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+            width: 40px; height: 40px; border-radius: 50%;
+            background: radial-gradient(circle at 34% 28%,
+                rgba(255, 255, 255, .92) 0%,
+                var(--b1, rgba(210, 240, 255, .55)) 45%,
+                var(--b2, rgba(150, 212, 245, .30)) 100%);
+            border: 1.5px solid rgba(255, 255, 255, .8);
+            box-shadow: inset -3px -5px 9px rgba(70, 150, 195, .2), inset 2px 3px 5px rgba(255, 255, 255, .85), 0 6px 16px rgba(31, 120, 170, .2);
+            backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
             transition: transform .15s ease, box-shadow .15s ease;
         }
-        .role-bubble-core::before {
-            content: ""; position: absolute; inset: -4px; border-radius: 50%;
-            border: 2px solid rgba(255, 255, 255, .85);
-            animation: bubbleRing 2.8s ease-out infinite;
+        /* 高光点：模仿真实 / 二次元水泡顶部那一点反光 */
+        .role-bubble-core::after {
+            content: ""; position: absolute; top: 20%; left: 26%;
+            width: 28%; height: 22%; border-radius: 50%;
+            background: rgba(255, 255, 255, .95);
         }
-        @keyframes bubbleRing { 0% { transform: scale(.92); opacity: .9; } 100% { transform: scale(1.4); opacity: 0; } }
-        .role-bubble-core:hover { transform: scale(1.08); box-shadow: inset 0 3px 8px rgba(255, 255, 255, .95), inset 0 -8px 16px rgba(6, 70, 105, .2), 0 16px 32px rgba(12, 86, 120, .42); }
-        .role-bubble-core:active { transform: scale(.95); }
-        .role-bubble-core.is-open { box-shadow: 0 0 0 3px rgba(255, 255, 255, .9), inset 0 3px 8px rgba(255, 255, 255, .95), 0 14px 30px rgba(12, 86, 120, .45); }
+        .role-bubble-core:hover { transform: scale(1.12); box-shadow: inset -3px -5px 9px rgba(70, 150, 195, .24), inset 2px 3px 5px rgba(255, 255, 255, .95), 0 10px 22px rgba(31, 120, 170, .28); }
+        .role-bubble-core:active { transform: scale(.94); }
+        .role-bubble-core.is-open { box-shadow: 0 0 0 3px rgba(255, 255, 255, .9), inset -3px -5px 9px rgba(70, 150, 195, .24), 0 10px 22px rgba(31, 120, 170, .32); }
         .role-bubble-label {
             font-size: 10px; font-weight: 800; color: #0b3a58;
             background: rgba(255, 255, 255, .9); border: 1px solid rgba(255, 255, 255, .95);
@@ -254,12 +255,12 @@
                 <i class="fa-solid fa-water text-sky-300 text-2xl"></i>
                 <div>
                     <div class="flex items-center gap-2">
-                        <h1 id="system-main-title" class="font-bold text-lg text-white">COC 12月联赛统一报名</h1>
+                        <h1 id="system-main-title" class="font-bold text-lg text-white hidden"></h1>
                         <button id="edit-title-btn" onclick="openEditTitleModal()" class="hidden text-xs bg-slate-700 hover:bg-slate-600 text-amber-400 px-2 py-0.5 rounded border border-slate-600" title="修改联赛标题">
                             <i class="fa-solid fa-pen"></i>
                         </button>
                     </div>
-                    <p id="system-sub-title" class="text-xs text-slate-400">微信群专属防刷屏多部落同步报名系统</p>
+                    <p id="system-sub-title" class="text-xs text-slate-400 hidden"></p>
                 </div>
             </div>
         </div>
@@ -1042,8 +1043,9 @@
         let rankOptions = JSON.parse(JSON.stringify(defaultRankOptions));
 
         const defaultMeta = {
-            mainTitle: "COC 12月联赛统一报名",
-            subTitle: "微信群专属防刷屏多部落同步报名系统",
+            // 标题 / 副标题默认留空：避免刷新时先闪出旧文案（实际文案由管理员在后台设置）。
+            mainTitle: "",
+            subTitle: "",
             // 主页面自定义：导航名称（mainLabel）与正文（mainContent），留空则用默认文案 / 不显示正文。
             mainLabel: "",
             mainContent: "",
@@ -1355,9 +1357,10 @@
             const titleEl = document.getElementById('system-main-title');
             if (!titleEl) return;
             const page = currentPage();
-            const title = page ? page.title : systemMeta.mainTitle;
+            const title = String((page ? page.title : systemMeta.mainTitle) || '').trim();
             titleEl.textContent = title;
-            document.title = title;
+            titleEl.classList.toggle('hidden', !title);
+            document.title = title || '联赛报名';
             // 顶部小字说明：各页独立。主界面用系统副标题；自定义页面用该页自己的副标题（留空则隐藏）。
             const subEl = document.getElementById('system-sub-title');
             if (subEl) {
@@ -1589,13 +1592,14 @@
             renderRoleBubbles();
         }
 
-        // ===== 浮动角色气泡：访客（天蓝）/ 管理者（青绿）/ 管理员（金色）=====
+        // ===== 浮动角色气泡：访客 / 管理者 / 管理员，都是透明的海水蓝泡泡 =====
         // 访客只看到「访客」一种泡泡；管理者额外看到「管理者」；管理员三种全看到。
+        // 三种泡泡用由浅到深的蓝色微调区分，主要靠泡泡下方的小标签分辨角色。
         // 点开某个气泡 → 在屏幕底部浮起功能面板，内容对应该角色的权限（保留原导航栏全部按钮）。
         const ROLE_DEFS = [
-            { id: 'visitor', label: '访客',   icon: 'fa-eye',       b1: '#a9e4ff', b2: '#2f9fd6', dot: '#38bdf8', tip: '访客功能菜单' },
-            { id: 'manager', label: '管理者', icon: 'fa-user-gear', b1: '#a7f3df', b2: '#0d9488', dot: '#2dd4bf', tip: '管理者功能菜单' },
-            { id: 'admin',   label: '管理员', icon: 'fa-crown',     b1: '#ffe6a8', b2: '#f59e0b', dot: '#fbbf24', tip: '管理员功能菜单' }
+            { id: 'visitor', label: '访客',   b1: 'rgba(214, 240, 255, .55)', b2: 'rgba(160, 216, 246, .30)', dot: '#9fd8f5', tip: '访客功能菜单' },
+            { id: 'manager', label: '管理者', b1: 'rgba(190, 234, 255, .60)', b2: 'rgba(96, 194, 240, .34)',  dot: '#5cc0ee', tip: '管理者功能菜单' },
+            { id: 'admin',   label: '管理员', b1: 'rgba(162, 224, 255, .66)', b2: 'rgba(46, 160, 220, .40)',  dot: '#1f9fdc', tip: '管理员功能菜单' }
         ];
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
         const roleBubblePos = {};    // 记忆每个气泡的漂浮参数，重绘时不会乱跳
@@ -1628,7 +1632,7 @@
                 const open = activeRole === r.id ? ' is-open' : '';
                 return `<div class="role-bubble" style="left:${pos.left};top:${pos.top};--b1:${r.b1};--b2:${r.b2};--dx:${pos.dx}px;--dy:${pos.dy}px;--dur:${pos.dur}s">`
                     + `<div class="role-bubble-bob">`
-                    + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="${r.tip}" aria-label="${r.tip}"><i class="fa-solid ${r.icon}"></i></button>`
+                    + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="${r.tip}" aria-label="${r.tip}"></button>`
                     + `<span class="role-bubble-label">${r.label}</span>`
                     + `</div></div>`;
             }).join('');
@@ -1688,15 +1692,15 @@
         function spawnSeaBubbles() {
             const scene = document.querySelector('.ocean-scene');
             if (!scene) return;
-            for (let i = 0; i < 16; i++) {
+            for (let i = 0; i < 20; i++) {
                 const b = document.createElement('span');
                 b.className = 'sea-bubble';
-                const size = 6 + Math.random() * 16;
+                const size = 5 + Math.random() * 14;
                 b.style.left = (Math.random() * 100).toFixed(1) + '%';
                 b.style.width = size.toFixed(1) + 'px';
                 b.style.height = size.toFixed(1) + 'px';
-                b.style.animationDuration = (10 + Math.random() * 14).toFixed(1) + 's';
-                b.style.animationDelay = (-Math.random() * 22).toFixed(1) + 's';
+                b.style.animationDuration = (5 + Math.random() * 8).toFixed(1) + 's';
+                b.style.animationDelay = (-Math.random() * 13).toFixed(1) + 's';
                 scene.appendChild(b);
             }
         }
