@@ -272,7 +272,7 @@ async function registerDeviceToken(db, token) {
 const schemaEnsuredDbs = new WeakSet();
 const SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS clans (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, name TEXT NOT NULL, tag TEXT NOT NULL, rank TEXT NOT NULL, category TEXT NOT NULL, capacity INTEGER NOT NULL, time TEXT NOT NULL, requirement TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS clans (id TEXT PRIMARY KEY, page_id TEXT NOT NULL DEFAULT 'main', sort INTEGER NOT NULL, name TEXT NOT NULL, tag TEXT NOT NULL, rank TEXT NOT NULL, category TEXT NOT NULL, capacity INTEGER NOT NULL, time TEXT NOT NULL, requirement TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, clan_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_entries_clan ON entries(clan_id, role, created_at)",
   "CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, type TEXT NOT NULL, clan TEXT NOT NULL, details TEXT NOT NULL, operator TEXT NOT NULL, token TEXT NOT NULL)",
@@ -306,13 +306,16 @@ async function ensureSchema(db) {
   try {
     await stmt(db, "ALTER TABLE login_records ADD COLUMN token TEXT NOT NULL DEFAULT ''").run();
   } catch (error) { /* 忽略：列已存在 */ }
-  // 页面访问密码（0007）、管理者封禁列（0007）、页面段位（0008）、页面本数（0009）：旧库补列，列已存在时忽略。
+  // 页面访问密码（0007）、管理者封禁列（0007）、页面段位（0008）、页面本数（0009）、
+  // 部落归属页面（0010）：旧库补列，列已存在时忽略。
   const columnMigrations = [
     "ALTER TABLE custom_pages ADD COLUMN page_password_enabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE custom_pages ADD COLUMN page_password_hash TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE custom_pages ADD COLUMN rank_options TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE custom_pages ADD COLUMN th_options TEXT NOT NULL DEFAULT '[]'",
-    "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0"
+    "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
+    "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)"
   ];
   for (const sql of columnMigrations) {
     try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
