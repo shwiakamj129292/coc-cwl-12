@@ -1202,6 +1202,10 @@
                 <button type="button" onclick="closePageEditModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
                 <button type="button" id="page-edit-save" onclick="savePage()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
             </div>
+            <!-- 删除本页：仅站点所有者可见（编辑已有页面时出现）。 -->
+            <div id="page-edit-delete-wrap" class="hidden pt-1">
+                <button type="button" onclick="deletePageFromEdit()" class="w-full bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/40 text-rose-300 py-2.5 rounded-xl text-sm font-medium transition"><i class="fa-solid fa-trash-can mr-1"></i> 删除此页面</button>
+            </div>
         </div>
     </div>
 
@@ -3903,8 +3907,8 @@
                         <div class="text-[10px] text-slate-400">${page.access === 'admin' ? '已隐藏' : '公开可见'}${page.passwordEnabled ? ' · 🔒已设访问密码' : ''}</div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
-                        <button onclick="openPageEditModal('${escapeQuotes(page.id)}')" class="text-xs text-amber-300 hover:text-amber-200 px-2 py-1" title="编辑"><i class="fa-solid fa-pen"></i></button>
-                        <button onclick="deletePage('${escapeQuotes(page.id)}')" class="text-xs text-rose-400 hover:text-rose-300 px-2 py-1" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                        <button onclick="openPageEditModal('${escapeQuotes(page.id)}')" class="text-xs text-amber-300 hover:text-amber-200 px-2 py-1 inline-flex items-center gap-1" title="编辑"><i class="fa-solid fa-pen"></i><span>编辑</span></button>
+                        <button onclick="deletePage('${escapeQuotes(page.id)}')" class="text-xs text-rose-400 hover:text-rose-300 px-2 py-1 inline-flex items-center gap-1" title="删除"><i class="fa-solid fa-trash-can"></i><span>删除</span></button>
                     </div>
                 </div>`).join('');
         }
@@ -3913,6 +3917,9 @@
             editingPageId = id || '';
             const page = id ? customPages.find(p => p.id === id) : null;
             if (!isAdmin && !(page && canManagePage(page))) return;
+            // 「删除此页面」仅站点所有者可见，且只在编辑已有页面时出现（新增时隐藏）。
+            const delWrap = document.getElementById('page-edit-delete-wrap');
+            if (delWrap) delWrap.classList.toggle('hidden', !(isAdmin && !!id));
             document.getElementById('page-edit-title').innerHTML = page
                 ? '<i class="fa-solid fa-pen-to-square"></i> 编辑页面'
                 : '<i class="fa-solid fa-plus"></i> 新增页面';
@@ -4054,6 +4061,13 @@
                 await fetchState(true);
                 if (!document.getElementById('page-manager-modal').classList.contains('hidden')) renderPageManagerList();
             } catch (e) { alert('删除失败：' + ((e.data && e.data.error) || e.message)); }
+        }
+        // 从「本页设置」弹窗里删除当前页面：删除成功后自动关闭该弹窗。
+        async function deletePageFromEdit() {
+            const id = editingPageId;
+            if (!id || !isAdmin) return;
+            await deletePage(id);
+            if (!customPages.some(p => p.id === id)) closePageEditModal();
         }
 
         // ===== 存储容量检测（站点所有者） =====
