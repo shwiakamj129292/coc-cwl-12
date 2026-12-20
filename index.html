@@ -4207,13 +4207,14 @@
             const roleSub = document.getElementById('role-sub');
             const roleHint = document.getElementById('role-hint');
 
+            // 「正选 / 替补」始终都可点选；正选已满时默认勾选替补并给出提示，
+            // 用户仍可自行改回正选（最终名额以服务端校验为准）。
+            roleMain.disabled = false;
             if (isFull) {
-                roleMain.disabled = true;
                 roleSub.checked = true;
-                roleHint.textContent = "该部落正选已满，已自动切换为「替补席位」。";
+                roleHint.textContent = "该部落正选已满，已默认选择「替补席位」。";
                 roleHint.classList.remove('hidden');
             } else {
-                roleMain.disabled = false;
                 roleMain.checked = true;
                 roleHint.classList.add('hidden');
             }
