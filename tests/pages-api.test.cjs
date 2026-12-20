@@ -1601,7 +1601,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
 test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
   const { onRequest } = await import(workerUrl);
   // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
-  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql", "0012_page_texts.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
   const created = await readJson(await runApi(onRequest, env, "/api/pages", {
@@ -2192,3 +2192,57 @@ test("批量导入：单字部落名不会吞掉无部落名的导入行", async
   }));
   assert.equal(res.added, 1);
 });
+
+test("page texts: manager can rename terms for own page only (isolated)", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "page-texts-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const pageA = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "A 页", access: "public" })
+  }));
+  const pageB = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "B 页", access: "public" })
+  }));
+
+  // 只被分配到 A 页的管理者。
+  await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ name: "术语管", password: "mgr-pass-text", pageIds: [pageA.id], permissions: ["view", "manage_items"] })
+  });
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "术语管", password: "mgr-pass-text" })
+  }));
+  const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+
+  // 管理者只提交 texts，即可为本页自定义术语（服务端按字段部分更新，标题等不受影响）。
+  const saved = await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({ texts: { "clan.name.label": "galgame记录名称：", "signup.submit": "确认报名并绑定", "empty.key": "" } })
+  });
+  assert.equal(saved.status, 200, "页面管理者应能保存本页文案");
+
+  // 管理者视角：A 页带覆盖，空值键被丢弃；B 页不受影响。
+  let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  const aView = view.pages.find(p => p.id === pageA.id);
+  const bView = view.pages.find(p => p.id === pageB.id);
+  assert.equal(aView.texts["clan.name.label"], "galgame记录名称：");
+  assert.equal(aView.texts["signup.submit"], "确认报名并绑定");
+  assert.equal("empty.key" in aView.texts, false, "空字符串表示不覆盖，不应被保存");
+  assert.deepEqual(bView.texts, {}, "另一页面不应受影响");
+  assert.equal(aView.title, "A 页", "只改文案不应清掉页面标题");
+
+  // 站点所有者视角同样能看到该页文案。
+  view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
+  assert.equal(view.pages.find(p => p.id === pageA.id).texts["clan.name.label"], "galgame记录名称：");
+
+  // 未分配到 B 页的管理者无权修改 B 页文案。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${pageB.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({ texts: { "clan.name.label": "越权修改" } })
+  })).status, 403);
+});
+

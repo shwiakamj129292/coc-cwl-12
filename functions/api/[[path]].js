@@ -288,7 +288,7 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', texts TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者：由站点所有者创建、可登入，但权限受限于被分配的页面与操作。
@@ -322,6 +322,8 @@ async function ensureSchema(db) {
     // 本页字体（0011）：各页可自定义字体栈与字号；留空表示跟随全站字体设置。
     "ALTER TABLE custom_pages ADD COLUMN font_family TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE custom_pages ADD COLUMN font_scale TEXT NOT NULL DEFAULT ''",
+    // 本页文案（0012）：各页可自定义术语 / 文字（键 -> 文本）；未覆盖的键回落全站与默认文案。
+    "ALTER TABLE custom_pages ADD COLUMN texts TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
     "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)"
@@ -1326,6 +1328,27 @@ function sanitizePageItemData(fields, input, ranks = [], thOptions = []) {
   return data;
 }
 
+// 本页文案：键 -> 文本。用于让页面管理者本页自定义术语与文字
+// （例如把页面里的「部落」改成「galgame记录」）。键名与全站文案一致；
+// 空值表示不覆盖该键，回落到全站文案或元素自带默认文案。
+function parsePageTexts(value) {
+  let parsed = null;
+  if (typeof value === "string" && value) {
+    try { parsed = JSON.parse(value); } catch (error) { parsed = null; }
+  } else if (value && typeof value === "object") {
+    parsed = value;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const out = {};
+  let count = 0;
+  for (const [key, val] of Object.entries(parsed)) {
+    if (count >= MAX_TEXT_ENTRIES) break;
+    const text = String(val == null ? "" : val).slice(0, MAX_TEXT_VALUE);
+    if (text) { out[String(key).slice(0, 60)] = text; count += 1; }
+  }
+  return out;
+}
+
 // 归一化页面创建 / 更新入参；existing 为原有行（更新时按字段部分更新）。
 function normalizePageInput(body, existing) {
   const base = existing || {};
@@ -1346,7 +1369,9 @@ function normalizePageInput(body, existing) {
   const fontFamily = String(body.fontFamily != null ? body.fontFamily : base.font_family || "").trim().slice(0, 160);
   const fontScaleRaw = String(body.fontScale != null ? body.fontScale : base.font_scale || "");
   const fontScale = FONT_SCALE_VALUES.has(fontScaleRaw) ? fontScaleRaw : "";
-  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale };
+  // 本页文案：未传则回落到原值；整包替换。
+  const texts = body.texts != null ? parsePageTexts(body.texts) : parsePageTexts(base.texts);
+  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale, texts };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -1497,6 +1522,8 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       // 本页字体（留空 = 跟随全站）。锁定页不返回，避免泄露页面自定义。
       fontFamily: locked ? "" : String(page.font_family || ""),
       fontScale: locked ? "" : String(page.font_scale || ""),
+      // 本页文案：管理者可为本页自定义术语 / 文字（键 -> 文本）。锁定页不返回。
+      texts: locked ? {} : parsePageTexts(page.texts),
       canSubmit,
       canDelete: canManageItems,
       canEditItems: canManageItems,
@@ -2174,12 +2201,12 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
           pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions),
-          page.fontFamily, page.fontScale, Date.now()
+          page.fontFamily, page.fontScale, JSON.stringify(page.texts), Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅站点所有者"}）`, "站点所有者", ADMIN_LOG_TOKEN),
         revStatement(db)
@@ -2229,11 +2256,11 @@ async function handle(request, env) {
     await batch(db, [
       stmt(
         db,
-        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, created_at) " +
-          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?)",
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?)",
         id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
         page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
-        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, now
+        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, JSON.stringify(page.texts), now
       ),
       stmt(
         db,
@@ -2497,10 +2524,10 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ?, texts = ? WHERE id = ?",
           next.title, next.subtitle, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
           JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions),
-          next.fontFamily, next.fontScale, pageId
+          next.fontFamily, next.fontScale, JSON.stringify(next.texts), pageId
         ),
         stmt(
           db,

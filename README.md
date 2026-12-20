@@ -50,7 +50,7 @@
 
 - **入口**：打开线上地址 → 点屏幕上飘着的「访客」气泡 → 功能菜单里的「创建我的页面」。
 - **你会得到**：一个独立页面 + 一个只属于该页面的管理者账号（用户名可自填，留空由系统生成；密码自己设置）。
-- **管理者能做什么（本页范围内）**：改本页标题 / 图标 / 正文、设本页访问密码、开启「数据填报表」并自定义字段（文本 / 多行 / 数字 / 下拉，拿来记录任何东西）、维护本页段位 / 本数 / 部落 / 报名、给本页换字体（气泡 → **本页工具 → 字体设置**，或「本页设置」里的「本页字体」区块；仅影响本页，留空则跟随全站）。等于把主界面的能力**简化后带到自己这一页**。
+- **管理者能做什么（本页范围内）**：改本页标题 / 图标 / 正文、设本页访问密码、开启「数据填报表」并自定义字段（文本 / 多行 / 数字 / 下拉，拿来记录任何东西）、维护本页段位 / 本数 / 部落 / 报名、给本页换字体（气泡 → **本页工具 → 字体设置**，或「本页设置」里的「本页字体」区块；仅影响本页，留空则跟随全站）、**自定义本页术语 / 文字**（气泡 → **本页工具 → 本页文案**，进入编辑模式后点击页面上任意文字即可改写，例如把「部落」改成「galgame记录」；只影响本页，不改变主界面与其它页面）。等于把主界面的能力**简化后带到自己这一页**。
 - **各页面的边界**：每个页面彼此独立，只能管理自己那一页，看不到也改不了别人的页面（服务端强制校验，跨页请求一律拒绝）。
 - **风控**：自助建页有 **IP 限流（默认每 IP 每天 3 个）**防刷；**页面数与管理者数均不设上限**（人数不限）；也支持**一键关闭**自助建页（已建的页面不受影响）。
 
@@ -79,7 +79,7 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒部署者。
 每次清理还会顺带删除**已过期的部署者会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
 
-首次部署新数据库时，按 `0001` ~ `0011` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
+首次部署新数据库时，按 `0001` ~ `0012` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
 
 1. [migrations/0002_storage_and_limits.sql](migrations/0002_storage_and_limits.sql)：创建 `device_tokens`（设备令牌签发登记）与 `rate_limits`（报名 / 取令牌的 IP 限速）并回填旧报名已绑定令牌。
 2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的部署者会话令牌。
@@ -89,8 +89,9 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 6. [migrations/0007_page_password_and_ban.sql](migrations/0007_page_password_and_ban.sql)：为 `custom_pages` 增加页面访问密码字段、为 `managers` 增加封禁字段（依赖 `0005`、`0006`）。
 7. [migrations/0008_page_ranks.sql](migrations/0008_page_ranks.sql) / [0009_page_th_options.sql](migrations/0009_page_th_options.sql) / [0010_page_clans.sql](migrations/0010_page_clans.sql)：让每个自定义页面拥有独立的段位 / 本数 / 部落。
 8. [migrations/0011_page_custom_font.sql](migrations/0011_page_custom_font.sql)：为 `custom_pages` 增加本页字体字段（`font_family` / `font_scale`），供「自助建页」后管理者自定义本页字体。
+9. [migrations/0012_page_texts.sql](migrations/0012_page_texts.sql)：为 `custom_pages` 增加本页文案字段（`texts`），供管理者按页自定义术语 / 文字（如把「部落」改成「galgame记录」），未覆盖的键回落全站与默认文案。
 
-> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0011` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
+> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0012` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
 
 可在 D1 控制台 **Console** 粘贴 SQL 执行，或在首次部署时运行：
 
@@ -106,6 +107,7 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0008_page_rank
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0009_page_th_options.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0010_page_clans.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0011_page_custom_font.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0012_page_texts.sql
 ```
 
 每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**未执行 `0002` 时，令牌登记与 IP 限流会降级放行**，因此不要把代码中的限流视为已生效，直到确认迁移完成。

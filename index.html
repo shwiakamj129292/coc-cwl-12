@@ -1087,7 +1087,7 @@
     <!-- 文案编辑模式浮动提示条 -->
     <div id="text-edit-bar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[65] bg-slate-900/95 border border-amber-500/50 rounded-xl px-4 py-2.5 shadow-2xl items-center gap-3 text-xs text-slate-200 flex">
         <span><i class="fa-solid fa-pen-to-square text-amber-400"></i> 文案编辑模式：点击页面上任意虚框文字即可修改</span>
-        <button type="button" onclick="toggleTextEditMode(false)" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-1 rounded-lg font-bold">完成</button>
+        <button type="button" onclick="exitTextEditMode()" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-1 rounded-lg font-bold">完成</button>
     </div>
 
     <!-- 自助建页（任何人）：创建一个自己的页面，并自动获得该页面的管理者账号 -->
@@ -1446,8 +1446,10 @@
         let pageUnlockTokens = {};
         let editingPasswordPageId = '';
         // 全站文案编辑：textDefaults 记录每个键的原始默认文案，textEditMode 标记是否处于可视化编辑模式。
+        // pageTextEditId 记录当前正在编辑「本页文案」的页面 id（'' 表示未开启），供管理者按页自定义术语。
         const textDefaults = {};
         let textEditMode = false;
+        let pageTextEditId = '';
 
         try { deviceToken = localStorage.getItem(DEVICE_TOKEN_KEY) || ''; } catch(e) {}
         try { adminToken = localStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch(e) {}
@@ -1787,20 +1789,31 @@
             return systemMeta.texts && systemMeta.texts[key] != null && systemMeta.texts[key] !== ''
                 ? systemMeta.texts[key] : null;
         }
+        // 本页文案覆盖：仅当前所在的自定义页面生效，优先于全站文案。
+        // 用它可以按页自定义术语 / 文字（例如把「部落」改成「galgame记录」），不影响主界面与其它页面。
+        function pageTextOverride(key) {
+            const page = currentPage();
+            const texts = page && page.texts;
+            return texts && typeof texts === 'object' && texts[key] != null && texts[key] !== ''
+                ? texts[key] : null;
+        }
         // 把当前生效文案应用到全部标注元素；首次运行会记录默认文案，供「恢复默认」使用。
+        // 解析优先级：本页文案 > 全站文案 > 元素自带默认文案。
         function applyTexts() {
             document.querySelectorAll('[data-t]').forEach(el => {
                 const key = el.getAttribute('data-t');
                 if (!key) return;
                 if (!(key in textDefaults)) textDefaults[key] = el.textContent;
-                const ov = textOverride(key);
+                const pov = pageTextOverride(key);
+                const ov = pov != null ? pov : textOverride(key);
                 el.textContent = ov != null ? ov : textDefaults[key];
             });
             document.querySelectorAll('[data-t-ph]').forEach(el => {
                 const key = el.getAttribute('data-t-ph');
                 if (!key) return;
                 if (!(key in textDefaults)) textDefaults[key] = el.getAttribute('placeholder') || '';
-                const ov = textOverride(key);
+                const pov = pageTextOverride(key);
+                const ov = pov != null ? pov : textOverride(key);
                 el.setAttribute('placeholder', ov != null ? ov : textDefaults[key]);
             });
         }
@@ -1809,17 +1822,38 @@
         function toggleTextEditMode(force) {
             const next = typeof force === 'boolean' ? force : !textEditMode;
             if (next && !isAdmin) return;
+            if (next) pageTextEditId = '';   // 与「本页文案」编辑模式互斥
             textEditMode = next;
-            document.body.classList.toggle('text-edit-mode', textEditMode);
+            document.body.classList.toggle('text-edit-mode', textEditMode || !!pageTextEditId);
             const bar = document.getElementById('text-edit-bar');
-            if (bar) bar.classList.toggle('hidden', !textEditMode);
+            if (bar) bar.classList.toggle('hidden', !textEditMode && !pageTextEditId);
             const btn = document.getElementById('text-edit-toggle-btn');
             if (btn) btn.classList.toggle('ring-2', textEditMode);
         }
 
+        // 本页文案编辑模式：页面管理者（或站点所有者）只改当前页面的术语 / 文字，
+        // 不影响主界面、其它页面与全站文案。入口在气泡 →「本页工具 → 本页文案」。
+        function togglePageTextEditMode(force) {
+            const page = currentPage();
+            const next = typeof force === 'boolean' ? force : !pageTextEditId;
+            if (next && !(page && canManagePage(page))) return;
+            if (next) toggleTextEditMode(false);   // 与全站文案编辑模式互斥
+            pageTextEditId = next ? (page ? page.id : '') : '';
+            document.body.classList.toggle('text-edit-mode', textEditMode || !!pageTextEditId);
+            const bar = document.getElementById('text-edit-bar');
+            if (bar) bar.classList.toggle('hidden', !textEditMode && !pageTextEditId);
+            const btn = document.getElementById('page-text-edit-toggle-btn');
+            if (btn) btn.classList.toggle('bub-btn-active', !!pageTextEditId);
+        }
+        // 「完成」按钮：无论是全站文案还是本页文案，都一起退出编辑模式。
+        function exitTextEditMode() {
+            if (textEditMode) toggleTextEditMode(false);
+            if (pageTextEditId) togglePageTextEditMode(false);
+        }
+
         // 编辑模式下点击任意标注文字：拦截默认行为，改为打开文案编辑弹窗。
         document.addEventListener('click', function (e) {
-            if (!textEditMode) return;
+            if (!textEditMode && !pageTextEditId) return;
             const el = e.target.closest && e.target.closest('[data-t], [data-t-ph]');
             if (!el) return;
             e.preventDefault();
@@ -1830,18 +1864,37 @@
 
         let editingTextKey = '';
         function openTextEditModal(key) {
-            if (!isAdmin) return;
+            if (!textEditMode && !pageTextEditId) return;
             editingTextKey = key;
             document.getElementById('text-edit-key').textContent = key;
-            document.getElementById('text-edit-input').value = textOverride(key) != null ? textOverride(key) : (textDefaults[key] || '');
+            const pageOver = pageTextOverride(key);
+            const globalOver = textOverride(key);
+            // 预填当前生效文案：本页模式优先显示本页覆盖，否则回落全站覆盖与默认文案。
+            const shown = pageTextEditId
+                ? (pageOver != null ? pageOver : (globalOver != null ? globalOver : (textDefaults[key] || '')))
+                : (globalOver != null ? globalOver : (textDefaults[key] || ''));
+            document.getElementById('text-edit-input').value = shown;
             document.getElementById('text-edit-modal').classList.remove('hidden');
             setTimeout(() => document.getElementById('text-edit-input').focus(), 50);
         }
         function closeTextEditModal() { document.getElementById('text-edit-modal').classList.add('hidden'); }
         // 保存当前文案：非空写入覆盖，空字符串表示恢复默认（从覆盖表删除）。
+        // 处于「本页文案」编辑模式时写入当前页面的 texts；否则写入全站 systemMeta.texts。
         async function saveTextValue() {
-            if (!isAdmin || !editingTextKey) return;
+            if (!editingTextKey) return;
             const value = document.getElementById('text-edit-input').value;
+            if (pageTextEditId) {
+                const page = customPages.find(p => p.id === pageTextEditId);
+                if (!page || !canManagePage(page)) return;
+                if (!page.texts || typeof page.texts !== 'object') page.texts = {};
+                if (value) page.texts[editingTextKey] = value;
+                else delete page.texts[editingTextKey];
+                closeTextEditModal();
+                applyTexts();
+                await persistPageTexts(pageTextEditId);
+                return;
+            }
+            if (!isAdmin) return;
             if (!systemMeta.texts || typeof systemMeta.texts !== 'object') systemMeta.texts = {};
             if (value) systemMeta.texts[editingTextKey] = value;
             else delete systemMeta.texts[editingTextKey];
@@ -1849,9 +1902,19 @@
             applyTexts();
             await persistTexts();
         }
-        // 一键恢复某个键的默认文案。
+        // 一键恢复某个键的默认文案（按当前编辑模式作用于本页或全站）。
         async function resetTextValue() {
-            if (!isAdmin || !editingTextKey) return;
+            if (!editingTextKey) return;
+            if (pageTextEditId) {
+                const page = customPages.find(p => p.id === pageTextEditId);
+                if (!page || !canManagePage(page)) return;
+                if (page.texts) delete page.texts[editingTextKey];
+                closeTextEditModal();
+                applyTexts();
+                await persistPageTexts(pageTextEditId);
+                return;
+            }
+            if (!isAdmin) return;
             if (systemMeta.texts) delete systemMeta.texts[editingTextKey];
             closeTextEditModal();
             applyTexts();
@@ -1860,6 +1923,17 @@
         async function persistTexts() {
             try {
                 await api('/api/settings', { method: 'PUT', auth: true, body: { texts: systemMeta.texts || {} } });
+                await fetchState(true);
+            } catch (e) {
+                alert('保存失败：' + (e.data && e.data.error || e.message));
+            }
+        }
+        // 保存本页文案：只提交本页 texts 字段（服务端按字段部分更新），本页其余设置保持不变。
+        async function persistPageTexts(pageId) {
+            const page = customPages.find(p => p.id === pageId);
+            if (!page || !canManagePage(page)) return;
+            try {
+                await api('/api/pages/' + encodeURIComponent(pageId), { method: 'PUT', auth: true, body: { texts: page.texts || {} } });
                 await fetchState(true);
             } catch (e) {
                 alert('保存失败：' + (e.data && e.data.error || e.message));
@@ -1936,6 +2010,7 @@
                     // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（站点所有者与页面管理者均可改）。
                     pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
                     pageToolBtns.push(barBtn(`openPageFontModal('${pid}')`, 'fa-font', '字体设置'));
+                    pageToolBtns.push(barBtn('togglePageTextEditMode()', 'fa-pen-to-square', '本页文案', { id: 'page-text-edit-toggle-btn', title: '修改本页的术语 / 文字（只影响本页，如把「部落」改成你想要的说法）' }));
                     if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
                     if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
                     if (page.canManageClans) pageToolBtns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
@@ -1971,6 +2046,8 @@
                 menuGroup('全局管理', adminBtns);
             const teBtn = document.getElementById('text-edit-toggle-btn');
             if (teBtn) teBtn.classList.toggle('bub-btn-active', textEditMode);
+            const pteBtn = document.getElementById('page-text-edit-toggle-btn');
+            if (pteBtn) pteBtn.classList.toggle('bub-btn-active', !!pageTextEditId);
             syncAppearanceChips();
             renderRoleBubbles();
         }
@@ -2335,7 +2412,7 @@
             managerPerms = [];
             managerPages = [];
             storageAlerts = [];
-            toggleTextEditMode(false);
+            exitTextEditMode();
             try { localStorage.removeItem(ADMIN_TOKEN_KEY); localStorage.removeItem(MANAGER_TOKEN_KEY); } catch(e) {}
             renderSystemMeta();
             renderManagerPanel();
@@ -3580,6 +3657,8 @@
             const portal = document.getElementById('portal-view');
             const isMain = view === 'main';
             const isPortal = view === 'portal';
+            // 离开某页时自动退出该页的「本页文案」编辑模式，避免改了别的页面。
+            if (pageTextEditId && pageTextEditId !== view) togglePageTextEditMode(false);
             // 进入 / 离开自定义页面时重新套用字体：本页可自带字体，留空则回落全站设置。
             applyFontSettings();
             if (main) main.classList.toggle('hidden', !isMain);
@@ -3592,6 +3671,8 @@
             if (isPortal) { renderPortal(); }
             else if (isMain) { renderClans(); }
             else { renderCustomPage(); }
+            // 文案可能随页面变化（本页文案按页生效），切换后重新套用。
+            applyTexts();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
