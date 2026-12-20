@@ -34,7 +34,10 @@ const fontAwesomeCss = ["fontawesome.min.css", "solid.min.css", "regular.min.css
     const font = fs.readFileSync(path.join(fontsDir, filename)).toString("base64");
     return `url(data:font/woff2;base64,${font})`;
   });
-const bundledStyles = `<style>${tailwindCss}\n${fontAwesomeCss}</style>`;
+// daisyUI 官方主题变量（MIT，见 styles/daisyui-themes.css）；与 Tailwind / 图标一起内联进 HTML，
+// 保持「不依赖第三方 CDN」的部署方式。页面自身样式的适配层在 index.html 里引用这些变量。
+const daisyThemesCss = fs.readFileSync(path.join(root, "styles", "daisyui-themes.css"), "utf8");
+const bundledStyles = `<style>${daisyThemesCss}\n${tailwindCss}\n${fontAwesomeCss}</style>`;
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8")
   .replace('<link href="/assets/app.css" rel="stylesheet">', "")
   .replace('<link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet">', "")

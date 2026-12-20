@@ -58,6 +58,16 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0007_page_pass
 
 Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不再提供默认密码。Cloudflare 自定义域名需在你的 Cloudflare 账号中绑定并配置 DNS；代码仓库无法替代账号权限完成此步骤。
 
+## 主题与特效
+
+- **主题**：界面配色接入 [daisyUI](https://daisyui.com/) 官方 35+ 内置主题（MIT，变量文件 [styles/daisyui-themes.css](styles/daisyui-themes.css)），
+  用 `html[data-theme]` 一键整体换肤，纯 CSS 变量、无 JS 无动画，开销极低。默认「自动」跟随系统浅/深色；
+  在顶部气泡面板的「功能菜单 → 主题」里可任选（浅色 / 深色 / 翡翠 / 合成波 / 北欧 / 德古拉 …）。
+- **特效**：默认「流畅」模式，关闭毛玻璃 `backdrop-filter`、滚动海浪、上升气泡、胶片颗粒与角色气泡漂浮等重动效，明显降低卡顿；
+  需要海边动效时，在同一面板把「特效：流畅」切成「全开」（选择记在本地 `localStorage`）。
+- 海景背景（天空 / 海面 / 太阳 / 地平线）保留，但改为跟随当前主题色的静态渐变，默认不再持续动画。
+- 构建时 daisyUI 主题变量与 Tailwind、Font Awesome 一起内联进 HTML，仍不依赖第三方 CDN。
+
 ## 重要
 
 - GitHub 仓库页和 GitHub Pages 不是报名链接；必须使用 Cloudflare Worker 部署后生成的 `workers.dev` 地址。
