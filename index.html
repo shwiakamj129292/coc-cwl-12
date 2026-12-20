@@ -130,39 +130,43 @@
             backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
 
-        /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，在屏幕范围内轻轻飘来飘去 ===== */
+        /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，透亮水泡，在屏幕里轻快地飘来飘去 ===== */
         #floating-bubbles { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
-        .role-bubble { position: fixed; animation: floatDrift var(--dur, 16s) ease-in-out infinite alternate; }
+        .role-bubble { position: fixed; animation: floatDrift var(--dur, 9s) ease-in-out infinite alternate; will-change: transform; }
         @keyframes floatDrift {
             from { transform: translate3d(0, 0, 0); }
-            to { transform: translate3d(var(--dx, 0px), var(--dy, -12px), 0); }
+            to { transform: translate3d(var(--dx, 0px), var(--dy, -14px), 0); }
         }
-        .role-bubble-bob { display: flex; flex-direction: column; align-items: center; gap: .22rem; pointer-events: auto; animation: floatBob 6.5s ease-in-out infinite; }
-        @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+        .role-bubble-bob { display: flex; flex-direction: column; align-items: center; gap: .22rem; pointer-events: auto; animation: floatBob 3.6s ease-in-out infinite; }
+        @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
-            width: 40px; height: 40px; border-radius: 50%;
-            /* 「透亮水泡」：以当前主题的面板色打底，再揉进角色色（青/湖绿/海蓝）；
-               浅色主题下通透、深色/夜景下也不刺眼，不再是一成不变的白光球。 */
-            background: radial-gradient(circle at 33% 26%,
-                color-mix(in oklab, var(--panel-strong) 46%, #fff) 0%,
-                color-mix(in oklab, var(--b1, rgba(200, 240, 255, .55)) 62%, var(--panel-strong)) 54%,
-                color-mix(in oklab, var(--b2, rgba(140, 205, 240, .34)) 74%, var(--panel-strong)) 100%);
-            border: 1.5px solid color-mix(in oklab, var(--accent) 55%, var(--panel-brd));
-            box-shadow: inset 0 1px 6px color-mix(in oklab, #fff 40%, transparent), 0 0 10px color-mix(in oklab, var(--accent) 34%, transparent), 0 4px 12px var(--shadow);
-            backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+            width: 46px; height: 46px; border-radius: 50%;
+            /* 透亮水泡：整体是半透明的角色水色 + 顶部一点高光 + 一圈薄亮边，
+               真的透光（能隐约看到背后的海景），浅色 / 深色 / 夜景都好看。 */
+            background:
+                radial-gradient(circle at 34% 26%,
+                    rgba(255, 255, 255, .92) 0%,
+                    rgba(255, 255, 255, .32) 22%,
+                    rgba(255, 255, 255, 0) 46%),
+                radial-gradient(circle at 50% 42%,
+                    var(--b1, rgba(178, 246, 252, .5)) 0%,
+                    var(--b2, rgba(110, 222, 244, .35)) 100%);
+            border: 1.5px solid rgba(255, 255, 255, .55);
+            box-shadow:
+                inset 0 2px 8px rgba(255, 255, 255, .55),
+                inset 0 -8px 14px var(--b2, rgba(110, 222, 244, .35)),
+                0 0 16px var(--b2, rgba(110, 222, 244, .35)),
+                0 6px 16px var(--shadow);
+            backdrop-filter: blur(1.5px); -webkit-backdrop-filter: blur(1.5px);
             transition: transform .18s ease, box-shadow .18s ease;
         }
-        /* 高光点：模仿真实水泡顶部那一点反光 */
-        .role-bubble-core::after {
-            content: ""; position: absolute; top: 17%; left: 24%;
-            width: 30%; height: 24%; border-radius: 50%;
-            background: color-mix(in oklab, #fff 65%, transparent);
-            filter: blur(.4px);
-        }
-        .role-bubble-core:hover { transform: scale(1.1); box-shadow: 0 0 17px color-mix(in oklab, var(--accent) 55%, transparent), inset 0 1px 6px color-mix(in oklab, #fff 55%, transparent), 0 7px 16px var(--shadow); }
+        .role-bubble-core:hover { transform: scale(1.12); }
         .role-bubble-core:active { transform: scale(.95); }
-        .role-bubble-core.is-open { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 55%, #fff), 0 0 16px color-mix(in oklab, var(--accent) 55%, transparent), 0 7px 16px var(--shadow); }
+        .role-bubble-core.is-open {
+            border-color: rgba(255, 255, 255, .95);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, .55), 0 0 20px var(--b2, rgba(110, 222, 244, .5)), 0 6px 16px var(--shadow);
+        }
 
         /* ===== 菜单面板：从「联赛报名」标题正下方展开的玻璃卡片 ===== */
         #topbar-panel {
@@ -1741,14 +1745,14 @@
             renderRoleBubbles();
         }
 
-        // ===== 浮动角色气泡：访客 / 管理者 / 管理员，都是透明的海水蓝泡泡 =====
+        // ===== 浮动角色气泡：访客 / 管理者 / 管理员，都是透亮的海水泡泡 =====
         // 访客只看到「访客」一种泡泡；管理者额外看到「管理者」；管理员三种全看到。
-        // 泡泡刻意做得很淡、融入背景海面，用自然的海洋色区分角色（青 / 湖绿 / 海蓝）。
-        // 点开任意气泡 → 展开同一个「菜单」面板（按身份显示对应权限的全部按钮）。
+        // 泡泡刻意做得很透、融入背景海面，用自然的海洋色区分角色（青 / 湖绿 / 海蓝）。
+        // 点某颗泡泡 → 展开「菜单」面板，且只显示该身份对应的功能（访客 / 管理者 / 管理员各不相同）。
         const ROLE_DEFS = [
-            { id: 'visitor', b1: 'rgba(178, 246, 252, .60)', b2: 'rgba(110, 222, 244, .42)' },
-            { id: 'manager', b1: 'rgba(172, 250, 226, .60)', b2: 'rgba(84, 220, 188, .42)' },
-            { id: 'admin',   b1: 'rgba(176, 216, 255, .62)', b2: 'rgba(108, 176, 250, .46)' }
+            { id: 'visitor', b1: 'rgba(150, 240, 252, .42)', b2: 'rgba(76, 202, 236, .26)' },  // 青
+            { id: 'manager', b1: 'rgba(150, 245, 214, .42)', b2: 'rgba(66, 208, 172, .26)' },  // 湖绿
+            { id: 'admin',   b1: 'rgba(158, 205, 255, .46)', b2: 'rgba(92, 162, 250, .30)' }   // 海蓝
         ];
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
         const roleBubblePos = {};    // 记住每个气泡的漂浮参数，重绘时不会乱跳
@@ -1764,17 +1768,26 @@
             return {
                 left: (6 + Math.random() * 78).toFixed(2) + '%',
                 top: (22 + Math.random() * 42).toFixed(2) + 'vh',
-                dx: (Math.random() * 240 - 120).toFixed(0),
-                dy: (Math.random() * 200 - 100).toFixed(0),
-                dur: (10 + Math.random() * 8).toFixed(1)
+                dx: (Math.random() * 320 - 160).toFixed(0),
+                dy: (Math.random() * 240 - 120).toFixed(0),
+                dur: (6 + Math.random() * 6).toFixed(1)
             };
         }
-        // 渲染屏幕上的浮动角色气泡（静态容器 + 事件委托，重绘不影响点击）。
+        // 渲染屏幕上的浮动角色气泡；角色集合没变时只更新高亮，不重建 DOM，
+        // 否则每次刷新都会重新触发漂浮动画，气泡会「跳一下」显得半残、飘得也慢。
         function renderRoleBubbles() {
             const box = document.getElementById('floating-bubbles');
             if (!box) return;
             const roles = visibleRoles();
             if (activeRole && !roles.some(r => r.id === activeRole)) { activeRole = null; }
+            const key = roles.map(r => r.id).join(',');
+            if (box.dataset.roles === key) {
+                box.querySelectorAll('.role-bubble-core').forEach(el => {
+                    el.classList.toggle('is-open', el.getAttribute('data-role') === activeRole);
+                });
+                return;
+            }
+            box.dataset.roles = key;
             box.innerHTML = roles.map(r => {
                 const pos = roleBubblePos[r.id] || (roleBubblePos[r.id] = randomBubblePos());
                 const open = activeRole === r.id ? ' is-open' : '';
