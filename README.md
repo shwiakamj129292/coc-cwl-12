@@ -131,6 +131,22 @@ Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不
   仍不依赖第三方 CDN；素材来源与授权见 [styles/scenes/CREDITS.md](styles/scenes/CREDITS.md)。
 - 构建时 daisyUI 配色变量与 Tailwind、Font Awesome 一起内联进 HTML，仍不依赖第三方 CDN。
 
+## 破坏性操作与二次确认（防误删）
+
+站内**所有会删除 / 清空数据的操作**，都会先弹出**10 秒读秒确认弹窗**：倒计时结束前「确认」按钮保持禁用，避免手滑误删。目前纳入此保护的操作：
+
+| 操作 | 影响范围 | 接口 |
+|---|---|---|
+| 删除整个页面 | 该页面 + 本页全部填报数据，不可恢复 | `DELETE /api/pages/:id` |
+| 清空名单 / 清空本页报名 | 本页（或主界面）全部正选 / 替补报名；清空前自动归档当期数据 | `POST /api/reset` |
+| 删除部落 | 该部落 + 其下全部报名记录，不可恢复 | `DELETE /api/clans/:id` |
+| 删除管理者 | 该管理者账号 + 其全部登录会话 | `DELETE /api/admin/managers/:id` |
+| 封禁管理者 | 会话立即失效且无法再登入（可解除封禁） | `PUT /api/admin/managers/:id` |
+| 移除 / 退赛某条报名 | 删除该条报名记录 | `DELETE /api/entries/:id` |
+| 手动「检查并清理」存储 | 容量超阈值时从最旧记录开始清理（3 个月内记录保留） | `POST /api/admin/storage/prune` |
+
+> 读秒时长由 `index.html` 中的常量 `DESTRUCTIVE_CONFIRM_SECONDS`（默认 10 秒）控制；除封禁可解封外，其余均为不可逆删除，请谨慎确认。容量超限时的**自动清理**由定时任务在后台触发，不经过该弹窗，但面板会回报「删了多少条、最早删到何时」。
+
 ## 重要
 
 - GitHub 仓库页和 GitHub Pages 不是报名链接；必须使用 Cloudflare Worker 部署后生成的 `workers.dev` 地址。

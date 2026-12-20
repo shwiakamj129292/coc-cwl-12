@@ -1298,6 +1298,22 @@
         </div>
     </div>
 
+    <!-- 破坏性操作确认：统一 10 秒读秒弹窗。倒计时结束前「确认」按钮不可点，防止误删 / 误清空。 -->
+    <div id="destructive-confirm-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[90] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-rose-500/40 w-full max-w-md rounded-2xl p-6 space-y-3 shadow-2xl">
+            <div class="flex items-center gap-2 border-b border-slate-800 pb-3 text-rose-300 font-bold text-base">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span id="destructive-confirm-title">危险操作确认</span>
+            </div>
+            <p id="destructive-confirm-message" class="text-sm text-slate-300 whitespace-pre-line leading-relaxed"></p>
+            <p class="text-xs text-rose-300/80"><i class="fa-solid fa-circle-exclamation mr-1"></i>此操作可能无法撤销，请确认无误后再继续。</p>
+            <div class="flex space-x-3 pt-1">
+                <button type="button" id="destructive-confirm-cancel" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" id="destructive-confirm-ok" disabled class="flex-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">确认</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // 后端 API 基地址：与页面同源（由 server.js 提供）
         const API_BASE = '';
@@ -2527,7 +2543,7 @@
             } catch (e) { alert(e.message || '重置失败。'); }
         }
         async function deleteManagerAccount(id, name) {
-            if (!confirm(`确定删除管理者「${name}」吗？其登录会话将立即失效。`)) return;
+            if (!(await confirmDestructive(`确定删除管理者「${name}」吗？其登录会话将立即失效。`, { confirmLabel: '删除' }))) return;
             try {
                 await api('/api/admin/managers/' + encodeURIComponent(id), { method: 'DELETE', auth: true });
                 await renderManagerAdminList();
@@ -2537,7 +2553,8 @@
             const msg = disable
                 ? `确定封禁管理者「${name}」吗？其登录会话将立即失效，且无法再登入。`
                 : `确定解除对管理者「${name}」的封禁吗？`;
-            if (!confirm(msg)) return;
+            const banConfirm = disable ? await confirmDestructive(msg, { confirmLabel: '封禁' }) : confirm(msg);
+            if (!banConfirm) return;
             try {
                 await api('/api/admin/managers/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { disabled: !!disable } });
                 await renderManagerAdminList();
@@ -2759,7 +2776,7 @@
             const clan = clansForPage(pageId)[index];
             if (!clan) return;
             const count = clan.players.length + (clan.subs ? clan.subs.length : 0);
-            if (!confirm(`确定要删除部落「${clan.name}」吗？\n将同时移除该部落下的 ${count} 条报名记录，删除后不可恢复。`)) return;
+            if (!(await confirmDestructive(`确定要删除部落「${clan.name}」吗？\n将同时移除该部落下的 ${count} 条报名记录，删除后不可恢复。`, { confirmLabel: '删除' }))) return;
             try {
                 await api('/api/clans/' + encodeURIComponent(clan.id), { method: 'DELETE', auth: true });
                 await fetchState(true);
@@ -3012,7 +3029,8 @@
             pageId = pageId || 'main';
             if (!canManageClansForPage(pageId)) return;
             const scope = pageId === 'main' ? '所有部落' : '本页面所有部落';
-            if (confirm(`⚠️ 确定要清空【${scope}】的正选和替补报名名单吗？（清空前会自动归档当期数据）`)) {
+            const clearConfirmed = await confirmDestructive(`确定要清空【${scope}】的正选和替补报名名单吗？（清空前会自动归档当期数据）`, { confirmLabel: '清空' });
+            if (clearConfirmed) {
                 try {
                     const res = await api('/api/reset', { method: 'POST', auth: true, body: { pageId } });
                     await fetchState(true);
@@ -4054,7 +4072,7 @@
             if (!isAdmin) return;
             const page = customPages.find(p => p.id === id);
             const count = page ? (page.clans || []).reduce((s, c) => s + (c.players || []).length + (c.subs || []).length, 0) : 0;
-            if (!confirm(`确定删除页面「${page ? page.title : id}」吗？\n将同时移除该页面下的 ${count} 条报名记录，删除后不可恢复。`)) return;
+            if (!(await confirmDestructive(`确定删除页面「${page ? page.title : id}」吗？\n将同时移除该页面下的 ${count} 条报名记录，删除后不可恢复。`, { title: '删除页面', confirmLabel: '删除页面' }))) return;
             try {
                 await api('/api/pages/' + encodeURIComponent(id), { method: 'DELETE', auth: true });
                 if (currentView === id) currentView = 'main';
@@ -4158,6 +4176,7 @@
             } catch (e) { alert(e.message || '保存失败'); }
         }
         async function runStoragePrune() {
+            if (!(await confirmDestructive('将检查存储占用；若已超过阈值，会从最旧记录开始清理（3 个月内的记录保留）。是否继续？', { confirmLabel: '检查并清理' }))) return;
             const btn = document.getElementById('storage-prune-btn');
             if (btn) { btn.disabled = true; btn.textContent = '清理中...'; }
             try {
@@ -4189,6 +4208,54 @@
                 .replace(/'/g, '&#39;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;');
+        }
+
+        // 破坏性操作确认：统一 10 秒读秒弹窗。返回 Promise<boolean>。
+        // 倒计时结束前「确认」按钮保持禁用，避免误删整页 / 误清空名单等不可逆操作。
+        const DESTRUCTIVE_CONFIRM_SECONDS = 10;
+        function confirmDestructive(message, options = {}) {
+            return new Promise(resolve => {
+                const modal = document.getElementById('destructive-confirm-modal');
+                const titleEl = document.getElementById('destructive-confirm-title');
+                const msgEl = document.getElementById('destructive-confirm-message');
+                const okBtn = document.getElementById('destructive-confirm-ok');
+                const cancelBtn = document.getElementById('destructive-confirm-cancel');
+                if (!modal || !okBtn || !cancelBtn) { resolve(window.confirm(message)); return; }
+                const confirmLabel = options.confirmLabel || '确认';
+                titleEl.textContent = options.title || '危险操作确认';
+                msgEl.textContent = message;
+
+                let remaining = DESTRUCTIVE_CONFIRM_SECONDS;
+                const paint = () => {
+                    if (remaining > 0) {
+                        okBtn.disabled = true;
+                        okBtn.textContent = `${confirmLabel}（${remaining}s）`;
+                    } else {
+                        okBtn.disabled = false;
+                        okBtn.textContent = confirmLabel;
+                    }
+                };
+                paint();
+                modal.classList.remove('hidden');
+
+                const timer = setInterval(() => {
+                    remaining -= 1;
+                    paint();
+                    if (remaining <= 0) clearInterval(timer);
+                }, 1000);
+
+                const finish = (result) => {
+                    clearInterval(timer);
+                    okBtn.removeEventListener('click', onOk);
+                    cancelBtn.removeEventListener('click', onCancel);
+                    modal.classList.add('hidden');
+                    resolve(result);
+                };
+                const onOk = () => { if (!okBtn.disabled) finish(true); };
+                const onCancel = () => finish(false);
+                okBtn.addEventListener('click', onOk);
+                cancelBtn.addEventListener('click', onCancel);
+            });
         }
 
         function filterClan(category) {
@@ -4370,7 +4437,7 @@
             const entryId = document.getElementById('edit-my-entry-id').value;
             const oldEntry = document.getElementById('edit-my-old-entry').value;
 
-            if (confirm(`确定要退赛/取消报名「${oldEntry}」吗？`)) {
+            if (await confirmDestructive(`确定要退赛/取消报名「${oldEntry}」吗？`, { confirmLabel: '退赛' })) {
                 const btn = document.getElementById('delete-edit-btn');
                 btn.disabled = true;
                 try {
@@ -4407,7 +4474,7 @@
             const targetObj = list.find(item => item.id === entryId);
             if (!targetObj) return;
 
-            if (confirm(`确定要强制移除「${targetObj.text}」吗？`)) {
+            if (await confirmDestructive(`确定要强制移除「${targetObj.text}」吗？`, { confirmLabel: '移除' })) {
                 try {
                     await api('/api/entries/' + encodeURIComponent(entryId), { method: 'DELETE', auth: true, device: true });
                     await fetchState(true);
