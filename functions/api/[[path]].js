@@ -36,6 +36,10 @@ const MAX_FIELD_VALUE = 500;
 const MAX_FIELD_OPTIONS = 30;
 // 每个页面自带的段位选项上限（管理者可管理自己页面的段位）。
 const MAX_RANK_OPTIONS = 60;
+// 每个页面自带的「本数」选项上限（管理者可管理自己页面的本数，如新增 20本）。
+// 每个自定义页面各自一份，互不影响，也不影响主界面的固定本数。
+const MAX_TH_OPTIONS = 60;
+const MAX_TH_LABEL = 20;
 const MAX_PAGE_ITEMS = 2000;
 const PAGE_ACCESS = new Set(["public", "admin"]);
 const PAGE_FIELD_TYPES = new Set(["text", "textarea", "number", "select"]);
@@ -275,7 +279,7 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者（次级管理员）：由管理员创建、可登入，但权限受限于被分配的页面与操作。
@@ -297,11 +301,12 @@ async function ensureSchema(db) {
   try {
     await stmt(db, "ALTER TABLE login_records ADD COLUMN token TEXT NOT NULL DEFAULT ''").run();
   } catch (error) { /* 忽略：列已存在 */ }
-  // 页面访问密码（0007）、管理者封禁列（0007）、页面段位（0008）：旧库补列，列已存在时忽略。
+  // 页面访问密码（0007）、管理者封禁列（0007）、页面段位（0008）、页面本数（0009）：旧库补列，列已存在时忽略。
   const columnMigrations = [
     "ALTER TABLE custom_pages ADD COLUMN page_password_enabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE custom_pages ADD COLUMN page_password_hash TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE custom_pages ADD COLUMN rank_options TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE custom_pages ADD COLUMN th_options TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0"
   ];
   for (const sql of columnMigrations) {
@@ -1240,9 +1245,46 @@ function sanitizeRanks(input) {
   return clean;
 }
 
+// 解析页面自带的「本数」选项（每页独立，管理者/管理员可维护）。
+// 结构为字符串数组，如 ["19本","18本","15本及以下"]；异常或空值回落为 []。
+function parseThOptions(raw) {
+  try {
+    const value = JSON.parse(raw || "[]");
+    if (!Array.isArray(value)) return [];
+    const clean = [];
+    const seen = new Set();
+    for (const item of value.slice(0, MAX_TH_OPTIONS)) {
+      const label = String((item && (item.label || item.value)) != null ? (item.label || item.value) : item)
+        .trim().slice(0, MAX_TH_LABEL);
+      if (!label || seen.has(label)) continue;
+      seen.add(label);
+      clean.push(label);
+    }
+    return clean;
+  } catch {
+    return [];
+  }
+}
+
+// 清洗管理者/管理员提交的页面本数选项：去重、限长、限数量；返回 [] 表示该页面不使用自定义本数。
+function sanitizeThOptions(input) {
+  if (!Array.isArray(input)) return [];
+  const clean = [];
+  const seen = new Set();
+  for (const item of input.slice(0, MAX_TH_OPTIONS)) {
+    const label = String((item && (item.label || item.value)) != null ? (item.label || item.value) : item)
+      .trim().slice(0, MAX_TH_LABEL);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    clean.push(label);
+  }
+  return clean;
+}
+
 // 依据字段定义清洗一条录入数据：仅保留已定义字段，限长，数字字段只留数字，选项字段校验取值。
-// ranks 非空时额外保留一个系统段位字段 __rank（取值须在段位库内）。
-function sanitizePageItemData(fields, input, ranks = []) {
+// ranks 非空时额外保留一个系统段位字段 __rank；thOptions 非空时额外保留一个系统本数字段 __th
+// （取值须在对应选项库内）。
+function sanitizePageItemData(fields, input, ranks = [], thOptions = []) {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const data = {};
   for (const field of fields) {
@@ -1255,6 +1297,11 @@ function sanitizePageItemData(fields, input, ranks = []) {
     let rank = String(source.__rank == null ? "" : source.__rank).trim().slice(0, 20);
     if (rank && !ranks.some(r => r.value === rank)) rank = "";
     data.__rank = rank;
+  }
+  if (Array.isArray(thOptions) && thOptions.length) {
+    let th = String(source.__th == null ? "" : source.__th).trim().slice(0, MAX_TH_LABEL);
+    if (th && !thOptions.includes(th)) th = "";
+    data.__th = th;
   }
   return data;
 }
@@ -1273,7 +1320,8 @@ function normalizePageInput(body, existing) {
   const submitAccess = PAGE_ACCESS.has(submitRaw) ? submitRaw : "public";
   const fields = body.fields != null ? sanitizePageFields(body.fields) : parsePageFields(base.fields);
   const ranks = body.ranks != null ? sanitizeRanks(body.ranks) : parseRanks(base.rank_options);
-  return { title, icon, access, content, formEnabled, submitAccess, fields, ranks };
+  const thOptions = body.thOptions != null ? sanitizeThOptions(body.thOptions) : parseThOptions(base.th_options);
+  return { title, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -1371,10 +1419,12 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       submitAccess: page.submit_access,
       fields: locked ? [] : parsePageFields(page.fields),
       ranks: locked ? [] : parseRanks(page.rank_options),
+      thOptions: locked ? [] : parseThOptions(page.th_options),
       canSubmit,
       canDelete: canManageItems,
       canEditItems: canManageItems,
       canManageRanks: canManageItems,
+      canManageTh: canManageItems,
       canViewOwners,
       items
     };
@@ -2037,11 +2087,11 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
-          pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), Date.now()
+          pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions), Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, "管理员", ADMIN_LOG_TOKEN),
         revStatement(db)
@@ -2088,7 +2138,8 @@ async function handle(request, env) {
       const body = await readJson(request);
       const fields = parsePageFields(page.fields);
       const ranks = parseRanks(page.rank_options);
-      const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks);
+      const thOptions = parseThOptions(page.th_options);
+      const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks, thOptions);
       if (!Object.values(data).some(value => value)) return json({ error: "请至少填写一项内容" }, 400);
       const id = `pi_${randomHex(8)}`;
       const statements = [
@@ -2139,7 +2190,8 @@ async function handle(request, env) {
       const body = await readJson(request);
       const fields = parsePageFields(page.fields);
       const ranks = parseRanks(page.rank_options);
-      const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks);
+      const thOptions = parseThOptions(page.th_options);
+      const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks, thOptions);
       if (!Object.values(data).some(value => value)) return json({ error: "请至少填写一项内容" }, 400);
       const statements = [
         stmt(db, "UPDATE page_items SET data = ? WHERE id = ? AND page_id = ?", JSON.stringify(data), itemId, pageId),
@@ -2236,6 +2288,34 @@ async function handle(request, env) {
     return json({ ok: true, ranks: list });
   }
 
+  // 页面本数管理：管理员或该页面的管理者（拥有「增删改页面数据」权限）可编辑该页面的本数选项。
+  const pageThMatch = /^\/api\/pages\/([^/]+)\/th-options$/.exec(path);
+  if (pageThMatch) {
+    if (method !== "PUT") return json({ error: "method" }, 405);
+    const pageId = decodePathPart(pageThMatch[1]);
+    const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
+    if (!page) return json({ error: "页面不存在" }, 404);
+    const isAdmin = !!(await adminToken(request, db));
+    const manager = isAdmin ? null : await managerSession(request, db);
+    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    const canManage = isAdmin || (assigned && managerPermissionsOf(manager).includes("manage_items"));
+    if (!canManage) return json({ error: "需要管理员权限" }, 403);
+    const body = await readJson(request);
+    const list = sanitizeThOptions(Array.isArray(body.thOptions) ? body.thOptions : []);
+    const operator = isAdmin ? "管理员" : "管理者";
+    const token = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
+    await batch(db, [
+      stmt(db, "UPDATE custom_pages SET th_options = ? WHERE id = ?", JSON.stringify(list), pageId),
+      stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
+        Date.now(), `页面：${page.title}`, `更新页面本数（共 ${list.length} 个）`, operator, token
+      ),
+      revStatement(db)
+    ]);
+    return json({ ok: true, thOptions: list });
+  }
+
   // 页面配置的编辑 / 删除（仅管理员）。
   const pageMatch = /^\/api\/pages\/([^/]+)$/.exec(path);
   if (pageMatch) {
@@ -2253,9 +2333,9 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ? WHERE id = ?",
           next.title, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
-          JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), pageId
+          JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions), pageId
         ),
         logStatement(db, "EDIT", "自定义页面", `更新页面：${next.title}（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`, "管理员", ADMIN_LOG_TOKEN),
         revStatement(db)
