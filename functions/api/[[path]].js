@@ -63,6 +63,13 @@ const MAX_MANAGER_NAME = 24;
 const MANAGER_PASSWORD_MIN = 6;
 const MANAGER_PASSWORD_MAX = 128;
 const MANAGER_TAG_PREFIX = "#MGR-";
+// 内置「最高管理员」：站点所有者可在「管理者管理」里看到它、调整它的权限勾选，
+// 但它固定拥有「全部页面（含以后新增的页面）」的管理权，且不可删除 / 封禁。
+const SUPER_MANAGER_ID = "mgr_super";
+const SUPER_MANAGER_NAME = "最高管理员";
+const SUPER_MANAGER_TAG = "#MGR-SUPER";
+// 页面绑定里的通配符：出现在 page_ids 中即表示「全部页面」。
+const ALL_PAGES_WILDCARD = "*";
 // 可用权限：查看被授权页面数据 / 增删改这些页面的数据 / 代他人报名 / 管理主界面部落。
 // 基础默认打勾：查看 + 增删改页面数据（其余由站点所有者按需勾选）。
 const MANAGER_PERMISSIONS = new Set(["view", "manage_items", "submit", "manage_clans", "manage_ranks"]);
@@ -823,12 +830,18 @@ function normalizeManagerPermissions(input) {
 }
 
 // 清洗页面绑定：仅保留确实存在的页面 id，去重。
+// 通配符（*）表示「全部页面」：原样保留，不做存在性校验。
 function normalizeManagerPageIds(input, validIds) {
   const list = Array.isArray(input) ? input : [];
   const clean = [];
   for (const item of list) {
     const value = String(item || "").trim();
-    if (value && (!validIds || validIds.has(value)) && !clean.includes(value)) clean.push(value);
+    if (!value) continue;
+    if (value === ALL_PAGES_WILDCARD) {
+      if (!clean.includes(value)) clean.push(value);
+      continue;
+    }
+    if ((!validIds || validIds.has(value)) && !clean.includes(value)) clean.push(value);
   }
   return clean;
 }
@@ -846,6 +859,20 @@ function managerPermissionsOf(row) {
   return parseStringArray(row && row.permissions);
 }
 
+// 管理者是否对某页面有管理权：被分配该页，或持有「全部页面」通配（*）。
+function managerHasPage(row, pageId) {
+  const ids = parseStringArray(row && row.page_ids);
+  return ids.includes(ALL_PAGES_WILDCARD) || ids.includes(pageId);
+}
+
+// 管理者的页面作用域：通配（*）时对任何页面都返回 true，否则按被分配的页面集合判断。
+function managerPageScope(row) {
+  const ids = parseStringArray(row && row.page_ids);
+  const wildcard = ids.includes(ALL_PAGES_WILDCARD);
+  const set = new Set(ids);
+  return { wildcard, has: (id) => wildcard || set.has(id) };
+}
+
 // 管理者自己看到的信息：不含「特别标签」，也不含他人的页面权限。
 function managerSelfView(row) {
   return {
@@ -854,6 +881,45 @@ function managerSelfView(row) {
     permissions: managerPermissionsOf(row),
     pageIds: parseStringArray(row.page_ids)
   };
+}
+
+// 内置「最高管理员」：站点所有者能看到它、可调整它的权限勾选，
+// 但它固定绑定「全部页面（含以后新增的页面）」，且不可删除 / 封禁 / 改名。
+// 幂等：首次调用时创建，之后若被误改则自愈（恢复通配页面绑定、解除封禁、改回固定名）。
+async function ensureSuperManager(db) {
+  try {
+    const existing = await first(db, "SELECT * FROM managers WHERE id = ?", SUPER_MANAGER_ID);
+    if (!existing) {
+      // 随机生成一个初始密码：站点所有者可在「管理者管理」里重置后查看 / 使用。
+      const password = randomHex(6);
+      const hash = await hashPassword(password, null, 10000);
+      const enc = await encryptManagerPassword(db, password);
+      const now = Date.now();
+      await stmt(
+        db,
+        "INSERT OR IGNORE INTO managers(id, name, password_hash, password_enc, tag, permissions, page_ids, disabled, created_at, updated_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+        SUPER_MANAGER_ID, SUPER_MANAGER_NAME, hash, enc, SUPER_MANAGER_TAG,
+        JSON.stringify([...MANAGER_PERMISSIONS]), JSON.stringify([ALL_PAGES_WILDCARD]), now, now
+      ).run();
+      return;
+    }
+    // 自愈：固定名 + 固定标签 + 固定通配页面绑定 + 解除封禁。
+    const ids = parseStringArray(existing.page_ids);
+    const nameOk = String(existing.name || "") === SUPER_MANAGER_NAME;
+    const tagOk = String(existing.tag || "") === SUPER_MANAGER_TAG;
+    const scopeOk = ids.includes(ALL_PAGES_WILDCARD);
+    const enabled = !num(existing.disabled);
+    if (nameOk && tagOk && scopeOk && enabled) return;
+    await stmt(
+      db,
+      "UPDATE managers SET name = ?, tag = ?, page_ids = ?, disabled = 0, updated_at = ? WHERE id = ?",
+      SUPER_MANAGER_NAME, SUPER_MANAGER_TAG, JSON.stringify([ALL_PAGES_WILDCARD]), Date.now(), SUPER_MANAGER_ID
+    ).run();
+  } catch (error) {
+    // 迁移未执行 / 表不存在时静默跳过。
+    console.warn("ensureSuperManager failed:", error && error.message);
+  }
 }
 
 // 管理者写入的数据其归属标记为「特别标签」（#MGR-XXXXXX）。
@@ -1446,7 +1512,7 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
     pageRows = []; // 迁移未执行时优雅降级为空列表
   }
   // 管理者只额外看到「被分配的页面」；其他页面权限一律不可见。
-  const managerPages = manager ? new Set(parseStringArray(manager.page_ids)) : new Set();
+  const managerPages = manager ? managerPageScope(manager) : { wildcard: false, has: () => false };
   const visible = pageRows.filter(page =>
     admin || page.access === "public" || managerPages.has(page.id)
   );
