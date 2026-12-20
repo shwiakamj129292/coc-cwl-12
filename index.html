@@ -7,7 +7,7 @@
     <link href="/assets/app.css" rel="stylesheet">
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet">
     <style>
-        html { background-color: #cfeefc; }
+        html { background-color: var(--page-bg, #cfe6f3); }
         body { background: transparent; color: #0b3a58; font-family: system-ui, -apple-system, sans-serif; }
         .hidden { display: none !important; }
         /* 全站文案编辑：进入编辑模式后，可编辑文字会被虚线框标出，点击即可修改 */
@@ -59,19 +59,78 @@
             border-color: rgba(255, 255, 255, .8);
         }
 
-        /* ===== 全站「海边海浪」背景：明亮海面渐变 + 三层滚动海浪 + 上升气泡 ===== */
+        /* ===== 全站「海边海浪」背景：颜色随时间变化，还原真实海边 =====
+           主题：day（白天，默认）/ dawn（凌晨）/ sunrise（日出）/ dusk（傍晚）/ night（夜晚）。
+           所有颜色都是 CSS 变量，切换 html[data-theme] 即可整体换色；默认白天色调偏柔和，不刺眼。 */
+        :root, html[data-theme="day"] {
+            --sky1: #d2e8f4; --sky2: #c3e1f1; --sky3: #aed8ec; --sky4: #97cde6; --sky5: #82c2df; --sky6: #6eb5d6;
+            --glow: rgba(255, 255, 255, .34);
+            --wave-op: .74; --stars: 0;
+            --page-bg: #bfdced;
+        }
+        html[data-theme="dawn"] {
+            --sky1: #333f68; --sky2: #454d7c; --sky3: #645f92; --sky4: #92739f; --sky5: #c48fa4; --sky6: #e0ac9f;
+            --glow: rgba(255, 214, 196, .38);
+            --wave-op: .5; --stars: .85;
+            --page-bg: #3d4672;
+        }
+        html[data-theme="sunrise"] {
+            --sky1: #8fb6da; --sky2: #b3cae4; --sky3: #e6c6b2; --sky4: #f2bc93; --sky5: #f0a97b; --sky6: #e29a6d;
+            --glow: rgba(255, 208, 158, .62);
+            --wave-op: .78; --stars: 0;
+            --page-bg: #dcc0ab;
+        }
+        html[data-theme="dusk"] {
+            --sky1: #4d5b90; --sky2: #7b6fa1; --sky3: #b8829f; --sky4: #e09c88; --sky5: #eea878; --sky6: #dd8563;
+            --glow: rgba(255, 182, 122, .55);
+            --wave-op: .68; --stars: .35;
+            --page-bg: #8a6c88;
+        }
+        html[data-theme="night"] {
+            --sky1: #0f1b3a; --sky2: #16264e; --sky3: #1e3260; --sky4: #254070; --sky5: #2c4d80; --sky6: #345a8f;
+            --glow: rgba(178, 208, 255, .24);
+            --wave-op: .38; --stars: 1;
+            --page-bg: #16264e;
+        }
         .ocean-scene {
             position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
-            background: linear-gradient(180deg, #eaf9ff 0%, #d3f0ff 20%, #aee4ff 42%, #8ed6f7 62%, #6cc7ef 80%, #4fb8e8 100%);
+            background: linear-gradient(180deg, var(--sky1) 0%, var(--sky2) 18%, var(--sky3) 38%, var(--sky4) 58%, var(--sky5) 78%, var(--sky6) 100%);
         }
         .ocean-scene::before {
             content: ""; position: absolute; top: -14%; left: 50%; width: 130%; height: 62%;
             transform: translateX(-50%);
-            background: radial-gradient(50% 60% at 50% 0%, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 72%);
+            background: radial-gradient(50% 60% at 50% 0%, var(--glow), rgba(255, 255, 255, 0) 72%);
+        }
+        /* 星空：仅凌晨 / 夜晚可见（由 --stars 控制透明度） */
+        .ocean-stars {
+            position: absolute; inset: 0; opacity: var(--stars, 0);
+            transition: opacity 1.4s ease;
+            background-repeat: no-repeat;
+            background-image:
+                radial-gradient(1.6px 1.6px at 12% 18%, #fff, transparent),
+                radial-gradient(1.4px 1.4px at 28% 9%, #fff, transparent),
+                radial-gradient(1.2px 1.2px at 41% 22%, #fff, transparent),
+                radial-gradient(1.8px 1.8px at 57% 12%, #fff, transparent),
+                radial-gradient(1.3px 1.3px at 69% 26%, #fff, transparent),
+                radial-gradient(1.5px 1.5px at 82% 15%, #fff, transparent),
+                radial-gradient(1.2px 1.2px at 91% 30%, #fff, transparent),
+                radial-gradient(1.4px 1.4px at 6% 34%, #fff, transparent),
+                radial-gradient(1.3px 1.3px at 35% 40%, #fff, transparent),
+                radial-gradient(1.6px 1.6px at 63% 38%, #fff, transparent),
+                radial-gradient(1.2px 1.2px at 77% 45%, #fff, transparent),
+                radial-gradient(1.4px 1.4px at 50% 6%, #fff, transparent);
+        }
+        /* 月亮：夜间右上角一枚淡淡的光晕 */
+        .ocean-moon {
+            position: absolute; top: 8%; right: 12%; width: 58px; height: 58px; border-radius: 50%;
+            background: radial-gradient(circle at 38% 34%, #fff, #e7f0ff 60%, rgba(215, 232, 255, .2) 100%);
+            box-shadow: 0 0 38px 12px rgba(200, 224, 255, .32);
+            opacity: var(--stars, 0); transition: opacity 1.4s ease;
         }
         .ocean-wave {
             position: absolute; left: 0; right: 0; bottom: 0; height: 46vh; min-height: 260px;
             background-repeat: repeat-x; background-size: 1200px 100%; background-position-x: 0;
+            opacity: var(--wave-op, .85); transition: opacity 1.4s ease;
             animation: oceanWave linear infinite;
         }
         .ocean-wave.w1 { animation-duration: 22s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.30' d='M0,70 C150,30 300,110 450,70 C600,30 750,110 900,70 C1050,30 1200,110 1200,70 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
@@ -113,31 +172,26 @@
         @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
-            width: 40px; height: 40px; border-radius: 50%;
+            width: 38px; height: 38px; border-radius: 50%;
             background: radial-gradient(circle at 34% 28%,
-                rgba(255, 255, 255, .92) 0%,
-                var(--b1, rgba(210, 240, 255, .55)) 45%,
-                var(--b2, rgba(150, 212, 245, .30)) 100%);
-            border: 1.5px solid rgba(255, 255, 255, .8);
-            box-shadow: inset -3px -5px 9px rgba(70, 150, 195, .2), inset 2px 3px 5px rgba(255, 255, 255, .85), 0 6px 16px rgba(31, 120, 170, .2);
-            backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
-            transition: transform .15s ease, box-shadow .15s ease;
+                rgba(255, 255, 255, .78) 0%,
+                var(--b1, rgba(210, 240, 255, .38)) 48%,
+                var(--b2, rgba(150, 212, 245, .18)) 100%);
+            border: 1px solid rgba(255, 255, 255, .55);
+            box-shadow: inset -2px -4px 8px rgba(70, 150, 195, .12), inset 2px 3px 4px rgba(255, 255, 255, .6), 0 3px 9px rgba(31, 120, 170, .1);
+            backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+            opacity: .9;
+            transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
         }
         /* 高光点：模仿真实 / 二次元水泡顶部那一点反光 */
         .role-bubble-core::after {
             content: ""; position: absolute; top: 20%; left: 26%;
-            width: 28%; height: 22%; border-radius: 50%;
-            background: rgba(255, 255, 255, .95);
+            width: 26%; height: 20%; border-radius: 50%;
+            background: rgba(255, 255, 255, .85);
         }
-        .role-bubble-core:hover { transform: scale(1.12); box-shadow: inset -3px -5px 9px rgba(70, 150, 195, .24), inset 2px 3px 5px rgba(255, 255, 255, .95), 0 10px 22px rgba(31, 120, 170, .28); }
+        .role-bubble-core:hover { opacity: 1; transform: scale(1.12); box-shadow: inset -2px -4px 8px rgba(70, 150, 195, .18), inset 2px 3px 4px rgba(255, 255, 255, .85), 0 7px 16px rgba(31, 120, 170, .18); }
         .role-bubble-core:active { transform: scale(.94); }
-        .role-bubble-core.is-open { box-shadow: 0 0 0 3px rgba(255, 255, 255, .9), inset -3px -5px 9px rgba(70, 150, 195, .24), 0 10px 22px rgba(31, 120, 170, .32); }
-        .role-bubble-label {
-            font-size: 10px; font-weight: 800; color: #0b3a58;
-            background: rgba(255, 255, 255, .9); border: 1px solid rgba(255, 255, 255, .95);
-            padding: 1px 7px; border-radius: 9999px; white-space: nowrap;
-            box-shadow: 0 3px 8px rgba(12, 86, 120, .2);
-        }
+        .role-bubble-core.is-open { opacity: 1; box-shadow: 0 0 0 3px rgba(255, 255, 255, .8), inset -2px -4px 8px rgba(70, 150, 195, .2), 0 7px 16px rgba(31, 120, 170, .22); }
 
         /* ===== 气泡点开后的功能面板（底部浮起的玻璃卡片） ===== */
         #topbar-panel {
@@ -156,6 +210,17 @@
         .tp-dot { width: .6rem; height: .6rem; border-radius: 9999px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .9); }
         .tp-close { width: 1.9rem; height: 1.9rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: #2b6b8e; background: rgba(255, 255, 255, .85); border: 1px solid rgba(255, 255, 255, .95); cursor: pointer; }
         .tp-close:hover { color: #0b3a58; background: #fff; }
+        /* 时段主题选择：自动 / 凌晨 / 日出 / 白天 / 傍晚 / 夜晚 */
+        .tp-themes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid rgba(56, 130, 172, .18); }
+        .tp-themes-label { font-size: .72rem; font-weight: 800; color: #376f92; margin-right: .1rem; }
+        .theme-chip {
+            font-size: .72rem; font-weight: 700; color: #0b3a58; cursor: pointer; white-space: nowrap;
+            padding: .28rem .6rem; border-radius: 9999px;
+            background: rgba(255, 255, 255, .72); border: 1px solid rgba(255, 255, 255, .9);
+            transition: transform .12s ease, background .12s ease, box-shadow .12s ease;
+        }
+        .theme-chip:hover { transform: translateY(-1px); background: #fff; box-shadow: 0 4px 12px rgba(14, 165, 233, .22); }
+        .theme-chip-active { color: #eafcff; font-weight: 800; background: linear-gradient(180deg, #38bdf8, #0284c7); border-color: rgba(255, 255, 255, .8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 4px 12px rgba(2, 132, 199, .34); }
 
         /* ===== 全站主题：深色 slate 面板 → 明亮海面玻璃；文字 → 深海色 ===== */
         .bg-slate-600, .bg-slate-700, .bg-slate-700\/70,
@@ -227,10 +292,29 @@
         .bg-cyan-950\/30 { background-color: rgba(207, 250, 254, .72) !important; }
         .border-cyan-700\/60 { border-color: rgba(6, 182, 212, .4) !important; }
     </style>
+    <!-- 尽早套用主题，避免刷新时先闪一下白天、再跳到对应时段 -->
+    <script>
+    (function () {
+        try {
+            var choice = localStorage.getItem('coc-theme') || 'auto';
+            var t = choice;
+            if (choice === 'auto') {
+                var h = new Date().getHours();
+                t = (h >= 5 && h < 7) ? 'dawn' : (h >= 7 && h < 9) ? 'sunrise'
+                    : (h >= 9 && h < 16) ? 'day' : (h >= 16 && h < 19) ? 'dusk' : 'night';
+            }
+            document.documentElement.dataset.theme = t;
+        } catch (e) {
+            document.documentElement.dataset.theme = 'day';
+        }
+    })();
+    </script>
 </head>
 <body class="min-h-screen pb-12">
-    <!-- 全站「海边海浪」背景（海面渐变 + 滚动海浪，上升气泡由 JS 生成） -->
+    <!-- 全站「海边海浪」背景（海面渐变 + 星空 + 月亮 + 滚动海浪，上升气泡由 JS 生成） -->
     <div class="ocean-scene" aria-hidden="true">
+        <div class="ocean-stars"></div>
+        <div class="ocean-moon"></div>
         <span class="ocean-wave w1"></span>
         <span class="ocean-wave w2"></span>
         <span class="ocean-wave w3"></span>
@@ -277,6 +361,15 @@
         </div>
         <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
         <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
+        <div class="tp-themes" id="theme-picker">
+            <span class="tp-themes-label">海边时段</span>
+            <button type="button" class="theme-chip" data-theme-choice="auto" onclick="setTheme('auto')">自动</button>
+            <button type="button" class="theme-chip" data-theme-choice="dawn" onclick="setTheme('dawn')">凌晨</button>
+            <button type="button" class="theme-chip" data-theme-choice="sunrise" onclick="setTheme('sunrise')">日出</button>
+            <button type="button" class="theme-chip" data-theme-choice="day" onclick="setTheme('day')">白天</button>
+            <button type="button" class="theme-chip" data-theme-choice="dusk" onclick="setTheme('dusk')">傍晚</button>
+            <button type="button" class="theme-chip" data-theme-choice="night" onclick="setTheme('night')">夜晚</button>
+        </div>
     </div>
 
     <!-- Main Container -->
@@ -1594,12 +1687,12 @@
 
         // ===== 浮动角色气泡：访客 / 管理者 / 管理员，都是透明的海水蓝泡泡 =====
         // 访客只看到「访客」一种泡泡；管理者额外看到「管理者」；管理员三种全看到。
-        // 三种泡泡用由浅到深的蓝色微调区分，主要靠泡泡下方的小标签分辨角色。
+        // 泡泡刻意做得很淡、融入背景海面，仅用由浅到深的蓝色微调区分角色（不显示文字标签）。
         // 点开某个气泡 → 在屏幕底部浮起功能面板，内容对应该角色的权限（保留原导航栏全部按钮）。
         const ROLE_DEFS = [
-            { id: 'visitor', label: '访客',   b1: 'rgba(214, 240, 255, .55)', b2: 'rgba(160, 216, 246, .30)', dot: '#9fd8f5', tip: '访客功能菜单' },
-            { id: 'manager', label: '管理者', b1: 'rgba(190, 234, 255, .60)', b2: 'rgba(96, 194, 240, .34)',  dot: '#5cc0ee', tip: '管理者功能菜单' },
-            { id: 'admin',   label: '管理员', b1: 'rgba(162, 224, 255, .66)', b2: 'rgba(46, 160, 220, .40)',  dot: '#1f9fdc', tip: '管理员功能菜单' }
+            { id: 'visitor', label: '访客',   b1: 'rgba(214, 240, 255, .40)', b2: 'rgba(160, 216, 246, .18)', dot: '#9fd8f5', tip: '访客功能菜单' },
+            { id: 'manager', label: '管理者', b1: 'rgba(190, 234, 255, .46)', b2: 'rgba(96, 194, 240, .22)',  dot: '#5cc0ee', tip: '管理者功能菜单' },
+            { id: 'admin',   label: '管理员', b1: 'rgba(162, 224, 255, .52)', b2: 'rgba(46, 160, 220, .28)',  dot: '#1f9fdc', tip: '管理员功能菜单' }
         ];
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
         const roleBubblePos = {};    // 记忆每个气泡的漂浮参数，重绘时不会乱跳
@@ -1616,9 +1709,9 @@
             return {
                 left: (6 + Math.random() * 78).toFixed(2) + '%',
                 top: (22 + Math.random() * 42).toFixed(2) + 'vh',
-                dx: (Math.random() * 240 - 120).toFixed(0),
-                dy: (Math.random() * 200 - 100).toFixed(0),
-                dur: (16 + Math.random() * 12).toFixed(1)
+                dx: (Math.random() * 260 - 130).toFixed(0),
+                dy: (Math.random() * 220 - 110).toFixed(0),
+                dur: (9 + Math.random() * 7).toFixed(1)
             };
         }
         // 渲染屏幕上的浮动角色气泡（静态容器 + 事件委托，重绘不影响点击）。
@@ -1633,7 +1726,6 @@
                 return `<div class="role-bubble" style="left:${pos.left};top:${pos.top};--b1:${r.b1};--b2:${r.b2};--dx:${pos.dx}px;--dy:${pos.dy}px;--dur:${pos.dur}s">`
                     + `<div class="role-bubble-bob">`
                     + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="${r.tip}" aria-label="${r.tip}"></button>`
-                    + `<span class="role-bubble-label">${r.label}</span>`
                     + `</div></div>`;
             }).join('');
         }
@@ -1672,7 +1764,8 @@
             if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
             closeRolePanel();
         });
-        // 让气泡在屏幕上缓慢「飘来飘去」：定时把某个气泡挪到一个新的随机位置（带过渡动画）。
+        // 让气泡在屏幕上「飘来飘去」：定时把某个气泡挪到一个新的随机位置（带过渡动画），
+        // 速度贴近背景上升的泡泡（约 5~10s 走完一段），自然不拖沓。
         let roleDriftTimer = null;
         function startRoleDrift() {
             if (roleDriftTimer) return;
@@ -1683,10 +1776,53 @@
                 if (!els.length) return;
                 const el = els[Math.floor(Math.random() * els.length)];
                 const p = randomBubblePos();
-                el.style.transition = 'left 6s ease-in-out, top 6s ease-in-out';
+                el.style.transition = 'left 4s ease-in-out, top 4s ease-in-out';
                 el.style.left = p.left;
                 el.style.top = p.top;
-            }, 7000);
+            }, 4500);
+        }
+
+        // ===== 海边时段主题：按真实时间自动切换，用户也可手动选择 =====
+        // day（白天）/ dawn（凌晨）/ sunrise（日出）/ dusk（傍晚）/ night（夜晚）。
+        const THEME_KEY = 'coc-theme';
+        const THEME_IDS = ['dawn', 'sunrise', 'day', 'dusk', 'night'];
+        // 按当前小时推断所处时段（与 <head> 里的早套用逻辑保持一致）。
+        function autoThemeByHour() {
+            const h = new Date().getHours();
+            if (h >= 5 && h < 7) return 'dawn';
+            if (h >= 7 && h < 9) return 'sunrise';
+            if (h >= 9 && h < 16) return 'day';
+            if (h >= 16 && h < 19) return 'dusk';
+            return 'night';
+        }
+        function readThemeChoice() {
+            try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch (e) { return 'auto'; }
+        }
+        function applyTheme(theme) {
+            const t = THEME_IDS.indexOf(theme) >= 0 ? theme : autoThemeByHour();
+            document.documentElement.dataset.theme = t;
+        }
+        function syncThemeChips(choice) {
+            const box = document.getElementById('theme-picker');
+            if (!box) return;
+            box.querySelectorAll('.theme-chip').forEach(b => {
+                b.classList.toggle('theme-chip-active', b.getAttribute('data-theme-choice') === choice);
+            });
+        }
+        function setTheme(choice) {
+            try { localStorage.setItem(THEME_KEY, choice); } catch (e) { /* 隐私模式忽略 */ }
+            applyTheme(choice === 'auto' ? autoThemeByHour() : choice);
+            syncThemeChips(choice);
+        }
+        // 初始化：套用记忆/自动主题，并选中对应按钮；自动模式每 10 分钟跟随时间刷新。
+        function initTheme() {
+            const choice = readThemeChoice();
+            applyTheme(choice === 'auto' ? autoThemeByHour() : choice);
+            syncThemeChips(choice);
+            setInterval(() => {
+                if (readThemeChoice() !== 'auto') return;
+                applyTheme(autoThemeByHour());
+            }, 10 * 60 * 1000);
         }
         // 背景上升气泡：给「海浪」背景加一点二次元泡泡感
         function spawnSeaBubbles() {
@@ -3873,6 +4009,7 @@
         }
 
         window.onload = async function() {
+            initTheme();
             spawnSeaBubbles();
             startRoleDrift();
             renderSystemMeta();
