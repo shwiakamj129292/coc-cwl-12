@@ -2016,6 +2016,9 @@
             if (core) { toggleRolePanel(core.getAttribute('data-role')); return; }
             if (!activeRole) return;
             if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
+            // 从气泡里打开的功能弹窗（*-modal）内的点击，不应被当成「点面板外」而收起气泡；
+            // 否则关掉弹窗后气泡也一起消失，没法接着用其它功能。
+            if (path.some(el => el && typeof el.id === 'string' && el.id.endsWith('-modal'))) return;
             closeRolePanel();
         });
         // ===== 外观：主题 / 时段 / 季节 / 特效，都可手动切换，并各带「自动」跟随系统与当前日期时间 =====
