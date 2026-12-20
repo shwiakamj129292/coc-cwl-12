@@ -58,6 +58,10 @@
 
     <!-- Main Container -->
     <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        <!-- 页面导航：主界面 + 自定义页面（管理员可无限新增页面，各自可设公开/仅管理员） -->
+        <div id="page-nav" class="hidden bg-slate-800/90 border border-slate-700 rounded-xl p-2 shadow flex flex-wrap items-center gap-2"></div>
+
+        <div id="main-view" class="space-y-6">
         <!-- Sync Status & Filter Bar -->
         <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-4 shadow space-y-3">
             <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -105,6 +109,10 @@
                 </button>
             </div>
         </div>
+        </div><!-- /#main-view -->
+
+        <!-- 自定义页面视图（导航切换到具体页面时填充） -->
+        <div id="custom-page-view" class="space-y-6 hidden"></div>
     </main>
 
     <!-- Modal for Signup -->
@@ -528,6 +536,78 @@
         <button type="button" onclick="toggleTextEditMode(false)" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-1 rounded-lg font-bold">完成</button>
     </div>
 
+    <!-- 自定义页面管理（管理员）：列出全部页面，可新增/编辑/删除 -->
+    <div id="page-manager-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-table-columns"></i> 页面管理</h3>
+                <button type="button" onclick="closePageManagerModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">在主界面之外无限新增页面：可设为「公开」或「仅管理员」可见，适合让外人报名联赛、填报表，或存放只有管理员能看的内容。</p>
+            <div id="page-manager-list" class="space-y-2 max-h-[45vh] overflow-y-auto"></div>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="openPageEditModal('')" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow"><i class="fa-solid fa-plus mr-1"></i>新增页面</button>
+                <button type="button" onclick="closePageManagerModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自定义页面编辑（管理员）：标题、图标、访问权限、正文、填报表字段 -->
+    <div id="page-edit-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 id="page-edit-title" class="font-bold text-base text-amber-400"><i class="fa-solid fa-plus"></i> 新增页面</h3>
+                <button type="button" onclick="closePageEditModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">页面标题：</label>
+                <input type="text" id="page-edit-name" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="例如：新人报名 / 我的企划 / 游玩记录">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">页签图标（可选，留空则不显示）：</label>
+                <input type="text" id="page-edit-icon" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500" placeholder="如 fa-solid fa-star，或直接填 emoji 🎮">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">谁能看到这个页面：</label>
+                <select id="page-edit-access" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                    <option value="public">对外公开（所有人都能看到并访问）</option>
+                    <option value="admin">仅管理员可见（外人完全看不到）</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">页面正文（可选）：</label>
+                <textarea id="page-edit-content" rows="5" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="可填写说明、规则、公告等；换行会原样保留，网址会自动变成可点击链接。"></textarea>
+            </div>
+            <div class="border-t border-slate-800 pt-3 space-y-3">
+                <label class="flex items-center gap-2 text-xs font-medium text-slate-200">
+                    <input type="checkbox" id="page-edit-form" onchange="togglePageFormOptions()" class="accent-amber-500">
+                    开启「数据填报表」（用于报名、填报表、记录游玩状态等）
+                </label>
+                <div id="page-form-options" class="space-y-3 hidden">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">谁能提交：</label>
+                        <select id="page-edit-submit-access" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                            <option value="public">所有人可提交</option>
+                            <option value="admin">仅管理员可提交</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs font-medium text-slate-300">填报字段：</label>
+                            <button type="button" onclick="addPageFieldRow()" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-2 py-1 rounded-lg border border-slate-600"><i class="fa-solid fa-plus mr-1"></i>新增字段</button>
+                        </div>
+                        <div id="page-field-rows" class="space-y-2"></div>
+                        <p class="text-[10px] text-slate-500 mt-1">字段类型支持：单行文本、多行文本、数字、下拉选项（选项用逗号分隔）。</p>
+                    </div>
+                </div>
+            </div>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="closePageEditModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" id="page-edit-save" onclick="savePage()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // 后端 API 基地址：与页面同源（由 server.js 提供）
         const API_BASE = '';
@@ -593,6 +673,11 @@
         let rev = -1;
         let isFetching = false;
         let storageAlerts = [];
+        // 自定义页面：主界面之外可无限新增页面（公开 / 仅管理员）。
+        let customPages = [];
+        let pagesRev = -1;
+        let currentView = 'main';
+        let editingPageId = '';
         // 全站文案编辑：textDefaults 记录每个键的原始默认文案，textEditMode 标记是否处于可视化编辑模式。
         const textDefaults = {};
         let textEditMode = false;
@@ -689,6 +774,18 @@
                     applyState(data);
                     changed = true;
                 }
+                // 同步自定义页面（主界面之外的可无限新增页面）。
+                try {
+                    const pagesQuery = force ? '' : (pagesRev >= 0 ? `?rev=${pagesRev}` : '');
+                    const pdata = await api('/api/pages' + pagesQuery, { device: true, auth: true });
+                    if (!(pdata && pdata.unchanged)) {
+                        customPages = Array.isArray(pdata.pages) ? pdata.pages : [];
+                        pagesRev = pdata.rev;
+                        changed = true;
+                    }
+                } catch (pageErr) {
+                    console.warn('页面同步异常:', pageErr);
+                }
                 updateSyncBadge('ok', '全群实时同步中 · ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}));
             } catch (e) {
                 console.warn('同步异常:', e);
@@ -704,6 +801,8 @@
                 if (changed) {
                     renderSystemMeta();
                     renderClans();
+                    renderPageNav();
+                    renderCustomPage();
                     renderManagerPanel();
                     applyTexts();
                 }
@@ -898,6 +997,10 @@
                     <button onclick="openRankManageModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
                         <i class="fa-solid fa-layer-group"></i>
                         <span>段位管理</span>
+                    </button>
+                    <button onclick="openPageManagerModal()" class="bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="在主界面之外新增页面，可设为公开或仅管理员可见">
+                        <i class="fa-solid fa-table-columns"></i>
+                        <span>页面管理</span>
                     </button>
                     <button onclick="openFontModal()" class="bg-violet-600 hover:bg-violet-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="修改全站字体与字号">
                         <i class="fa-solid fa-font"></i>
@@ -1767,12 +1870,12 @@
                                 <span ${canEdit ? `onclick="openEditMySignupModal(${index}, '${escapeQuotes(pObj.id)}', 'main')"` : ''} class="${canEdit ? 'cursor-pointer hover:text-amber-300' : ''} ${isMine ? 'text-amber-300 font-bold' : 'text-slate-200'} flex min-w-0 items-center gap-1.5 flex-1">
                                     <span class="text-amber-400 font-mono">${pIdx + 1}.</span>
                                     <span class="min-w-0 flex-1 truncate">${escapeHtml(pObj.text)}</span>
-                                    ${isMine ? '<span class="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded border border-amber-500/30 shrink-0">我</span>' : ''}
+                                    ${isMine ? '<span data-t="clan.badge.mine" class="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded border border-amber-500/30 shrink-0">我</span>' : ''}
                                 </span>
                                 <div class="flex items-center gap-1.5 ml-2 shrink-0">
                                     ${canEdit ? `
                                         <button onclick="openEditMySignupModal(${index}, '${escapeQuotes(pObj.id)}', 'main')" title="修改或取消报名" class="text-[11px] bg-slate-800 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-1.5 py-0.5 rounded border border-slate-700 transition">
-                                            改
+                                            <span data-t="clan.edit">改</span>
                                         </button>
                                     ` : ''}
                                     ${isManager ? `
@@ -1783,7 +1886,7 @@
                             </div>
                         `;
                     }).join('')
-                    : `<div class="col-span-full text-center py-4 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60">暂无人报名正选</div>`;
+                    : `<div class="col-span-full text-center py-4 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60"><span data-t="clan.players.empty">暂无人报名正选</span></div>`;
 
                 const subsHtml = subsList.length > 0
                     ? subsList.map((sObj, sIdx) => {
@@ -1794,12 +1897,12 @@
                                 <span ${canEdit ? `onclick="openEditMySignupModal(${index}, '${escapeQuotes(sObj.id)}', 'sub')"` : ''} class="${canEdit ? 'cursor-pointer hover:text-sky-200' : ''} ${isMine ? 'text-sky-200 font-bold' : 'text-sky-300'} flex min-w-0 items-center gap-1.5 flex-1">
                                     <span class="text-sky-400 font-mono">替${sIdx + 1}.</span>
                                     <span class="min-w-0 flex-1 truncate">${escapeHtml(sObj.text)}</span>
-                                    ${isMine ? '<span class="text-[10px] bg-sky-500/20 text-sky-200 px-1.5 py-0.2 rounded border border-sky-500/30 shrink-0">我</span>' : ''}
+                                    ${isMine ? '<span data-t="clan.badge.mine" class="text-[10px] bg-sky-500/20 text-sky-200 px-1.5 py-0.2 rounded border border-sky-500/30 shrink-0">我</span>' : ''}
                                 </span>
                                 <div class="flex items-center gap-1.5 ml-2 shrink-0">
                                     ${canEdit ? `
                                         <button onclick="openEditMySignupModal(${index}, '${escapeQuotes(sObj.id)}', 'sub')" title="修改或取消替补" class="text-[11px] bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-sky-300 px-1.5 py-0.5 rounded border border-sky-800 transition">
-                                            改
+                                            <span data-t="clan.edit">改</span>
                                         </button>
                                     ` : ''}
                                     ${isManager ? `
@@ -1810,7 +1913,7 @@
                             </div>
                         `;
                     }).join('')
-                    : `<div class="text-xs text-slate-500 italic">暂无替补人员</div>`;
+                    : `<div class="text-xs text-slate-500 italic"><span data-t="clan.subs.empty">暂无替补人员</span></div>`;
 
                 card.innerHTML = `
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700/70 pb-3">
@@ -1822,26 +1925,26 @@
                                 ${isManager ? `<button onclick="openEditClanModal(${index})" class="text-xs bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-400 px-2 py-0.5 rounded border border-slate-600 transition"><i class="fa-solid fa-pen-to-square"></i> 修改</button>` : ''}
                                 ${isManager ? `<button onclick="deleteClan(${index})" class="text-xs bg-slate-700 hover:bg-rose-600 hover:text-white text-rose-400 px-2 py-0.5 rounded border border-slate-600 transition" title="删除该部落"><i class="fa-solid fa-trash-can"></i> 删除</button>` : ''}
                             </div>
-                            <p class="text-xs text-slate-400"><i class="fa-regular fa-clock text-amber-400 mr-1"></i>开战时间：${escapeHtml(clan.time)}</p>
+                            <p class="text-xs text-slate-400"><i class="fa-regular fa-clock text-amber-400 mr-1"></i><span data-t="clan.time.prefix">开战时间：</span>${escapeHtml(clan.time)}</p>
                         </div>
                         <div class="flex items-center gap-3">
                             <div class="text-right">
-                                <div class="text-xs font-mono font-bold ${isFull ? 'text-rose-400' : 'text-emerald-400'}">正选 ${clan.players.length}/${clan.capacity} ${subsList.length > 0 ? `<span class="text-sky-400 ml-1">(替${subsList.length})</span>` : ''}</div>
+                                <div class="text-xs font-mono font-bold ${isFull ? 'text-rose-400' : 'text-emerald-400'}"><span data-t="clan.stat.main">正选</span> ${clan.players.length}/${clan.capacity} ${subsList.length > 0 ? `<span class="text-sky-400 ml-1">(<span data-t="clan.stat.sub">替</span>${subsList.length})</span>` : ''}</div>
                                 <div class="w-28 h-1.5 bg-slate-900 rounded-full overflow-hidden mt-1"><div class="h-full ${isFull ? 'bg-rose-500' : 'bg-amber-500'}" style="width: ${progressPercent}%"></div></div>
                             </div>
-                            <button onclick="openSignupModal(${index})" class="${isFull ? 'bg-sky-500 hover:bg-sky-400 text-slate-950' : 'bg-amber-500 hover:bg-amber-400 text-slate-900'} shadow font-bold text-xs px-4 py-2 rounded-xl transition whitespace-nowrap">${isFull ? '+ 报名替补' : '+ 我要报名'}</button>
+                            <button onclick="openSignupModal(${index})" class="${isFull ? 'bg-sky-500 hover:bg-sky-400 text-slate-950' : 'bg-amber-500 hover:bg-amber-400 text-slate-900'} shadow font-bold text-xs px-4 py-2 rounded-xl transition whitespace-nowrap"><span data-t="${isFull ? 'clan.signup.sub' : 'clan.signup.main'}">${isFull ? '+ 报名替补' : '+ 我要报名'}</span></button>
                         </div>
                     </div>
                     <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl px-3.5 py-2.5 text-xs text-slate-300 leading-relaxed">
-                        <span class="text-amber-400 font-semibold"><i class="fa-solid fa-circle-info mr-1"></i>报名要求：</span>${escapeHtml(clan.requirement)}
+                        <span class="text-amber-400 font-semibold"><i class="fa-solid fa-circle-info mr-1"></i><span data-t="clan.req.label">报名要求：</span></span>${escapeHtml(clan.requirement)}
                     </div>
                     <div class="space-y-3">
                         <div>
-                            <div class="text-xs font-semibold text-slate-400 mb-2">已报名正选名单：</div>
+                            <div class="text-xs font-semibold text-slate-400 mb-2"><span data-t="clan.players.title">已报名正选名单：</span></div>
                             <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">${playersHtml}</div>
                         </div>
                         <div class="pt-2 border-t border-slate-700/50">
-                            <div class="text-xs font-semibold text-sky-400 mb-2"><i class="fa-solid fa-user-clock"></i> 替补席位 (${subsList.length}人)：</div>
+                            <div class="text-xs font-semibold text-sky-400 mb-2"><i class="fa-solid fa-user-clock"></i> <span data-t="clan.subs.title">替补席位</span> (${subsList.length}人)：</div>
                             <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">${subsHtml}</div>
                         </div>
                     </div>
@@ -1850,7 +1953,325 @@
             });
 
             const statsEl = document.getElementById('total-stats');
-            if (statsEl) statsEl.textContent = `正选：${totalSigned}/${totalCap} | 替补：${totalSubs} 人`;
+            if (statsEl) statsEl.innerHTML = `<span data-t="stats.main">正选</span>：${totalSigned}/${totalCap} | <span data-t="stats.sub">替补</span>：${totalSubs} 人`;
+        }
+
+        // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅管理员 =====
+        function currentPage() {
+            if (currentView === 'main') return null;
+            return customPages.find(p => p.id === currentView) || null;
+        }
+        // 渲染页面图标：以 fa- 开头的当 Font Awesome 图标，其余（如 emoji）当纯文本。
+        function renderPageIcon(icon, extraCls = '') {
+            const value = String(icon || '').trim();
+            if (!value) return '';
+            if (/^fa[sbr]?\s/.test(value) || /^fa-/.test(value)) {
+                return `<i class="${escapeAttr(value)} ${extraCls}"></i>`;
+            }
+            return `<span class="${extraCls}">${escapeHtml(value)}</span>`;
+        }
+        // 页面正文：转义后保留换行，并把网址自动变成可点击链接（避免任意 HTML 注入）。
+        function formatContent(text) {
+            const escaped = escapeHtml(String(text || ''));
+            return escaped.replace(/(https?:\/\/[^\s<]+)/g,
+                url => `<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline break-all">${url}</a>`);
+        }
+
+        function switchView(view) {
+            currentView = view;
+            const main = document.getElementById('main-view');
+            const custom = document.getElementById('custom-page-view');
+            if (main) main.classList.toggle('hidden', view !== 'main');
+            if (custom) custom.classList.toggle('hidden', view === 'main');
+            renderPageNav();
+            if (view === 'main') renderClans();
+            else renderCustomPage();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // 顶部页面导航：主界面 + 全部可见的自定义页面；管理员多一个「页面管理」入口。
+        function renderPageNav() {
+            const nav = document.getElementById('page-nav');
+            if (!nav) return;
+            // 若当前所在的页面已被删除 / 变为不可见，自动回到主界面。
+            if (currentView !== 'main' && !currentPage()) {
+                currentView = 'main';
+                const main = document.getElementById('main-view');
+                const custom = document.getElementById('custom-page-view');
+                if (main) main.classList.remove('hidden');
+                if (custom) custom.classList.add('hidden');
+            }
+            if (!customPages.length && currentView === 'main') {
+                nav.classList.add('hidden');
+                nav.innerHTML = '';
+                return;
+            }
+            nav.classList.remove('hidden');
+            const tabs = [{ id: 'main', title: '主界面', icon: '', access: 'public' }].concat(customPages);
+            const tabsHtml = tabs.map(page => {
+                const active = currentView === page.id;
+                const cls = active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-700 text-slate-200 hover:bg-slate-600';
+                const lock = page.access === 'admin' ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1" title="仅管理员可见"></i>' : '';
+                return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${lock}</button>`;
+            }).join('');
+            const manageBtn = isManager
+                ? `<button onclick="openPageManagerModal()" class="ml-auto bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-table-columns"></i>页面管理</button>`
+                : '';
+            nav.innerHTML = tabsHtml + manageBtn;
+        }
+
+        function renderCustomPage() {
+            const wrap = document.getElementById('custom-page-view');
+            if (!wrap) return;
+            const page = currentPage();
+            if (!page) return;
+            // 若用户正在填写表单，跳过重绘，避免打断输入。
+            const active = document.activeElement;
+            if (active && wrap.contains(active) &&
+                ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+            const accessBadge = page.access === 'admin'
+                ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-rose-500/20 text-rose-300 border-rose-500/40">仅管理员可见</span>'
+                : '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">公开</span>';
+            wrap.innerHTML = `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}</h2>
+                    ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
+                </div>
+                ${page.formEnabled ? renderPageForm(page) : ''}
+                <div class="space-y-2">
+                    <h3 class="text-sm font-bold text-slate-300">已提交记录（${(page.items || []).length}）：</h3>
+                    ${renderPageItems(page)}
+                </div>
+            `;
+        }
+
+        function renderPageForm(page) {
+            if (!page.canSubmit) {
+                const hint = page.access === 'admin'
+                    ? '此页面仅管理员可访问与提交。'
+                    : '此页面的填报表暂未对外开放提交。';
+                return `<div class="bg-slate-800/60 border border-slate-700 rounded-2xl p-5 text-xs text-slate-400"><i class="fa-solid fa-lock mr-1"></i>${hint}</div>`;
+            }
+            const inputs = (page.fields || []).map(field => {
+                const inputCls = 'w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500';
+                let control = '';
+                if (field.type === 'textarea') {
+                    control = `<textarea data-field-key="${escapeAttr(field.key)}" rows="3" class="${inputCls}"></textarea>`;
+                } else if (field.type === 'select') {
+                    const opts = ['<option value="">请选择…</option>'].concat(
+                        (field.options || []).map(o => `<option value="${escapeAttr(o)}">${escapeHtml(o)}</option>`)
+                    ).join('');
+                    control = `<select data-field-key="${escapeAttr(field.key)}" class="${inputCls}">${opts}</select>`;
+                } else if (field.type === 'number') {
+                    control = `<input type="number" data-field-key="${escapeAttr(field.key)}" class="${inputCls}">`;
+                } else {
+                    control = `<input type="text" data-field-key="${escapeAttr(field.key)}" class="${inputCls}">`;
+                }
+                return `<div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">${escapeHtml(field.label)}：</label>
+                    ${control}
+                </div>`;
+            }).join('');
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-amber-400"><i class="fa-solid fa-pen-to-square mr-1"></i>填写并提交</h3>
+                    <form onsubmit="submitPageItem(event, '${escapeQuotes(page.id)}')" class="space-y-3">
+                        ${inputs}
+                        <button type="submit" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">提交</button>
+                    </form>
+                </div>
+            `;
+        }
+
+        function renderPageItems(page) {
+            const items = page.items || [];
+            const fields = page.fields || [];
+            if (!items.length) {
+                return `<div class="text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60 p-4 text-center">暂无提交记录</div>`;
+            }
+            return `<div class="space-y-2">${items.map(item => {
+                const rows = fields.map(field => {
+                    const value = (item.data && item.data[field.key]) || '';
+                    return `<div class="text-xs flex gap-1"><span class="text-slate-400 shrink-0">${escapeHtml(field.label)}：</span><span class="text-slate-100 break-all">${escapeHtml(value)}</span></div>`;
+                }).join('');
+                const canDelete = page.canDelete || item.mine;
+                const meta = [item.createdAt || '', item.ownerToken ? escapeHtml(item.ownerToken) : ''].filter(Boolean).join(' · ');
+                return `<div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3 space-y-1">
+                    ${rows}
+                    <div class="flex justify-between items-center gap-2 pt-1">
+                        <span class="text-[10px] text-slate-500 font-mono">${meta}</span>
+                        ${canDelete ? `<button onclick="deletePageItem('${escapeQuotes(page.id)}','${escapeQuotes(item.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300 shrink-0"><i class="fa-solid fa-trash-can"></i> 删除</button>` : ''}
+                    </div>
+                </div>`;
+            }).join('')}</div>`;
+        }
+
+        async function submitPageItem(event, pageId) {
+            event.preventDefault();
+            const form = event.target;
+            const data = {};
+            form.querySelectorAll('[data-field-key]').forEach(el => { data[el.getAttribute('data-field-key')] = el.value; });
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn) { btn.disabled = true; btn.textContent = '提交中...'; }
+            try {
+                await ensureDeviceToken();
+                await api('/api/pages/' + encodeURIComponent(pageId) + '/items', {
+                    method: 'POST', auth: true, device: true, body: { data }
+                });
+                form.reset();
+                await fetchState(true);
+                alert('提交成功！');
+            } catch (e) {
+                alert('提交失败：' + ((e.data && (e.data.message || e.data.error)) || e.message));
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '提交'; }
+            }
+        }
+
+        async function deletePageItem(pageId, itemId) {
+            if (!confirm('确定删除这条记录吗？删除后不可恢复。')) return;
+            try {
+                await api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(itemId), {
+                    method: 'DELETE', auth: true, device: true
+                });
+                await fetchState(true);
+            } catch (e) { alert('删除失败：' + ((e.data && e.data.error) || e.message)); }
+        }
+
+        // ===== 页面管理（管理员） =====
+        function openPageManagerModal() {
+            if (!isManager) return;
+            renderPageManagerList();
+            document.getElementById('page-manager-modal').classList.remove('hidden');
+        }
+        function closePageManagerModal() { document.getElementById('page-manager-modal').classList.add('hidden'); }
+        function renderPageManagerList() {
+            const box = document.getElementById('page-manager-list');
+            if (!box) return;
+            if (!customPages.length) {
+                box.innerHTML = '<p class="text-xs text-slate-500">还没有自定义页面，点击下方「新增页面」创建。</p>';
+                return;
+            }
+            box.innerHTML = customPages.map(page => `
+                <div class="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2">
+                    <div class="min-w-0">
+                        <div class="text-sm text-white flex items-center gap-1">${renderPageIcon(page.icon)}<span class="truncate">${escapeHtml(page.title)}</span></div>
+                        <div class="text-[10px] text-slate-400">${page.access === 'admin' ? '仅管理员可见' : '公开可见'} · ${page.formEnabled ? ('填报表' + (page.submitAccess === 'admin' ? '（仅管理员可提交）' : '（公开可提交）')) : '无填报表'} · ${(page.items || []).length} 条记录</div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button onclick="openPageEditModal('${escapeQuotes(page.id)}')" class="text-xs text-amber-300 hover:text-amber-200 px-2 py-1" title="编辑"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="deletePage('${escapeQuotes(page.id)}')" class="text-xs text-rose-400 hover:text-rose-300 px-2 py-1" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                </div>`).join('');
+        }
+        function openPageEditModal(id) {
+            if (!isManager) return;
+            editingPageId = id || '';
+            const page = id ? customPages.find(p => p.id === id) : null;
+            document.getElementById('page-edit-title').innerHTML = page
+                ? '<i class="fa-solid fa-pen-to-square"></i> 编辑页面'
+                : '<i class="fa-solid fa-plus"></i> 新增页面';
+            document.getElementById('page-edit-name').value = page ? page.title : '';
+            document.getElementById('page-edit-icon').value = page ? (page.icon || '') : '';
+            document.getElementById('page-edit-access').value = page ? page.access : 'public';
+            document.getElementById('page-edit-content').value = page ? (page.content || '') : '';
+            document.getElementById('page-edit-form').checked = page ? !!page.formEnabled : false;
+            document.getElementById('page-edit-submit-access').value = page ? page.submitAccess : 'public';
+            const rows = document.getElementById('page-field-rows');
+            rows.innerHTML = '';
+            if (page && page.fields) page.fields.forEach(f => addPageFieldRow(f.label, f.type, (f.options || []).join('，')));
+            togglePageFormOptions();
+            closePageManagerModal();
+            document.getElementById('page-edit-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('page-edit-name').focus(), 50);
+        }
+        function closePageEditModal() {
+            document.getElementById('page-edit-modal').classList.add('hidden');
+        }
+        function togglePageFormOptions() {
+            const on = document.getElementById('page-edit-form').checked;
+            document.getElementById('page-form-options').classList.toggle('hidden', !on);
+        }
+        function addPageFieldRow(label = '', type = 'text', options = '') {
+            const rows = document.getElementById('page-field-rows');
+            if (!rows) return;
+            const row = document.createElement('div');
+            row.className = 'page-field-row bg-slate-800/90 border border-slate-700 rounded-xl p-2 space-y-1.5';
+            row.innerHTML = `
+                <div class="flex items-center gap-2">
+                    <input type="text" class="pf-label flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" placeholder="字段名称，如 游戏昵称" value="${escapeAttr(label)}">
+                    <select class="pf-type bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
+                        <option value="text">单行文本</option>
+                        <option value="textarea">多行文本</option>
+                        <option value="number">数字</option>
+                        <option value="select">下拉选项</option>
+                    </select>
+                    <button type="button" class="pf-del text-slate-400 hover:text-rose-400 px-1" title="删除字段"><i class="fa-solid fa-trash-can"></i></button>
+                </div>
+                <input type="text" class="pf-options w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" placeholder="选项，用逗号分隔，如 正选，替补" value="${escapeAttr(options)}">
+            `;
+            const typeSel = row.querySelector('.pf-type');
+            const optInput = row.querySelector('.pf-options');
+            typeSel.value = ['text', 'textarea', 'number', 'select'].includes(type) ? type : 'text';
+            optInput.classList.toggle('hidden', typeSel.value !== 'select');
+            typeSel.addEventListener('change', () => optInput.classList.toggle('hidden', typeSel.value !== 'select'));
+            row.querySelector('.pf-del').addEventListener('click', () => row.remove());
+            rows.appendChild(row);
+        }
+        function collectPageFields() {
+            const out = [];
+            document.querySelectorAll('#page-field-rows .page-field-row').forEach(row => {
+                const label = row.querySelector('.pf-label').value.trim();
+                if (!label) return;
+                const type = row.querySelector('.pf-type').value;
+                const options = row.querySelector('.pf-options').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+                out.push({ label, type, options });
+            });
+            return out;
+        }
+        async function savePage() {
+            if (!isManager) return;
+            const title = document.getElementById('page-edit-name').value.trim();
+            if (!title) { alert('请填写页面标题。'); return; }
+            const body = {
+                title,
+                icon: document.getElementById('page-edit-icon').value.trim(),
+                access: document.getElementById('page-edit-access').value,
+                content: document.getElementById('page-edit-content').value,
+                formEnabled: document.getElementById('page-edit-form').checked,
+                submitAccess: document.getElementById('page-edit-submit-access').value,
+                fields: collectPageFields()
+            };
+            const btn = document.getElementById('page-edit-save');
+            if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+            try {
+                const isCreate = !editingPageId;
+                const data = await api(isCreate ? '/api/pages' : '/api/pages/' + encodeURIComponent(editingPageId), {
+                    method: isCreate ? 'POST' : 'PUT', auth: true, body
+                });
+                closePageEditModal();
+                await fetchState(true);
+                if (isCreate && data && data.id) switchView(data.id);
+                else { renderPageNav(); renderCustomPage(); }
+                alert(isCreate ? '新页面已创建并同步。' : '页面已更新并同步。');
+            } catch (e) {
+                alert('保存失败：' + ((e.data && e.data.error) || e.message));
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+            }
+        }
+        async function deletePage(id) {
+            if (!isManager) return;
+            const page = customPages.find(p => p.id === id);
+            const count = page ? (page.items || []).length : 0;
+            if (!confirm(`确定删除页面「${page ? page.title : id}」吗？\n将同时移除该页面下的 ${count} 条记录，删除后不可恢复。`)) return;
+            try {
+                await api('/api/pages/' + encodeURIComponent(id), { method: 'DELETE', auth: true });
+                if (currentView === id) currentView = 'main';
+                await fetchState(true);
+                if (!document.getElementById('page-manager-modal').classList.contains('hidden')) renderPageManagerList();
+                else renderPageNav();
+            } catch (e) { alert('删除失败：' + ((e.data && e.data.error) || e.message)); }
         }
 
         // ===== 存储容量检测（管理员） =====
@@ -2232,6 +2653,8 @@
             renderSystemMeta();
             renderManagerPanel();
             renderClans();
+            renderPageNav();
+            renderCustomPage();
 
             // 1. 申请/读取设备令牌（服务端签发，报名归属依据）
             try { await ensureDeviceToken(); }

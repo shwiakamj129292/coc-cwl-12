@@ -1330,3 +1330,292 @@ test("Worker self-creates login_records when the 0004 migration was not run", as
   assert.ok(data.summary.visitorTotal >= 1, "自动补建的表应记录访客访问");
   assert.ok(data.records.some(rec => rec.token === token), "登入记录应带设备令牌");
 });
+
+// ===== 自定义页面（主界面之外可无限新增页面，每页可设公开 / 仅管理员）=====
+
+async function adminHeadersFor(onRequest, env, password = env.ADMIN_PASSWORD) {
+  const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password })
+  }));
+  return { authorization: `Bearer ${login.adminToken}`, "content-type": "application/json" };
+}
+
+test("custom pages: admin manages pages and visitors only see public ones", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "pages-admin-password" };
+  const device = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST"
+  }))).deviceToken;
+  const guestHeaders = { "content-type": "application/json", "x-device-token": device };
+
+  // 未登录访客看不到任何页面，也不能新建页面。
+  let response = await runApi(onRequest, env, "/api/pages");
+  assert.equal(response.status, 200);
+  assert.deepEqual((await readJson(response)).pages, []);
+  response = await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: guestHeaders,
+    body: JSON.stringify({ title: "游客尝试", access: "public" })
+  });
+  assert.equal(response.status, 403);
+
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  // 创建公开页（带填报表字段）。
+  response = await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title: "联赛报名登记",
+      icon: "fa-file-signature",
+      access: "public",
+      content: "欢迎外部玩家报名",
+      formEnabled: true,
+      submitAccess: "public",
+      fields: [
+        { label: "昵称", type: "text" },
+        { label: "段位", type: "select", options: ["冠军", "大师"] },
+        { label: "大本等级", type: "number" }
+      ]
+    })
+  });
+  assert.equal(response.status, 200);
+  const publicPageId = (await readJson(response)).id;
+  assert.match(publicPageId, /^page_/);
+
+  // 创建仅管理员页。
+  response = await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ title: "内部记录", access: "admin" })
+  });
+  assert.equal(response.status, 200);
+  const adminPageId = (await readJson(response)).id;
+
+  // 空标题被拒绝。
+  response = await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ title: "   " })
+  });
+  assert.equal(response.status, 400);
+
+  // 访客只看得到公开页，且能看到字段定义。
+  const guestPages = (await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: guestHeaders
+  }))).pages;
+  assert.equal(guestPages.length, 1);
+  assert.equal(guestPages[0].id, publicPageId);
+  assert.equal(guestPages[0].fields.length, 3);
+  assert.equal(guestPages[0].fields[1].type, "select");
+  assert.deepEqual(guestPages[0].fields[1].options, ["冠军", "大师"]);
+  assert.equal(guestPages[0].canSubmit, true);
+
+  // 管理员看得到全部页面。
+  const adminPages = (await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: adminHeaders
+  }))).pages;
+  assert.equal(adminPages.length, 2);
+  const adminPage = adminPages.find(page => page.id === adminPageId);
+  assert.equal(adminPage.access, "admin");
+  assert.equal(adminPage.canSubmit, false, "未开启填报表的页面不可提交");
+
+  // 访客不能编辑或删除页面。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${publicPageId}`, {
+    method: "PUT", headers: guestHeaders, body: JSON.stringify({ title: "篡改" })
+  })).status, 403);
+  assert.equal((await runApi(onRequest, env, `/api/pages/${publicPageId}`, {
+    method: "DELETE", headers: guestHeaders
+  })).status, 403);
+
+  // 管理员把公开页改为仅管理员后，访客不再可见。
+  response = await runApi(onRequest, env, `/api/pages/${publicPageId}`, {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ access: "admin" })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: guestHeaders
+  }))).pages.length, 0, "改为仅管理员后访客不可见");
+  // 管理员改回公开，标题保留。
+  await runApi(onRequest, env, `/api/pages/${publicPageId}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ access: "public" })
+  });
+  const restored = (await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: adminHeaders
+  }))).pages.find(page => page.id === publicPageId);
+  assert.equal(restored.title, "联赛报名登记");
+
+  // 管理员删除页面。
+  response = await runApi(onRequest, env, `/api/pages/${adminPageId}`, {
+    method: "DELETE", headers: adminHeaders
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: adminHeaders
+  }))).pages.length, 1);
+});
+
+test("page form items honor submit access, device ownership and validation", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "pages-items-password" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const created = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title: "外部报名",
+      access: "public",
+      formEnabled: true,
+      submitAccess: "public",
+      fields: [
+        { label: "昵称", type: "text" },
+        { label: "段位", type: "select", options: ["冠军", "大师"] }
+      ]
+    })
+  }));
+  const pageId = created.id;
+
+  const tokenA = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST"
+  }))).deviceToken;
+  const tokenB = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST"
+  }))).deviceToken;
+
+  // 访客填报：select 只能取选项内值，非法值被清空。
+  let response = await runApi(onRequest, env, `/api/pages/${pageId}/items`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-device-token": tokenA },
+    body: JSON.stringify({ data: { f0: "星尘", f1: "不存在的段位" } })
+  });
+  assert.equal(response.status, 200);
+  const itemId = (await readJson(response)).id;
+  assert.match(itemId, /^pi_/);
+
+  // 全空的填报被拒绝。
+  response = await runApi(onRequest, env, `/api/pages/${pageId}/items`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-device-token": tokenA },
+    body: JSON.stringify({ data: { f0: "   " } })
+  });
+  assert.equal(response.status, 400);
+
+  // 未登记的设备令牌不能填报。
+  response = await runApi(onRequest, env, `/api/pages/${pageId}/items`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-device-token": "#U-DEADBEEF" },
+    body: JSON.stringify({ data: { f0: "幽灵" } })
+  });
+  assert.equal(response.status, 403);
+
+  // 访客 B 不能删除 A 的数据。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${pageId}/items/${itemId}`, {
+    method: "DELETE", headers: { "x-device-token": tokenB }
+  })).status, 403);
+
+  // 访客端读取：select 非法值已被清空，本人可见归属，他人不可见。
+  const selfView = (await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { "x-device-token": tokenA }
+  }))).pages.find(page => page.id === pageId);
+  assert.equal(selfView.items.length, 1);
+  assert.equal(selfView.items[0].data.f1, "");
+  assert.equal(selfView.items[0].mine, true);
+
+  const otherView = (await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { "x-device-token": tokenB }
+  }))).pages.find(page => page.id === pageId);
+  assert.equal(Object.hasOwn(otherView.items[0], "ownerToken"), false);
+  assert.equal(Object.hasOwn(otherView.items[0], "mine"), false);
+
+  // 管理员可见全部并带归属。
+  const adminView = (await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: adminHeaders
+  }))).pages.find(page => page.id === pageId);
+  assert.equal(adminView.items[0].ownerToken, tokenA);
+
+  // 本人可删除自己的数据。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${pageId}/items/${itemId}`, {
+    method: "DELETE", headers: { "x-device-token": tokenA }
+  })).status, 200);
+  const afterDelete = (await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: adminHeaders
+  }))).pages.find(page => page.id === pageId);
+  assert.equal(afterDelete.items.length, 0);
+});
+
+test("admin-only page rejects guest submissions and accepts admin entries", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "pages-admin-only-password" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const created = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title: "游玩状态记录",
+      access: "admin",
+      formEnabled: true,
+      fields: [{ label: "内容", type: "textarea" }]
+    })
+  }));
+  const pageId = created.id;
+
+  const token = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST"
+  }))).deviceToken;
+
+  // 仅管理员页：访客填报被拒。
+  let response = await runApi(onRequest, env, `/api/pages/${pageId}/items`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-device-token": token },
+    body: JSON.stringify({ data: { f0: "偷看" } })
+  });
+  assert.equal(response.status, 403);
+
+  // 管理员可填报。
+  response = await runApi(onRequest, env, `/api/pages/${pageId}/items`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ data: { f0: "管理员记录：今日满星" } })
+  });
+  assert.equal(response.status, 200);
+
+  // 仅管理员页对访客完全不可见。
+  assert.equal((await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { "x-device-token": token }
+  }))).pages.length, 0);
+});
+
+test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
+  const { onRequest } = await import(workerUrl);
+  // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
+  const env = { DB: new TestD1(["0005_custom_pages.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const created = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title: "自愈测试页",
+      access: "public",
+      formEnabled: true,
+      fields: [{ label: "备注", type: "text" }]
+    })
+  }));
+  assert.match(created.id, /^page_/, "自动补建的表应能创建页面");
+
+  const token = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST"
+  }))).deviceToken;
+  const response = await runApi(onRequest, env, `/api/pages/${created.id}/items`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-device-token": token },
+    body: JSON.stringify({ data: { f0: "自愈填报" } })
+  });
+  assert.equal(response.status, 200, "自动补建的表应能写入填报数据");
+});
