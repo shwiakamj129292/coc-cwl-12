@@ -1594,7 +1594,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
 test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
   const { onRequest } = await import(workerUrl);
   // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
-  const env = { DB: new TestD1(["0005_custom_pages.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
   const created = await readJson(await runApi(onRequest, env, "/api/pages", {
@@ -1618,4 +1618,182 @@ test("Worker self-creates custom page tables when the 0005 migration was not run
     body: JSON.stringify({ data: { f0: "自愈填报" } })
   });
   assert.equal(response.status, 200, "自动补建的表应能写入填报数据");
+});
+
+test("managers: admin creates/login, page-scoped permissions, and ban revokes access", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "manager-admin-password" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ title: "管理者页面", access: "public", formEnabled: true, fields: [{ label: "昵称", type: "text" }] })
+  }));
+
+  const created = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "小助手", password: "mgr-pass-123", pageIds: [page.id], permissions: ["view", "manage_items", "submit"] })
+  }));
+  assert.match(created.tag, /^#MGR-/, "管理者应有特别标签");
+
+  let list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
+  assert.equal(list.managers.length, 1);
+  assert.equal(list.managers[0].password, "mgr-pass-123", "管理员可查看管理者密码");
+  assert.equal(list.managers[0].disabled, false);
+
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "小助手", password: "mgr-pass-123" })
+  }));
+  assert.ok(login.managerToken);
+  assert.equal(login.manager.permissions.includes("view"), true);
+  assert.equal(Object.hasOwn(login.manager, "tag"), false, "管理者自己看不到特别标签");
+  const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+
+  // 管理者不能越权访问管理员接口。
+  assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: managerHeaders })).status, 403);
+
+  // 管理者可代他人报名（其归属为特别标签，管理员可见其打码后的标签）。
+  const item = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/items`, {
+    method: "POST",
+    headers: managerHeaders,
+    body: JSON.stringify({ data: { f0: "代报名A" } })
+  }));
+  assert.match(item.id, /^pi_/);
+
+  // 管理者可删除其页面内的报名数据。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/items/${item.id}`, {
+    method: "DELETE",
+    headers: managerHeaders
+  })).status, 200);
+
+  // 封禁管理者：会话立即失效，且无法再登入。
+  assert.equal((await runApi(onRequest, env, `/api/admin/managers/${created.id}`, {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ disabled: true })
+  })).status, 200);
+  const check = await readJson(await runApi(onRequest, env, "/api/manager/check", { headers: managerHeaders }));
+  assert.equal(check.ok, false, "封禁后原会话应失效");
+  assert.equal((await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "小助手", password: "mgr-pass-123" })
+  })).status, 403, "封禁后应拒绝登入");
+
+  // 解封后即可再次登入。
+  await runApi(onRequest, env, `/api/admin/managers/${created.id}`, {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ disabled: false })
+  });
+  assert.equal((await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "小助手", password: "mgr-pass-123" })
+  })).status, 200, "解封后应可重新登入");
+
+  list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
+  assert.equal(list.managers[0].disabled, false);
+});
+
+test("page access password: locks content, unlocks with token, owner/admin bypass", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "page-password-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title: "加密页", access: "public", content: "秘密内容", formEnabled: true,
+      fields: [{ label: "备注", type: "text" }],
+      pagePasswordEnabled: true, pagePassword: "page-secret"
+    })
+  }));
+
+  const device = (await readJson(await runApi(onRequest, env, "/api/device", { method: "POST" }))).deviceToken;
+  const visitorHeaders = { "x-device-token": device };
+
+  // 访客看到的是锁定页：无正文、无字段。
+  let visitorView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: visitorHeaders }));
+  let vp = visitorView.pages.find(p => p.id === page.id);
+  assert.equal(vp.locked, true);
+  assert.equal(vp.content, "");
+  assert.deepEqual(vp.fields, []);
+
+  // 管理员不受限。
+  const adminView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
+  const ap = adminView.pages.find(p => p.id === page.id);
+  assert.equal(ap.locked, false);
+  assert.equal(ap.content, "秘密内容");
+
+  // 错误密码被拒绝。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/unlock`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "wrong" })
+  })).status, 403);
+
+  // 正确密码换取解锁令牌。
+  const unlock = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/unlock`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "page-secret" })
+  }));
+  assert.ok(unlock.token);
+
+  // 携带令牌即可看到内容。
+  const tokHeaders = { ...visitorHeaders, "x-page-tokens": JSON.stringify({ [page.id]: unlock.token }) };
+  visitorView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: tokHeaders }));
+  vp = visitorView.pages.find(p => p.id === page.id);
+  assert.equal(vp.locked, false);
+  assert.equal(vp.content, "秘密内容");
+
+  // 绑定该页面的管理者无需密码即可管理，并可自行开关页面访问密码。
+  await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "页管", password: "mgr-pass-456", pageIds: [page.id], permissions: ["view", "manage_items"] })
+  });
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "页管", password: "mgr-pass-456" })
+  }));
+  const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+  const managerView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  assert.equal(managerView.pages.find(p => p.id === page.id).locked, false, "页面所有者无需密码");
+
+  // 页面管理者可关闭访问密码。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/password`, {
+    method: "PUT",
+    headers: managerHeaders,
+    body: JSON.stringify({ pagePasswordEnabled: false })
+  })).status, 200);
+
+  visitorView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: visitorHeaders }));
+  vp = visitorView.pages.find(p => p.id === page.id);
+  assert.equal(vp.locked, false, "关闭访问密码后所有人可见");
+
+  // 非该页面的管理者不能设置其访问密码。
+  const other = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "旁管", password: "mgr-pass-789", pageIds: [], permissions: ["view"] })
+  }));
+  assert.ok(other.id);
+  const otherLogin = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "旁管", password: "mgr-pass-789" })
+  }));
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/password`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${otherLogin.managerToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ pagePasswordEnabled: true, pagePassword: "nope" })
+  })).status, 403, "未绑定该页面的管理者无权设置其密码");
 });

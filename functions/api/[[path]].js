@@ -35,6 +35,11 @@ const MAX_FIELD_OPTIONS = 30;
 const MAX_PAGE_ITEMS = 2000;
 const PAGE_ACCESS = new Set(["public", "admin"]);
 const PAGE_FIELD_TYPES = new Set(["text", "textarea", "number", "select"]);
+// 页面访问密码：可选开启，用于让页面所有者（管理员或被分配的管理者）限制他人访问。
+const PAGE_PASSWORD_MIN = 4;
+const PAGE_PASSWORD_MAX = 64;
+// 解锁令牌有效期 7 天，过期需重新输入页面访问密码。
+const PAGE_UNLOCK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // 管理者（次级管理员）：管理员创建、可登入，但权限受限于被授权的页面与操作。
 // 用户名由系统随机生成（管理者可自行修改），密码由管理员设置（管理者可自行修改）。
 const MAX_MANAGERS = 30;
@@ -266,11 +271,12 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者（次级管理员）：由管理员创建、可登入，但权限受限于被分配的页面与操作。
-  "CREATE TABLE IF NOT EXISTS managers (id TEXT PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL, password_enc TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '[]', page_ids TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  // disabled=1 表示已被管理员封禁：无法登入，已有会话也会立即失效。
+  "CREATE TABLE IF NOT EXISTS managers (id TEXT PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL, password_enc TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '[]', page_ids TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_managers_name ON managers(name)",
   "CREATE TABLE IF NOT EXISTS manager_sessions (token TEXT PRIMARY KEY, manager_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)"
 ];
@@ -287,6 +293,15 @@ async function ensureSchema(db) {
   try {
     await stmt(db, "ALTER TABLE login_records ADD COLUMN token TEXT NOT NULL DEFAULT ''").run();
   } catch (error) { /* 忽略：列已存在 */ }
+  // 页面访问密码（0007）与管理者封禁列（0007）：旧库补列，列已存在时忽略。
+  const columnMigrations = [
+    "ALTER TABLE custom_pages ADD COLUMN page_password_enabled INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE custom_pages ADD COLUMN page_password_hash TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0"
+  ];
+  for (const sql of columnMigrations) {
+    try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
+  }
 }
 
 // 写入一条登入记录（管理员登录 / 访客访问）。
@@ -691,6 +706,49 @@ async function decryptManagerPassword(db, stored) {
   }
 }
 
+// 页面访问密码：以 managerSecret 派生的 HMAC 密钥签发「解锁令牌」，无需落库。
+async function pageUnlockKey(db) {
+  const secret = await managerSecret(db);
+  return crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(`page-unlock:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+}
+async function signPageUnlock(db, pageId) {
+  const exp = Date.now() + PAGE_UNLOCK_TTL_MS;
+  const key = await pageUnlockKey(db);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${pageId}.${exp}`));
+  return `${exp}.${bytesToHex(new Uint8Array(signature))}`;
+}
+async function verifyPageUnlock(db, pageId, token) {
+  const match = /^(\d+)\.([0-9a-f]+)$/i.exec(String(token || ""));
+  if (!match) return false;
+  const exp = Number.parseInt(match[1], 10);
+  if (!exp || exp < Date.now()) return false;
+  const signature = hexToBytes(match[2]);
+  if (!signature) return false;
+  try {
+    const key = await pageUnlockKey(db);
+    return await crypto.subtle.verify("HMAC", key, signature, new TextEncoder().encode(`${pageId}.${exp}`));
+  } catch {
+    return false;
+  }
+}
+// 前端把「页面 id → 解锁令牌」整体放在 X-Page-Tokens 头里，随 /api/pages 一起发送。
+function pageUnlockTokens(request) {
+  const raw = request.headers.get("x-page-tokens");
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
 // 解析管理者会话令牌：命中 manager_sessions 且未过期，返回对应 managers 行。
 async function managerSession(request, db) {
   const match = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "");
@@ -707,7 +765,13 @@ async function managerSession(request, db) {
     return null;
   }
   const manager = await first(db, "SELECT * FROM managers WHERE id = ?", row.manager_id);
-  return manager || null;
+  if (!manager) return null;
+  // 被封禁的管理者：立即失效其会话，等同未登录。
+  if (num(manager.disabled)) {
+    await stmt(db, "DELETE FROM manager_sessions WHERE manager_id = ?").bind(manager.id).run();
+    return null;
+  }
+  return manager;
 }
 
 // 清洗管理员提交的权限数组：只保留白名单内、去重。
@@ -1166,8 +1230,30 @@ function normalizePageInput(body, existing) {
   return { title, icon, access, content, formEnabled, submitAccess, fields };
 }
 
+// 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
+// 返回 { enabled, hash }（hash 为 PBKDF2 存储串，'' 表示未设置）；校验失败返回 { error }。
+async function resolvePagePassword(env, body, base) {
+  const enabled = body.pagePasswordEnabled != null
+    ? !!body.pagePasswordEnabled
+    : !!num(base && base.page_password_enabled);
+  const raw = typeof body.pagePassword === "string" ? body.pagePassword : "";
+  let hash = String((base && base.page_password_hash) || "");
+  let enabledFinal = enabled;
+  if (raw) {
+    if (raw.length < PAGE_PASSWORD_MIN || raw.length > PAGE_PASSWORD_MAX) {
+      return { error: `页面访问密码长度需为 ${PAGE_PASSWORD_MIN}-${PAGE_PASSWORD_MAX} 位` };
+    }
+    hash = await hashPassword(raw, null, passwordIterations(env));
+    enabledFinal = true;
+  } else if (enabled && !hash) {
+    return { error: "开启页面访问密码前，请先设置密码" };
+  }
+  if (!enabledFinal) hash = "";
+  return { enabled: enabledFinal, hash };
+}
+
 // 组装页面清单：非管理员只能看到公开页面；页面内的录入数据一并返回（含能否提交标记）。
-async function buildPagesPayload(db, { admin, device, manager }) {
+async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {} }) {
   let pageRows = [];
   try {
     pageRows = await all(db, "SELECT * FROM custom_pages ORDER BY sort ASC, created_at ASC");
@@ -1180,6 +1266,15 @@ async function buildPagesPayload(db, { admin, device, manager }) {
   const visible = pageRows.filter(page =>
     admin || page.access === "public" || managerPages.has(page.id)
   );
+  // 已开启访问密码的页面：管理员 / 页面所有者（被分配的管理者）无需密码；
+  // 其余访问者须携带有效的解锁令牌，否则只返回页面元信息（不含内容与数据）。
+  const unlockedIds = new Set();
+  for (const page of visible) {
+    if (!num(page.page_password_enabled)) continue;
+    if (admin || managerPages.has(page.id)) continue;
+    const token = unlockTokens[page.id];
+    if (token && await verifyPageUnlock(db, page.id, token)) unlockedIds.add(page.id);
+  }
   let itemRows = [];
   if (visible.length) {
     try {
@@ -1195,14 +1290,16 @@ async function buildPagesPayload(db, { admin, device, manager }) {
   }
   const pages = visible.map(page => {
     const assigned = admin || managerPages.has(page.id);
-    const canViewOwners = admin || (assigned && managerPerms.includes("view"));
-    const canManageItems = admin || (assigned && managerPerms.includes("manage_items"));
-    const canSubmit = !!page.form_enabled && (
+    // 页面访问密码：开启后，非管理员且非页面所有者须先解锁才能看到内容与数据。
+    const locked = !!num(page.page_password_enabled) && !assigned && !unlockedIds.has(page.id);
+    const canViewOwners = !locked && (admin || (assigned && managerPerms.includes("view")));
+    const canManageItems = !locked && (admin || (assigned && managerPerms.includes("manage_items")));
+    const canSubmit = !locked && !!page.form_enabled && (
       admin ||
       (assigned && managerPerms.includes("submit")) ||
       (page.access === "public" && page.submit_access === "public")
     );
-    const mineRows = byPage.get(page.id) || [];
+    const mineRows = locked ? [] : (byPage.get(page.id) || []);
     const items = mineRows.slice(0, MAX_PAGE_ITEMS).map(row => {
       const mine = !!(device && row.owner_token === device);
       const item = {
@@ -1221,10 +1318,12 @@ async function buildPagesPayload(db, { admin, device, manager }) {
       title: page.title,
       icon: page.icon,
       access: page.access,
-      content: page.content,
+      locked,
+      passwordEnabled: !!num(page.page_password_enabled),
+      content: locked ? "" : page.content,
       formEnabled: !!page.form_enabled,
       submitAccess: page.submit_access,
-      fields: parsePageFields(page.fields),
+      fields: locked ? [] : parsePageFields(page.fields),
       canSubmit,
       canDelete: canManageItems,
       canViewOwners,
@@ -1413,6 +1512,11 @@ async function managerLogin(request, env) {
     await recordLoginRecord(db, request, { kind: "manager", success: 0, detail: "用户名或密码错误" });
     return json({ error: "用户名或密码错误" }, 401);
   }
+  // 被封禁的管理者：拒绝登入（用户名与密码同时作废，管理权限被收回）。
+  if (num(row.disabled)) {
+    await recordLoginRecord(db, request, { kind: "manager", success: 0, detail: `管理者「${row.name}」已被封禁` });
+    return json({ error: "该账号已被管理员停用" }, 403);
+  }
   const token = randomHex(24);
   const expiresAt = now + ADMIN_SESSION_MS;
   await stmt(db, "INSERT INTO manager_sessions(token, manager_id, created_at, expires_at) VALUES(?, ?, ?, ?)")
@@ -1485,6 +1589,7 @@ async function listManagers(db) {
       tag: row.tag,
       permissions: managerPermissionsOf(row),
       pageIds: parseStringArray(row.page_ids),
+      disabled: !!num(row.disabled),
       createdAt: formatDateTime(row.created_at)
     });
   }
@@ -1574,13 +1679,29 @@ async function updateManager(request, env, managerId) {
     updates.push("page_ids = ?");
     values.push(JSON.stringify(normalizeManagerPageIds(body.pageIds, await currentPageIdSet(db))));
   }
+  let disabledChanged = null;
+  if (Object.prototype.hasOwnProperty.call(body, "disabled")) {
+    const disabled = body.disabled ? 1 : 0;
+    updates.push("disabled = ?");
+    values.push(disabled);
+    disabledChanged = disabled;
+  }
   if (!updates.length) return json({ error: "没有需要更新的内容" }, 400);
   updates.push("updated_at = ?");
   values.push(Date.now());
   values.push(managerId);
   await stmt(db, `UPDATE managers SET ${updates.join(", ")} WHERE id = ?`, ...values).run();
-  if (invalidateSessions) {
+  if (invalidateSessions || disabledChanged === 1) {
     await stmt(db, "DELETE FROM manager_sessions WHERE manager_id = ?", managerId).run();
+  }
+  if (disabledChanged != null) {
+    const fresh = await first(db, "SELECT name, tag FROM managers WHERE id = ?", managerId);
+    const label = fresh ? `${fresh.name}（${fresh.tag}）` : managerId;
+    await stmt(
+      db,
+      "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '管理者', ?, '管理员', ?)",
+      Date.now(), disabledChanged ? `封禁管理者「${label}」` : `解封管理者「${label}」`, ADMIN_LOG_TOKEN
+    ).run();
   }
   return json({ ok: true });
 }
@@ -1845,7 +1966,8 @@ async function handle(request, env) {
       return json(await buildPagesPayload(db, {
         admin: !!(await adminToken(request, db)),
         device: deviceToken(request),
-        manager: await managerSession(request, db)
+        manager: await managerSession(request, db),
+        unlockTokens: pageUnlockTokens(request)
       }));
     }
     if (method === "POST") {
@@ -1854,6 +1976,8 @@ async function handle(request, env) {
       const body = await readJson(request);
       const page = normalizePageInput(body, null);
       if (page.error) return json({ error: page.error }, 400);
+      const pw = await resolvePagePassword(env, body, null);
+      if (pw.error) return json({ error: pw.error }, 400);
       const count = await first(db, "SELECT COUNT(*) AS n FROM custom_pages");
       if (Number(count.n) >= MAX_PAGES) return json({ error: `页面数量已达上限（${MAX_PAGES}）` }, 409);
       const id = `page_${randomHex(8)}`;
@@ -1861,10 +1985,11 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, icon, access, content, form_enabled, fields, submit_access, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.icon, page.access, page.content,
-          page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess, Date.now()
+          page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
+          pw.enabled ? 1 : 0, pw.hash, Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, "管理员", ADMIN_LOG_TOKEN),
         revStatement(db)
@@ -1955,6 +2080,56 @@ async function handle(request, env) {
     return json({ error: "method" }, 405);
   }
 
+  // 页面访问密码解锁：校验密码后签发解锁令牌（不落库，随请求头带回）。
+  const pageUnlockMatch = /^\/api\/pages\/([^/]+)\/unlock$/.exec(path);
+  if (pageUnlockMatch) {
+    if (method !== "POST") return json({ error: "method" }, 405);
+    const pageId = decodePathPart(pageUnlockMatch[1]);
+    const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
+    if (!page) return json({ error: "页面不存在" }, 404);
+    if (!num(page.page_password_enabled)) return json({ ok: true, token: null });
+    const rate = await checkRateLimit(db, request, "pageunlock", 10, 10 * 60 * 1000);
+    if (rate.exceeded) return json({ error: "尝试过于频繁，请稍后再试" }, 429);
+    const body = await readJson(request);
+    const password = typeof body.password === "string" ? body.password : "";
+    const ok = !!password && await verifyPassword(password, page.page_password_hash);
+    if (!ok) return json({ error: "页面访问密码错误" }, 403);
+    return json({ ok: true, token: await signPageUnlock(db, pageId) });
+  }
+
+  // 页面访问密码的设置 / 开关：管理员或该页面的管理者均可操作。
+  const pagePwdMatch = /^\/api\/pages\/([^/]+)\/password$/.exec(path);
+  if (pagePwdMatch) {
+    if (method !== "PUT") return json({ error: "method" }, 405);
+    const pageId = decodePathPart(pagePwdMatch[1]);
+    const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
+    if (!page) return json({ error: "页面不存在" }, 404);
+    const isAdmin = !!(await adminToken(request, db));
+    const manager = isAdmin ? null : await managerSession(request, db);
+    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    if (!isAdmin && !assigned) return json({ error: "需要管理员权限" }, 403);
+    const body = await readJson(request);
+    const pw = await resolvePagePassword(env, body, page);
+    if (pw.error) return json({ error: pw.error }, 400);
+    const operator = isAdmin ? "管理员" : "管理者";
+    const token = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
+    await batch(db, [
+      stmt(
+        db,
+        "UPDATE custom_pages SET page_password_enabled = ?, page_password_hash = ? WHERE id = ?",
+        pw.enabled ? 1 : 0, pw.hash, pageId
+      ),
+      stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
+        Date.now(), `页面：${page.title}`,
+        pw.enabled ? "开启了页面访问密码" : "关闭了页面访问密码", operator, token
+      ),
+      revStatement(db)
+    ]);
+    return json({ ok: true, passwordEnabled: pw.enabled });
+  }
+
   // 页面配置的编辑 / 删除（仅管理员）。
   const pageMatch = /^\/api\/pages\/([^/]+)$/.exec(path);
   if (pageMatch) {
@@ -1967,14 +2142,16 @@ async function handle(request, env) {
       const body = await readJson(request);
       const next = normalizePageInput(body, page);
       if (next.error) return json({ error: next.error }, 400);
+      const pw = await resolvePagePassword(env, body, page);
+      if (pw.error) return json({ error: pw.error }, 400);
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ? WHERE id = ?",
           next.title, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
-          JSON.stringify(next.fields), next.submitAccess, pageId
+          JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, pageId
         ),
-        logStatement(db, "EDIT", "自定义页面", `更新页面：${next.title}（${next.access === "public" ? "公开" : "仅管理员"}）`, "管理员", ADMIN_LOG_TOKEN),
+        logStatement(db, "EDIT", "自定义页面", `更新页面：${next.title}（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`, "管理员", ADMIN_LOG_TOKEN),
         revStatement(db)
       ]);
       return json({ ok: true });

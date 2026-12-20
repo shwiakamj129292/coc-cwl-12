@@ -482,6 +482,26 @@
         </div>
     </div>
 
+    <!-- Page Access Password Modal (页面访问密码：管理员或该页面管理者可设置) -->
+    <div id="page-password-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-key"></i> 页面访问密码</h3>
+                <button onclick="closePagePasswordModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">开启后，只有知道密码的人才能查看该页面的内容与报名数据；你与该页面的管理者无需密码。</p>
+            <label class="flex items-center gap-2 text-sm text-slate-200">
+                <input type="checkbox" id="page-pwd-enabled" class="w-4 h-4">
+                <span>为此页面设置访问密码</span>
+            </label>
+            <input type="password" id="page-pwd-value" autocomplete="new-password" placeholder="设置新密码（4 至 64 位，不修改请留空）" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="closePagePasswordModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" id="page-pwd-submit" onclick="savePagePassword()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Storage Capacity Modal (Admin Only) -->
     <div id="storage-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
@@ -652,6 +672,16 @@
                     </div>
                 </div>
             </div>
+            <div class="border-t border-slate-800 pt-3 space-y-3">
+                <label class="flex items-center gap-2 text-xs font-medium text-slate-200">
+                    <input type="checkbox" id="page-edit-pwd-enabled" onchange="togglePagePwdOptions()" class="accent-amber-500">
+                    为此页面设置访问密码（开启后需输入密码才能查看与报名）
+                </label>
+                <div id="page-pwd-options" class="space-y-2 hidden">
+                    <input type="password" id="page-edit-pwd-value" autocomplete="new-password" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="设置新密码（4 至 64 位，不修改请留空）">
+                    <p class="text-[10px] text-slate-500">管理员与已绑定该页面的管理者无需密码即可访问。</p>
+                </div>
+            </div>
             <div class="flex space-x-3 pt-2">
                 <button type="button" onclick="closePageEditModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
                 <button type="button" id="page-edit-save" onclick="savePage()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
@@ -667,6 +697,8 @@
         const DEVICE_TOKEN_KEY = "coc_cwl_device_token_v3";
         const ADMIN_TOKEN_KEY = "coc_cwl_admin_token_v2";
         const MANAGER_TOKEN_KEY = "coc_cwl_manager_token_v1";
+        // 页面访问密码：解锁令牌（页面id -> 令牌）缓存，随 /api/pages 请求发送。
+        const PAGE_TOKENS_KEY = "coc_cwl_page_tokens_v1";
         const STATE_CACHE_KEY = "coc_cwl_state_cache_v2";
 
         // ===== 段位遴选：配色盘 + 可选颜色（保存完整类名，避免运行期拼接失效） =====
@@ -737,6 +769,9 @@
         let pagesRev = -1;
         let currentView = 'main';
         let editingPageId = '';
+        // 页面访问密码解锁令牌：{ 页面id: 令牌 }，仅保存在本机。
+        let pageUnlockTokens = {};
+        let editingPasswordPageId = '';
         // 全站文案编辑：textDefaults 记录每个键的原始默认文案，textEditMode 标记是否处于可视化编辑模式。
         const textDefaults = {};
         let textEditMode = false;
@@ -744,6 +779,7 @@
         try { deviceToken = localStorage.getItem(DEVICE_TOKEN_KEY) || ''; } catch(e) {}
         try { adminToken = localStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch(e) {}
         try { managerToken = localStorage.getItem(MANAGER_TOKEN_KEY) || ''; } catch(e) {}
+        try { pageUnlockTokens = JSON.parse(localStorage.getItem(PAGE_TOKENS_KEY) || '{}') || {}; } catch(e) { pageUnlockTokens = {}; }
 
         // 当前管理端令牌：管理员优先，其次管理者（两者互斥，任一时刻只有一个有效）。
         function staffToken() { return adminToken || managerToken; }
@@ -752,10 +788,11 @@
 
         // ===== 通用 API 请求封装 =====
         async function api(path, options = {}) {
-            const { method = 'GET', body = null, auth = false, device = false } = options;
+            const { method = 'GET', body = null, auth = false, device = false, pageTokens = false } = options;
             const headers = { 'Content-Type': 'application/json' };
             if (device && deviceToken) headers['X-Device-Token'] = deviceToken;
             if (auth && staffToken()) headers['Authorization'] = 'Bearer ' + staffToken();
+            if (pageTokens && Object.keys(pageUnlockTokens).length) headers['X-Page-Tokens'] = JSON.stringify(pageUnlockTokens);
             let res;
             try {
                 res = await fetch(API_BASE + path, {
@@ -870,7 +907,7 @@
                 // 同步自定义页面（主界面之外的可无限新增页面）。
                 try {
                     const pagesQuery = force ? '' : (pagesRev >= 0 ? `?rev=${pagesRev}` : '');
-                    const pdata = await api('/api/pages' + pagesQuery, { device: true, auth: true });
+                    const pdata = await api('/api/pages' + pagesQuery, { device: true, auth: true, pageTokens: true });
                     if (!(pdata && pdata.unchanged)) {
                         customPages = Array.isArray(pdata.pages) ? pdata.pages : [];
                         pagesRev = pdata.rev;
@@ -1410,12 +1447,14 @@
                     ? pages.map(p => `<label class="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" class="mgr-page" data-id="${escapeAttr(m.id)}" value="${escapeAttr(p.id)}" ${boundPages.includes(p.id) ? 'checked' : ''}> ${escapeHtml(p.title)}${p.access === 'admin' ? '（仅管理员）' : ''}</label>`).join('')
                     : '<span class="text-[11px] text-slate-500">暂无自定义页面</span>';
                 const permChecks = perms.map(k => `<label class="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" class="mgr-perm" data-id="${escapeAttr(m.id)}" value="${escapeAttr(k)}" ${boundPerms.includes(k) ? 'checked' : ''}> ${escapeHtml(MANAGER_PERM_LABELS[k] || k)}</label>`).join('');
+                const banned = !!m.disabled;
                 return `
-                    <div class="bg-slate-800/70 border border-slate-700 rounded-xl p-3 space-y-2" data-mgr="${escapeAttr(m.id)}">
+                    <div class="bg-slate-800/70 border ${banned ? 'border-rose-600/60' : 'border-slate-700'} rounded-xl p-3 space-y-2" data-mgr="${escapeAttr(m.id)}">
                         <div class="flex flex-wrap items-center gap-2">
-                            <input type="text" class="mgr-name bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-sm text-white" data-id="${escapeAttr(m.id)}" value="${escapeAttr(m.name)}" maxlength="24">
+                            <input type="text" class="mgr-name bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-sm text-white" data-id="${escapeAttr(m.id)}" value="${escapeAttr(m.name)}" maxlength="24" ${banned ? 'disabled' : ''}>
                             <span class="text-[10px] font-mono text-amber-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-700">${escapeHtml(m.tag || '')}</span>
                             <span class="text-[11px] text-emerald-300">密码：<span class="font-mono">${escapeHtml(m.password || '（不可查看）')}</span></span>
+                            ${banned ? '<span class="text-[10px] font-bold text-rose-300 bg-rose-950/60 border border-rose-700/60 px-2 py-0.5 rounded"><i class="fa-solid fa-ban"></i> 已封禁</span>' : ''}
                         </div>
                         <div class="text-[10px] text-slate-500">创建于 ${escapeHtml(m.createdAt || '')}</div>
                         <div>
@@ -1429,6 +1468,7 @@
                         <div class="flex flex-wrap gap-2 pt-1">
                             <button onclick="saveManagerAccount('${escapeQuotes(m.id)}')" class="text-xs bg-sky-600 hover:bg-sky-500 text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid fa-floppy-disk"></i> 保存</button>
                             <button onclick="resetManagerPassword('${escapeQuotes(m.id)}')" class="text-xs bg-slate-700 hover:bg-slate-600 text-amber-300 px-3 py-1 rounded-lg font-medium"><i class="fa-solid fa-key"></i> 重置密码</button>
+                            <button onclick="toggleManagerBan('${escapeQuotes(m.id)}', ${banned ? 'false' : 'true'}, '${escapeQuotes(m.name)}')" class="text-xs ${banned ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-amber-700 hover:bg-amber-600'} text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid ${banned ? 'fa-unlock' : 'fa-ban'}"></i> ${banned ? '解除封禁' : '封禁'}</button>
                             <button onclick="deleteManagerAccount('${escapeQuotes(m.id)}', '${escapeQuotes(m.name)}')" class="text-xs bg-rose-700 hover:bg-rose-600 text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid fa-trash-can"></i> 删除</button>
                         </div>
                     </div>
@@ -1483,6 +1523,16 @@
                 await api('/api/admin/managers/' + encodeURIComponent(id), { method: 'DELETE', auth: true });
                 await renderManagerAdminList();
             } catch (e) { alert(e.message || '删除失败。'); }
+        }
+        async function toggleManagerBan(id, disable, name) {
+            const msg = disable
+                ? `确定封禁管理者「${name}」吗？其登录会话将立即失效，且无法再登入。`
+                : `确定解除对管理者「${name}」的封禁吗？`;
+            if (!confirm(msg)) return;
+            try {
+                await api('/api/admin/managers/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { disabled: !!disable } });
+                await renderManagerAdminList();
+            } catch (e) { alert(e.message || '操作失败。'); }
         }
 
         function openChangePasswordModal() {
@@ -2350,21 +2400,52 @@
             nav.innerHTML = tabsHtml + manageBtn;
         }
 
+        // 是否可管理指定页面（真管理员，或该页面的管理者）。
+        function canManagePage(page) {
+            if (!page) return false;
+            return isAdmin || (isManager && managerPages.includes(page.id));
+        }
+
         function renderCustomPage() {
             const wrap = document.getElementById('custom-page-view');
             if (!wrap) return;
             const page = currentPage();
             if (!page) return;
+            // 已开启访问密码且未解锁：只显示解锁入口（此分支不涉及表单输入，无需防打断）。
+            if (page.locked) {
+                if (wrap.dataset.lockedPage === page.id) return;
+                wrap.dataset.lockedPage = page.id;
+                wrap.innerHTML = `
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-6 shadow space-y-4 max-w-md mx-auto text-center">
+                        <i class="fa-solid fa-lock text-3xl text-amber-400"></i>
+                        <h2 class="text-lg font-bold text-white flex items-center justify-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}</h2>
+                        <p class="text-xs text-slate-400">该页面已开启访问密码，请输入密码后查看与报名。</p>
+                        <input id="page-unlock-input" type="password" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="请输入页面访问密码" onkeydown="if(event.key==='Enter'){event.preventDefault();unlockPage('${escapeQuotes(page.id)}');}">
+                        <button onclick="unlockPage('${escapeQuotes(page.id)}')" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">解锁</button>
+                    </div>`;
+                setTimeout(() => { const el = document.getElementById('page-unlock-input'); if (el) el.focus(); }, 50);
+                return;
+            }
             // 若用户正在填写表单，跳过重绘，避免打断输入。
             const active = document.activeElement;
             if (active && wrap.contains(active) &&
                 ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+            wrap.dataset.lockedPage = '';
             const accessBadge = page.access === 'admin'
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-rose-500/20 text-rose-300 border-rose-500/40">仅管理员可见</span>'
                 : '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">公开</span>';
+            const pwBadge = page.passwordEnabled
+                ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-amber-500/20 text-amber-300 border-amber-500/40"><i class="fa-solid fa-lock mr-0.5"></i>已设访问密码</span>'
+                : '';
+            const pwBtn = canManagePage(page)
+                ? `<button onclick="openPagePasswordModal('${escapeQuotes(page.id)}')" class="ml-auto text-xs bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg transition flex items-center gap-1"><i class="fa-solid fa-key"></i>页面访问密码</button>`
+                : '';
             wrap.innerHTML = `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <h2 class="text-lg font-bold text-white flex items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}</h2>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="text-lg font-bold text-white flex items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
+                        ${pwBtn}
+                    </div>
                     ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
                 </div>
                 ${page.formEnabled ? renderPageForm(page) : ''}
@@ -2373,6 +2454,57 @@
                     ${renderPageItems(page)}
                 </div>
             `;
+        }
+
+        // 解锁受密码保护的页面：校验成功后把令牌缓存到本机并刷新。
+        async function unlockPage(pageId) {
+            const input = document.getElementById('page-unlock-input');
+            const password = input ? input.value : '';
+            if (!password) { alert('请输入页面访问密码。'); return; }
+            try {
+                const data = await api('/api/pages/' + encodeURIComponent(pageId) + '/unlock', { method: 'POST', body: { password } });
+                if (data.token) {
+                    pageUnlockTokens[pageId] = data.token;
+                    try { localStorage.setItem(PAGE_TOKENS_KEY, JSON.stringify(pageUnlockTokens)); } catch(e) {}
+                }
+                pagesRev = -1;
+                await fetchState(true);
+            } catch (e) {
+                alert(e.message || '解锁失败。');
+            }
+        }
+
+        // 打开「页面访问密码」设置弹窗（管理员或该页面管理者）。
+        function openPagePasswordModal(pageId) {
+            const page = customPages.find(p => p.id === pageId);
+            if (!page) return;
+            editingPasswordPageId = pageId;
+            document.getElementById('page-pwd-enabled').checked = !!page.passwordEnabled;
+            document.getElementById('page-pwd-value').value = '';
+            document.getElementById('page-password-modal').classList.remove('hidden');
+        }
+        function closePagePasswordModal() {
+            editingPasswordPageId = '';
+            document.getElementById('page-password-modal').classList.add('hidden');
+        }
+        async function savePagePassword() {
+            if (!editingPasswordPageId) return;
+            const enabled = document.getElementById('page-pwd-enabled').checked;
+            const password = document.getElementById('page-pwd-value').value;
+            const btn = document.getElementById('page-pwd-submit');
+            if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+            try {
+                await api('/api/pages/' + encodeURIComponent(editingPasswordPageId) + '/password', {
+                    method: 'PUT', auth: true, body: { pagePasswordEnabled: enabled, pagePassword: password }
+                });
+                closePagePasswordModal();
+                pagesRev = -1;
+                await fetchState(true);
+            } catch (e) {
+                alert(e.message || '保存失败，请重试。');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+            }
         }
 
         function renderPageForm(page) {
@@ -2486,7 +2618,7 @@
                 <div class="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2">
                     <div class="min-w-0">
                         <div class="text-sm text-white flex items-center gap-1">${renderPageIcon(page.icon)}<span class="truncate">${escapeHtml(page.title)}</span></div>
-                        <div class="text-[10px] text-slate-400">${page.access === 'admin' ? '仅管理员可见' : '公开可见'} · ${page.formEnabled ? ('填报表' + (page.submitAccess === 'admin' ? '（仅管理员可提交）' : '（公开可提交）')) : '无填报表'} · ${(page.items || []).length} 条记录</div>
+                        <div class="text-[10px] text-slate-400">${page.access === 'admin' ? '仅管理员可见' : '公开可见'} · ${page.formEnabled ? ('填报表' + (page.submitAccess === 'admin' ? '（仅管理员可提交）' : '（公开可提交）')) : '无填报表'}${page.passwordEnabled ? ' · 🔒已设访问密码' : ''} · ${(page.items || []).length} 条记录</div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
                         <button onclick="openPageEditModal('${escapeQuotes(page.id)}')" class="text-xs text-amber-300 hover:text-amber-200 px-2 py-1" title="编辑"><i class="fa-solid fa-pen"></i></button>
@@ -2495,7 +2627,7 @@
                 </div>`).join('');
         }
         function openPageEditModal(id) {
-            if (!isManager) return;
+            if (!isAdmin) return;
             editingPageId = id || '';
             const page = id ? customPages.find(p => p.id === id) : null;
             document.getElementById('page-edit-title').innerHTML = page
@@ -2507,10 +2639,13 @@
             document.getElementById('page-edit-content').value = page ? (page.content || '') : '';
             document.getElementById('page-edit-form').checked = page ? !!page.formEnabled : false;
             document.getElementById('page-edit-submit-access').value = page ? page.submitAccess : 'public';
+            document.getElementById('page-edit-pwd-enabled').checked = page ? !!page.passwordEnabled : false;
+            document.getElementById('page-edit-pwd-value').value = '';
             const rows = document.getElementById('page-field-rows');
             rows.innerHTML = '';
             if (page && page.fields) page.fields.forEach(f => addPageFieldRow(f.label, f.type, (f.options || []).join('，')));
             togglePageFormOptions();
+            togglePagePwdOptions();
             closePageManagerModal();
             document.getElementById('page-edit-modal').classList.remove('hidden');
             setTimeout(() => document.getElementById('page-edit-name').focus(), 50);
@@ -2521,6 +2656,10 @@
         function togglePageFormOptions() {
             const on = document.getElementById('page-edit-form').checked;
             document.getElementById('page-form-options').classList.toggle('hidden', !on);
+        }
+        function togglePagePwdOptions() {
+            const on = document.getElementById('page-edit-pwd-enabled').checked;
+            document.getElementById('page-pwd-options').classList.toggle('hidden', !on);
         }
         function addPageFieldRow(label = '', type = 'text', options = '') {
             const rows = document.getElementById('page-field-rows');
@@ -2560,7 +2699,7 @@
             return out;
         }
         async function savePage() {
-            if (!isManager) return;
+            if (!isAdmin) return;
             const title = document.getElementById('page-edit-name').value.trim();
             if (!title) { alert('请填写页面标题。'); return; }
             const body = {
@@ -2570,7 +2709,9 @@
                 content: document.getElementById('page-edit-content').value,
                 formEnabled: document.getElementById('page-edit-form').checked,
                 submitAccess: document.getElementById('page-edit-submit-access').value,
-                fields: collectPageFields()
+                fields: collectPageFields(),
+                pagePasswordEnabled: document.getElementById('page-edit-pwd-enabled').checked,
+                pagePassword: document.getElementById('page-edit-pwd-value').value
             };
             const btn = document.getElementById('page-edit-save');
             if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
@@ -2591,7 +2732,7 @@
             }
         }
         async function deletePage(id) {
-            if (!isManager) return;
+            if (!isAdmin) return;
             const page = customPages.find(p => p.id === id);
             const count = page ? (page.items || []).length : 0;
             if (!confirm(`确定删除页面「${page ? page.title : id}」吗？\n将同时移除该页面下的 ${count} 条记录，删除后不可恢复。`)) return;
@@ -2656,7 +2797,7 @@
             `;
         }
         async function openStorageModal() {
-            if (!isManager) return;
+            if (!isAdmin) return;
             document.getElementById('storage-modal').classList.remove('hidden');
             document.getElementById('storage-body').innerHTML = '<p class="text-xs text-slate-400">加载中...</p>';
             await loadStorageStats();
@@ -2674,7 +2815,7 @@
             }
         }
         async function refreshStorageBadge() {
-            if (!isManager) { storageAlerts = []; renderManagerPanel(); return; }
+            if (!isAdmin) { storageAlerts = []; renderManagerPanel(); return; }
             try {
                 const stats = await api('/api/admin/storage', { auth: true });
                 storageAlerts = stats.alerts || [];
@@ -2821,8 +2962,8 @@
             const targetObj = list.find(item => item.id === entryId);
             if (!targetObj) return;
 
-            // 预置名单只允许管理员维护；普通用户只能修改自己绑定的账号。
-            if (!isManager && targetObj.ownerToken !== deviceToken) {
+            // 预置名单只允许管理员/有部落管理权限的管理者维护；普通用户只能修改自己绑定的账号。
+            if (!canManageClans() && targetObj.ownerToken !== deviceToken) {
                 alert('⚠️ 权限拒绝：预置名单仅管理员可维护，你只能修改自己报名的账号。');
                 return;
             }
@@ -2833,9 +2974,9 @@
             document.getElementById('edit-my-role').value = role;
 
             const badgeBox = document.getElementById('edit-owner-badge-box');
-            if (isManager && targetObj.ownerToken === '#SYS_PRESET') {
+            if (canManageClans() && targetObj.ownerToken === '#SYS_PRESET') {
                 badgeBox.innerHTML = '<i class="fa-solid fa-user-shield mr-1"></i> 管理员维护：系统预置名单仅管理员可修改';
-            } else if (isManager && targetObj.ownerToken !== deviceToken) {
+            } else if (canManageClans() && targetObj.ownerToken !== deviceToken) {
                 badgeBox.innerHTML = `<i class="fa-solid fa-user-shield mr-1"></i> 管理员越权维护：正在修改归属于 <strong>${escapeHtml(targetObj.ownerToken)}</strong> 的报名`;
             } else {
                 badgeBox.innerHTML = `<i class="fa-solid fa-circle-check mr-1"></i> 认证通过（${deviceToken}）：正在修改你绑定的报名账号`;
@@ -2906,7 +3047,7 @@
         }
 
         async function movePlayerRole(clanIndex, entryId, direction) {
-            if (!isManager) return;
+            if (!canManageClans()) return;
             try {
                 await api('/api/entries/' + encodeURIComponent(entryId) + '/move', { method: 'POST', auth: true, body: { direction } });
                 await fetchState(true);
@@ -2916,7 +3057,7 @@
         }
 
         async function removePlayer(clanIndex, entryId, role) {
-            if (!isManager) return;
+            if (!canManageClans()) return;
             const clan = clans[clanIndex];
             const list = role === 'sub' ? clan.subs : clan.players;
             const targetObj = list.find(item => item.id === entryId);
@@ -2990,9 +3131,9 @@
             try { await ensureDeviceToken(); }
             catch (e) { console.warn('设备令牌获取失败:', e); }
 
-            // 2. 校验已保存的管理端会话
-            isManager = await checkAdminSession();
-            if (isManager) refreshStorageBadge();
+            // 2. 校验已保存的管理端会话（管理员或管理者）
+            await checkStaffSession();
+            if (isAdmin) refreshStorageBadge();
 
             // 2.5 上报一次本次访问（记录设备令牌 / 管理员身份，便于追溯谁登入、报名、修改）
             recordVisit();
