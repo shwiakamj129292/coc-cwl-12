@@ -1826,14 +1826,19 @@
             else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '登录'));
             actions.innerHTML = actionBtns.join('');
 
-            // —— 页面导航：访客只看到公开页面；管理者/站点所有者额外看到管理页与报名记录 ——
+            // —— 页面导航：严格按「当前气泡的身份」渲染可见页面 ——
+            // 访客气泡只列公开页；管理者气泡列公开页 + 自己（被分配）的页；只有站点所有者气泡才列全部页面。
+            // 关键：其他被隐藏页面的名称与「带锁」标记绝不渲染到气泡里，否则等于向管理者泄露隐藏页。
             const pageBtns = [];
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
-            const hasPublicPage = customPages.some(p => p.access === 'public');
-            const canOpenPortal = hasPublicPage || (asManager && customPages.length > 0);
+            const visibleTabs = asAdmin
+                ? customPages.slice()
+                : customPages.filter(p => p.access === 'public' || (asManager && managerPages.includes(p.id)));
+            const hasPublicPage = visibleTabs.some(p => p.access === 'public');
+            const canOpenPortal = hasPublicPage || (asManager && visibleTabs.length > 0);
             if (canOpenPortal && currentView !== 'portal') pageBtns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
             if (asManager || !customPages.length) pageBtns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
-            customPages.forEach(p => { if (asManager || p.access === 'public') pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')); });
+            visibleTabs.forEach(p => pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
             if (asManager && page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
 
             // —— 本页工具：仅管理者（含站点所有者）气泡；访客气泡不出现 ——
