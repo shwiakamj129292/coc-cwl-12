@@ -1357,7 +1357,6 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
     pageRows = []; // 迁移未执行时优雅降级为空列表
   }
   // 管理者只额外看到「被分配的页面」；其他页面权限一律不可见。
-  const managerPerms = manager ? managerPermissionsOf(manager) : [];
   const managerPages = manager ? new Set(parseStringArray(manager.page_ids)) : new Set();
   const visible = pageRows.filter(page =>
     admin || page.access === "public" || managerPages.has(page.id)
@@ -1388,11 +1387,11 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
     const assigned = admin || managerPages.has(page.id);
     // 页面访问密码：开启后，非管理员且非页面所有者须先解锁才能看到内容与数据。
     const locked = !!num(page.page_password_enabled) && !assigned && !unlockedIds.has(page.id);
-    const canViewOwners = !locked && (admin || (assigned && managerPerms.includes("view")));
-    const canManageItems = !locked && (admin || (assigned && managerPerms.includes("manage_items")));
+    // 被分配页面的管理者对本页拥有全部管理能力（与管理者权限勾选框解耦）。
+    const canViewOwners = !locked && assigned;
+    const canManageItems = !locked && assigned;
     const canSubmit = !locked && !!page.form_enabled && (
-      admin ||
-      (assigned && managerPerms.includes("submit")) ||
+      assigned ||
       (page.access === "public" && page.submit_access === "public")
     );
     const mineRows = locked ? [] : (byPage.get(page.id) || []);
