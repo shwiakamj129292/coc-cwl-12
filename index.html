@@ -136,6 +136,7 @@
             </div>
             <form id="signup-form" onsubmit="handleSignup(event)" class="space-y-4">
                 <input type="hidden" id="modal-clan-index">
+                <input type="hidden" id="modal-page-id" value="main">
                 <div>
                     <label class="block text-xs font-medium text-slate-300 mb-1" data-t="signup.role.label">报名位置类型：</label>
                     <div class="grid grid-cols-2 gap-2">
@@ -253,6 +254,7 @@
             </div>
             <form onsubmit="saveClanInfo(event)" class="space-y-3">
                 <input type="hidden" id="edit-clan-id">
+                <input type="hidden" id="edit-clan-page" value="main">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-medium text-slate-300 mb-1" data-t="clan.name.label">部落名称：</label>
@@ -356,6 +358,7 @@
                 <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-file-import"></i> <span data-t="import.title">微信批量导入报名</span></h3>
                 <button onclick="closeImportModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
+            <input type="hidden" id="import-page-id" value="main">
             <p class="text-xs text-slate-400" data-t="import.desc">生成时会先同步网站最新配置，模板列出全部部落名称、段位/分组、游戏标签和报名要求。段位不会从游戏内自动抓取；管理员更新网站资料后重新生成即可，已发到群里的旧模板不会自动变化。</p>
             <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs text-slate-300 font-mono leading-relaxed">
                 <span data-t="import.tpl.line1">#接龙</span><br>
@@ -876,6 +879,31 @@
         function staffToken() { return adminToken || managerToken; }
         // 是否拥有「管理主界面部落」权限（管理员默认拥有）。
         function canManageClans() { return isAdmin || managerPerms.includes('manage_clans'); }
+        // 部落 / 报名按页面隔离：主页面用全局 clans，自定义页面用各页自带的 clans。
+        function clansForPage(pageId) {
+            if (!pageId || pageId === 'main') return clans;
+            const p = customPages.find(x => x.id === pageId);
+            return (p && p.clans) || [];
+        }
+        // 是否可管理指定页面的部落：主页面看「管理主界面部落」权限；
+        // 自定义页面看是否被分配到该页面（被分配即拥有该页全部管理能力）。
+        function canManageClansForPage(pageId) {
+            if (!pageId || pageId === 'main') return canManageClans();
+            const p = customPages.find(x => x.id === pageId);
+            return !!(p && p.canManageClans);
+        }
+        // 指定页面使用的段位库（主页面用全局段位库，自定义页面用本页段位）。
+        function rankOptionsForPage(pageId) {
+            if (!pageId || pageId === 'main') return rankOptions;
+            const p = customPages.find(x => x.id === pageId);
+            return (p && p.ranks) || [];
+        }
+        // 指定页面使用的本数选项（主页面用固定本数，自定义页面用本页本数）。
+        function thOptionsForPage(pageId) {
+            if (!pageId || pageId === 'main') return ['19本', '18本', '17本', '16本', '15本及以下'];
+            const p = customPages.find(x => x.id === pageId);
+            return (p && p.thOptions) || [];
+        }
         // 是否拥有「管理段位库」权限（决定「按段位筛选部落」的筛选分类，管理员默认拥有）。
         function canManageRanks() { return isAdmin || managerPerms.includes('manage_ranks'); }
 
@@ -1792,15 +1820,17 @@
             } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
         }
 
-        function openEditClanModal(index) {
-            if (!canManageClans()) return;
-            const clan = clans[index];
+        function openEditClanModal(pageId, index) {
+            if (!canManageClansForPage(pageId)) return;
+            const clan = clansForPage(pageId)[index];
+            if (!clan) return;
+            document.getElementById('edit-clan-page').value = pageId || 'main';
             document.getElementById('edit-clan-modal-title').innerHTML = '<i class="fa-solid fa-sliders"></i> 修改部落联赛信息';
             document.getElementById('edit-clan-id').value = clan.id;
             document.getElementById('edit-clan-name').value = clan.name;
             document.getElementById('edit-clan-tag').value = clan.tag;
             document.getElementById('edit-clan-rank').value = clan.rank;
-            populateCategorySelect(clan.category);
+            populateCategorySelect(clan.category, rankOptionsForPage(pageId));
             document.getElementById('edit-clan-capacity').value = String(clan.capacity);
             document.getElementById('edit-clan-time').value = clan.time;
             document.getElementById('edit-clan-requirement').value = clan.requirement;
@@ -1808,14 +1838,16 @@
         }
 
         // 新增自定义部落：复用同一个弹窗，id 留空表示创建。
-        function openCreateClanModal() {
-            if (!canManageClans()) return;
+        function openCreateClanModal(pageId) {
+            if (!canManageClansForPage(pageId)) return;
+            const ranks = rankOptionsForPage(pageId);
+            document.getElementById('edit-clan-page').value = pageId || 'main';
             document.getElementById('edit-clan-modal-title').innerHTML = '<i class="fa-solid fa-circle-plus"></i> 新增自定义部落';
             document.getElementById('edit-clan-id').value = '';
             document.getElementById('edit-clan-name').value = '';
             document.getElementById('edit-clan-tag').value = '';
             document.getElementById('edit-clan-rank').value = '';
-            populateCategorySelect(rankOptions.length ? rankOptions[0].value : '');
+            populateCategorySelect(ranks.length ? ranks[0].value : '', ranks);
             document.getElementById('edit-clan-capacity').value = '30';
             document.getElementById('edit-clan-time').value = '';
             document.getElementById('edit-clan-requirement').value = '';
@@ -1823,10 +1855,10 @@
         }
 
         // 依据段位库填充「筛选归类」下拉框；若当前归类不在段位库中，则临时补入，避免信息丢失
-        function populateCategorySelect(selectedValue) {
+        function populateCategorySelect(selectedValue, options) {
             const sel = document.getElementById('edit-clan-category');
             if (!sel) return;
-            const opts = rankOptions.slice();
+            const opts = (options || rankOptions).slice();
             if (selectedValue && !opts.some(o => o.value === selectedValue)) {
                 opts.unshift({ value: selectedValue, label: selectedValue, color: 'slate' });
             }
@@ -1836,7 +1868,8 @@
         function closeEditClanModal() { document.getElementById('edit-clan-modal').classList.add('hidden'); }
         async function saveClanInfo(e) {
             e.preventDefault();
-            if (!canManageClans()) return;
+            const pageId = document.getElementById('edit-clan-page').value || 'main';
+            if (!canManageClansForPage(pageId)) return;
             const clanId = document.getElementById('edit-clan-id').value;
             const data = {
                 name: document.getElementById('edit-clan-name').value.trim(),
@@ -1848,6 +1881,8 @@
                 requirement: document.getElementById('edit-clan-requirement').value.trim()
             };
             const isCreate = !clanId;
+            // 新增部落时带上归属页面（自定义页面独立部落；主页面可省略）。
+            if (isCreate && pageId !== 'main') data.pageId = pageId;
             try {
                 await api(isCreate ? '/api/clans' : '/api/clans/' + encodeURIComponent(clanId), {
                     method: isCreate ? 'POST' : 'PUT', auth: true, body: data
@@ -1858,10 +1893,10 @@
             } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
         }
 
-        // 删除整个部落（连同其报名记录），仅管理员可操作，二次确认。
-        async function deleteClan(index) {
-            if (!canManageClans()) return;
-            const clan = clans[index];
+        // 删除整个部落（连同其报名记录），二次确认。
+        async function deleteClan(pageId, index) {
+            if (!canManageClansForPage(pageId)) return;
+            const clan = clansForPage(pageId)[index];
             if (!clan) return;
             const count = clan.players.length + (clan.subs ? clan.subs.length : 0);
             if (!confirm(`确定要删除部落「${clan.name}」吗？\n将同时移除该部落下的 ${count} 条报名记录，删除后不可恢复。`)) return;
@@ -1991,13 +2026,19 @@
         }
 
         // ===== 微信批量导入 =====
+        // 导入弹窗当前归属的页面（主页面为 'main'）。
+        function importPageId() {
+            const el = document.getElementById('import-page-id');
+            return (el && el.value) || 'main';
+        }
         function buildRelayTemplate() {
-            const clan = clans.find(c => c.id === document.getElementById('import-clan').value);
+            const list = clansForPage(importPageId());
+            const clan = list.find(c => c.id === document.getElementById('import-clan').value);
             const roleLabel = document.getElementById('import-role').value === 'sub' ? '替补' : '正选';
             const title = clan
                 ? `${clan.name} 联赛报名接龙（默认${roleLabel}，也可选其他部落）`
                 : '多部落联赛报名接龙';
-            const clanList = clans.map(c =>
+            const clanList = list.map(c =>
                 `- ${c.name} | 段位：${c.rank || c.category || '未设置'} | 分组：${c.category || '未设置'} | 标签：${c.tag || '无标签'} | 报名要求：${c.requirement || '无特别要求'}`
             );
             const fallback = clan
@@ -2037,14 +2078,17 @@
         function refreshImportClanSelect(selectedClanId = '') {
             const sel = document.getElementById('import-clan');
             if (!sel) return;
-            const retainedId = clans.some(c => c.id === selectedClanId) ? selectedClanId : '';
+            const list = clansForPage(importPageId());
+            const retainedId = list.some(c => c.id === selectedClanId) ? selectedClanId : '';
             sel.innerHTML = '<option value="">按每行行首的部落名识别</option>' +
-                clans.map(c => `<option value="${escapeAttr(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+                list.map(c => `<option value="${escapeAttr(c.id)}">${escapeHtml(c.name)}</option>`).join('');
             sel.value = retainedId;
         }
 
-        function openImportModal() {
-            if (!isAdmin) return;
+        function openImportModal(pageId) {
+            pageId = pageId || 'main';
+            if (!canManageClansForPage(pageId)) return;
+            document.getElementById('import-page-id').value = pageId;
             refreshImportClanSelect();
             document.getElementById('import-role').value = 'main';
             document.getElementById('import-text').value = '';
@@ -2057,7 +2101,8 @@
         function closeImportModal() { document.getElementById('import-modal').classList.add('hidden'); }
 
         async function submitBatchImport() {
-            if (!isAdmin) return;
+            const pageId = importPageId();
+            if (!canManageClansForPage(pageId)) return;
             const text = document.getElementById('import-text').value;
             if (!text.trim()) { alert('请先粘贴要导入的报名内容。'); return; }
             const btn = document.getElementById('import-submit');
@@ -2070,6 +2115,7 @@
                     method: 'POST', auth: true,
                     body: {
                         text,
+                        pageId,
                         clanId: document.getElementById('import-clan').value,
                         role: document.getElementById('import-role').value
                     }
@@ -2102,13 +2148,15 @@
             }
         }
 
-        async function resetAllSignupsForNewMonth() {
-            if (!isAdmin) return;
-            if (confirm('⚠️ 确定要清空【所有部落】的正选和替补报名名单吗？（清空前会自动归档当期数据）')) {
+        async function resetAllSignupsForNewMonth(pageId) {
+            pageId = pageId || 'main';
+            if (!canManageClansForPage(pageId)) return;
+            const scope = pageId === 'main' ? '所有部落' : '本页面所有部落';
+            if (confirm(`⚠️ 确定要清空【${scope}】的正选和替补报名名单吗？（清空前会自动归档当期数据）`)) {
                 try {
-                    const res = await api('/api/reset', { method: 'POST', auth: true, body: {} });
+                    const res = await api('/api/reset', { method: 'POST', auth: true, body: { pageId } });
                     await fetchState(true);
-                    alert(res.archived ? '所有报名名单已清空，当期数据已归档！' : '当前无报名数据，无需清空。');
+                    alert(res.archived ? '报名名单已清空，当期数据已归档！' : '当前无报名数据，无需清空。');
                 } catch (e) { alert('操作失败：' + (e.data && e.data.error || e.message)); }
             }
         }
@@ -2394,21 +2442,20 @@
             return RANK_PALETTES.sky;
         }
 
-        function renderClans() {
-            const container = document.getElementById('clans-container');
+        // 渲染一组部落卡片（主页面或某个自定义页面）。
+        // pageId 决定操作归属的页面；manage 决定是否展示管理按钮（修改 / 删除 / 移除 / 移动）。
+        // 主页面与各自定义页面各自调用本函数，传入各自的部落列表，彼此完全隔离。
+        function renderClanList(container, list, opts) {
             if (!container) return;
-            renderFilterButtons();
+            const pageId = (opts && opts.pageId) || 'main';
+            const manage = !!(opts && opts.manage);
+            const filter = (opts && opts.filter) || 'all';
+            const pid = escapeQuotes(pageId);
             container.innerHTML = '';
 
-            let totalSigned = 0, totalSubs = 0, totalCap = 0;
-
-            clans.forEach((clan, index) => {
+            (list || []).forEach((clan, index) => {
                 const subsList = clan.subs || [];
-                totalSigned += clan.players.length;
-                totalSubs += subsList.length;
-                totalCap += clan.capacity;
-
-                if (currentFilter !== 'all' && clan.category !== currentFilter) return;
+                if (filter !== 'all' && clan.category !== filter) return;
 
                 const isFull = clan.players.length >= clan.capacity;
                 const progressPercent = Math.min(100, Math.round((clan.players.length / clan.capacity) * 100));
@@ -2418,23 +2465,23 @@
                 const playersHtml = clan.players.length > 0
                     ? clan.players.map((pObj, pIdx) => {
                         const isMine = pObj.ownerToken === deviceToken;
-                        const canEdit = isMine || canManageClans();
+                        const canEdit = isMine || manage;
                         return `
                             <div class="flex items-center justify-between ${isMine ? 'bg-amber-950/40 border-amber-500/50' : 'bg-slate-900/80 border-slate-700/60'} border px-3 py-1.5 rounded-lg text-xs">
-                                <span ${canEdit ? `onclick="openEditMySignupModal(${index}, '${escapeQuotes(pObj.id)}', 'main')"` : ''} class="${canEdit ? 'cursor-pointer hover:text-amber-300' : ''} ${isMine ? 'text-amber-300 font-bold' : 'text-slate-200'} flex min-w-0 items-center gap-1.5 flex-1">
+                                <span ${canEdit ? `onclick="openEditMySignupModal('${pid}', ${index}, '${escapeQuotes(pObj.id)}', 'main')"` : ''} class="${canEdit ? 'cursor-pointer hover:text-amber-300' : ''} ${isMine ? 'text-amber-300 font-bold' : 'text-slate-200'} flex min-w-0 items-center gap-1.5 flex-1">
                                     <span class="text-amber-400 font-mono">${pIdx + 1}.</span>
                                     <span class="min-w-0 flex-1 truncate">${escapeHtml(pObj.text)}</span>
                                     ${isMine ? '<span data-t="clan.badge.mine" class="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded border border-amber-500/30 shrink-0">我</span>' : ''}
                                 </span>
                                 <div class="flex items-center gap-1.5 ml-2 shrink-0">
                                     ${canEdit ? `
-                                        <button onclick="openEditMySignupModal(${index}, '${escapeQuotes(pObj.id)}', 'main')" title="修改或取消报名" class="text-[11px] bg-slate-800 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-1.5 py-0.5 rounded border border-slate-700 transition">
+                                        <button onclick="openEditMySignupModal('${pid}', ${index}, '${escapeQuotes(pObj.id)}', 'main')" title="修改或取消报名" class="text-[11px] bg-slate-800 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-1.5 py-0.5 rounded border border-slate-700 transition">
                                             <span data-t="clan.edit">改</span>
                                         </button>
                                     ` : ''}
-                                    ${canManageClans() ? `
-                                        <button onclick="movePlayerRole(${index}, '${escapeQuotes(pObj.id)}', 'toSub')" title="转为替补" class="text-slate-400 hover:text-sky-400 transition px-1"><i class="fa-solid fa-arrow-down"></i></button>
-                                        <button onclick="removePlayer(${index}, '${escapeQuotes(pObj.id)}', 'main')" title="管理员移除" class="text-slate-400 hover:text-rose-400 transition px-1"><i class="fa-solid fa-trash-can"></i></button>
+                                    ${manage ? `
+                                        <button onclick="movePlayerRole('${pid}', ${index}, '${escapeQuotes(pObj.id)}', 'toSub')" title="转为替补" class="text-slate-400 hover:text-sky-400 transition px-1"><i class="fa-solid fa-arrow-down"></i></button>
+                                        <button onclick="removePlayer('${pid}', ${index}, '${escapeQuotes(pObj.id)}', 'main')" title="管理员移除" class="text-slate-400 hover:text-rose-400 transition px-1"><i class="fa-solid fa-trash-can"></i></button>
                                     ` : ''}
                                 </div>
                             </div>
@@ -2445,23 +2492,23 @@
                 const subsHtml = subsList.length > 0
                     ? subsList.map((sObj, sIdx) => {
                         const isMine = sObj.ownerToken === deviceToken;
-                        const canEdit = isMine || canManageClans();
+                        const canEdit = isMine || manage;
                         return `
                             <div class="flex items-center justify-between ${isMine ? 'bg-sky-950/60 border-sky-400/60' : 'bg-sky-950/40 border-sky-700/40'} border px-3 py-1.5 rounded-lg text-xs">
-                                <span ${canEdit ? `onclick="openEditMySignupModal(${index}, '${escapeQuotes(sObj.id)}', 'sub')"` : ''} class="${canEdit ? 'cursor-pointer hover:text-sky-200' : ''} ${isMine ? 'text-sky-200 font-bold' : 'text-sky-300'} flex min-w-0 items-center gap-1.5 flex-1">
+                                <span ${canEdit ? `onclick="openEditMySignupModal('${pid}', ${index}, '${escapeQuotes(sObj.id)}', 'sub')"` : ''} class="${canEdit ? 'cursor-pointer hover:text-sky-200' : ''} ${isMine ? 'text-sky-200 font-bold' : 'text-sky-300'} flex min-w-0 items-center gap-1.5 flex-1">
                                     <span class="text-sky-400 font-mono">替${sIdx + 1}.</span>
                                     <span class="min-w-0 flex-1 truncate">${escapeHtml(sObj.text)}</span>
                                     ${isMine ? '<span data-t="clan.badge.mine" class="text-[10px] bg-sky-500/20 text-sky-200 px-1.5 py-0.2 rounded border border-sky-500/30 shrink-0">我</span>' : ''}
                                 </span>
                                 <div class="flex items-center gap-1.5 ml-2 shrink-0">
                                     ${canEdit ? `
-                                        <button onclick="openEditMySignupModal(${index}, '${escapeQuotes(sObj.id)}', 'sub')" title="修改或取消替补" class="text-[11px] bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-sky-300 px-1.5 py-0.5 rounded border border-sky-800 transition">
+                                        <button onclick="openEditMySignupModal('${pid}', ${index}, '${escapeQuotes(sObj.id)}', 'sub')" title="修改或取消替补" class="text-[11px] bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-sky-300 px-1.5 py-0.5 rounded border border-sky-800 transition">
                                             <span data-t="clan.edit">改</span>
                                         </button>
                                     ` : ''}
-                                    ${canManageClans() ? `
-                                        <button onclick="movePlayerRole(${index}, '${escapeQuotes(sObj.id)}', 'toMain')" title="升为正选" class="text-slate-400 hover:text-amber-400 transition px-1"><i class="fa-solid fa-arrow-up"></i></button>
-                                        <button onclick="removePlayer(${index}, '${escapeQuotes(sObj.id)}', 'sub')" title="管理员移除" class="text-slate-400 hover:text-rose-400 transition px-1"><i class="fa-solid fa-trash-can"></i></button>
+                                    ${manage ? `
+                                        <button onclick="movePlayerRole('${pid}', ${index}, '${escapeQuotes(sObj.id)}', 'toMain')" title="升为正选" class="text-slate-400 hover:text-amber-400 transition px-1"><i class="fa-solid fa-arrow-up"></i></button>
+                                        <button onclick="removePlayer('${pid}', ${index}, '${escapeQuotes(sObj.id)}', 'sub')" title="管理员移除" class="text-slate-400 hover:text-rose-400 transition px-1"><i class="fa-solid fa-trash-can"></i></button>
                                     ` : ''}
                                 </div>
                             </div>
@@ -2476,8 +2523,8 @@
                                 <h3 class="font-bold text-base text-white">${escapeHtml(clan.name)}</h3>
                                 <span class="text-xs px-2.5 py-0.5 rounded-full border font-semibold ${getRankBadgeStyle(clan.category || clan.rank)}">${escapeHtml(clan.rank)}</span>
                                 <span class="text-xs font-mono text-slate-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-700 cursor-pointer hover:text-amber-400" onclick="copyText('${escapeQuotes(clan.tag)}')">${escapeHtml(clan.tag)} <i class="fa-regular fa-copy text-[10px]"></i></span>
-                                ${canManageClans() ? `<button onclick="openEditClanModal(${index})" class="text-xs bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-400 px-2 py-0.5 rounded border border-slate-600 transition"><i class="fa-solid fa-pen-to-square"></i> 修改</button>` : ''}
-                                ${canManageClans() ? `<button onclick="deleteClan(${index})" class="text-xs bg-slate-700 hover:bg-rose-600 hover:text-white text-rose-400 px-2 py-0.5 rounded border border-slate-600 transition" title="删除该部落"><i class="fa-solid fa-trash-can"></i> 删除</button>` : ''}
+                                ${manage ? `<button onclick="openEditClanModal('${pid}', ${index})" class="text-xs bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-400 px-2 py-0.5 rounded border border-slate-600 transition"><i class="fa-solid fa-pen-to-square"></i> 修改</button>` : ''}
+                                ${manage ? `<button onclick="deleteClan('${pid}', ${index})" class="text-xs bg-slate-700 hover:bg-rose-600 hover:text-white text-rose-400 px-2 py-0.5 rounded border border-slate-600 transition" title="删除该部落"><i class="fa-solid fa-trash-can"></i> 删除</button>` : ''}
                             </div>
                             <p class="text-xs text-slate-400"><i class="fa-regular fa-clock text-amber-400 mr-1"></i><span data-t="clan.time.prefix">开战时间：</span>${escapeHtml(clan.time)}</p>
                         </div>
@@ -2486,7 +2533,7 @@
                                 <div class="text-xs font-mono font-bold ${isFull ? 'text-rose-400' : 'text-emerald-400'}"><span data-t="clan.stat.main">正选</span> ${clan.players.length}/${clan.capacity} ${subsList.length > 0 ? `<span class="text-sky-400 ml-1">(<span data-t="clan.stat.sub">替</span>${subsList.length})</span>` : ''}</div>
                                 <div class="w-28 h-1.5 bg-slate-900 rounded-full overflow-hidden mt-1"><div class="h-full ${isFull ? 'bg-rose-500' : 'bg-amber-500'}" style="width: ${progressPercent}%"></div></div>
                             </div>
-                            <button onclick="openSignupModal(${index})" class="${isFull ? 'bg-sky-500 hover:bg-sky-400 text-slate-950' : 'bg-amber-500 hover:bg-amber-400 text-slate-900'} shadow font-bold text-xs px-4 py-2 rounded-xl transition whitespace-nowrap"><span data-t="${isFull ? 'clan.signup.sub' : 'clan.signup.main'}">${isFull ? '+ 报名替补' : '+ 我要报名'}</span></button>
+                            <button onclick="openSignupModal('${pid}', ${index})" class="${isFull ? 'bg-sky-500 hover:bg-sky-400 text-slate-950' : 'bg-amber-500 hover:bg-amber-400 text-slate-900'} shadow font-bold text-xs px-4 py-2 rounded-xl transition whitespace-nowrap"><span data-t="${isFull ? 'clan.signup.sub' : 'clan.signup.main'}">${isFull ? '+ 报名替补' : '+ 我要报名'}</span></button>
                         </div>
                     </div>
                     <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl px-3.5 py-2.5 text-xs text-slate-300 leading-relaxed">
@@ -2505,7 +2552,20 @@
                 `;
                 container.appendChild(card);
             });
+        }
 
+        // 主页面部落列表：使用全局 clans，管理权限取决于「管理主界面部落」勾选。
+        function renderClans() {
+            renderFilterButtons();
+            renderClanList(document.getElementById('clans-container'), clans, {
+                pageId: 'main', manage: canManageClans(), filter: currentFilter
+            });
+            let totalSigned = 0, totalSubs = 0, totalCap = 0;
+            clans.forEach(clan => {
+                totalSigned += clan.players.length;
+                totalSubs += (clan.subs || []).length;
+                totalCap += clan.capacity;
+            });
             const statsEl = document.getElementById('total-stats');
             if (statsEl) statsEl.innerHTML = `<span data-t="stats.main">正选</span>：${totalSigned}/${totalCap} | <span data-t="stats.sub">替补</span>：${totalSubs} 人`;
         }
@@ -2544,10 +2604,10 @@
             applyHeaderTitle();
             renderPageNav();
             // 主页面功能区（筛选/统计/认证符号/部落列表/简报）固定在主界面，不再搬进自定义页面；
-            // 自定义页面各自独立渲染本页的段位 / 本数 / 记录，互不共用，避免与主页面互通。
-            if (isPortal) { renderClans(); renderPortal(); }
+            // 自定义页面各自独立渲染本页的段位 / 本数 / 部落 / 报名 / 记录，互不共用。
+            if (isPortal) { renderPortal(); }
             else if (isMain) { renderClans(); }
-            else { renderClans(); renderCustomPage(); }
+            else { renderCustomPage(); }
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
@@ -2688,15 +2748,25 @@
             const submitCard = renderPageSubmitForm(page);
             const showRecords = page.formEnabled || (page.items || []).length || page.canEditItems;
             const recordsCard = showRecords ? renderPageRecords(page) : '';
+            // 本页部落报名（含报名名单）：只属于本页，绝不涉及主页面或其他页面。
+            const clansSection = `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-people-group"></i>本页部落报名</h3>
+                    <div id="page-clans-container" class="space-y-4"></div>
+                </div>`;
             wrap.innerHTML = `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
                     <h2 class="text-lg font-bold text-white flex flex-wrap items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
                     ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
                     ${toolbar}
                 </div>
+                ${clansSection}
                 ${submitCard}
                 ${recordsCard}
             `;
+            renderClanList(document.getElementById('page-clans-container'), page.clans || [], {
+                pageId: page.id, manage: !!page.canManageClans
+            });
         }
 
         // 页面内顶部工具栏（上移）：把段位 / 本数 / 记录 / 已提交 / 访问密码等本页管理功能
@@ -2708,10 +2778,15 @@
             const btns = [];
             if (page.canManageRanks) btns.push(mk(`openPageRankModal('${id}')`, 'fa-layer-group', '段位管理'));
             if (page.canManageTh) btns.push(mk(`openPageThModal('${id}')`, 'fa-gauge-high', '本数管理'));
+            // 本页基础功能：部落管理 + 微信群导入 + 简报导出 + 清空本页报名（被分配到本页即拥有）。
+            if (page.canManageClans) btns.push(mk(`openCreateClanModal('${id}')`, 'fa-circle-plus', '新增部落'));
+            if (page.canManageClans) btns.push(mk(`openImportModal('${id}')`, 'fa-file-import', '微信群导入'));
+            if (page.canManageClans) btns.push(mk(`openExportModal('${id}')`, 'fa-copy', '生成简报'));
             if (page.canEditItems) btns.push(mk('scrollToPageRecords()', 'fa-pen-to-square', '记录管理'));
             if ((page.items || []).length || page.canEditItems || page.canViewOwners) {
                 btns.push(mk('scrollToPageRecords()', 'fa-list-check', '已提交记录'));
             }
+            if (page.canManageClans) btns.push(mk(`resetAllSignupsForNewMonth('${id}')`, 'fa-broom', '清空本页报名'));
             if (canManagePage(page)) btns.push(mk(`openPagePasswordModal('${id}')`, 'fa-key', '页面访问密码'));
             if (!btns.length) return '';
             return `<div class="flex flex-wrap gap-2 pt-2 border-t border-slate-700/60">${btns.join('')}</div>`;
@@ -3308,10 +3383,21 @@
             }).join('');
         }
 
-        function openSignupModal(index) {
-            const clan = clans[index];
+        // 用指定页面的本数选项填充下拉框（主页面用固定本数，自定义页面用本页本数）。
+        function populateThSelect(selectEl, pageId) {
+            if (!selectEl) return;
+            const opts = thOptionsForPage(pageId);
+            selectEl.innerHTML = '<option value="">不标注大本</option>' +
+                opts.map(t => `<option value="${escapeAttr(t)}">${escapeHtml(t)}</option>`).join('');
+        }
+
+        function openSignupModal(pageId, index) {
+            const clan = clansForPage(pageId)[index];
+            if (!clan) return;
             const isFull = clan.players.length >= clan.capacity;
             document.getElementById('modal-clan-index').value = index;
+            document.getElementById('modal-page-id').value = pageId || 'main';
+            populateThSelect(document.getElementById('player-th'), pageId);
             document.getElementById('modal-title').textContent = `报名：${clan.name} (${clan.rank})`;
             document.getElementById('modal-clan-requirement').textContent = `要求：${clan.requirement}`;
             document.getElementById('modal-clan-time').textContent = `开战时间：${clan.time}`;
@@ -3343,6 +3429,7 @@
 
             try {
                 await ensureDeviceToken();
+                const pageId = document.getElementById('modal-page-id').value || 'main';
                 const clanIndex = parseInt(document.getElementById('modal-clan-index').value);
                 const name = document.getElementById('player-name').value.trim();
                 const th = document.getElementById('player-th').value;
@@ -3350,7 +3437,8 @@
                 if (!name) return;
 
                 const entry = th ? `${name} ${th}` : name;
-                const clan = clans[clanIndex];
+                const clan = clansForPage(pageId)[clanIndex];
+                if (!clan) return;
 
                 try {
                     const submit = () => api('/api/signup', {
@@ -3377,14 +3465,16 @@
             }
         }
 
-        function openEditMySignupModal(clanIndex, entryId, role) {
-            const clan = clans[clanIndex];
+        function openEditMySignupModal(pageId, clanIndex, entryId, role) {
+            const manage = canManageClansForPage(pageId);
+            const clan = clansForPage(pageId)[clanIndex];
+            if (!clan) return;
             const list = role === 'sub' ? clan.subs : clan.players;
             const targetObj = list.find(item => item.id === entryId);
             if (!targetObj) return;
 
-            // 预置名单只允许管理员/有部落管理权限的管理者维护；普通用户只能修改自己绑定的账号。
-            if (!canManageClans() && targetObj.ownerToken !== deviceToken) {
+            // 预置名单只允许管理员/该页面管理者维护；普通用户只能修改自己绑定的账号。
+            if (!manage && targetObj.ownerToken !== deviceToken) {
                 alert('⚠️ 权限拒绝：预置名单仅管理员可维护，你只能修改自己报名的账号。');
                 return;
             }
@@ -3395,20 +3485,22 @@
             document.getElementById('edit-my-role').value = role;
 
             const badgeBox = document.getElementById('edit-owner-badge-box');
-            if (canManageClans() && targetObj.ownerToken === '#SYS_PRESET') {
+            if (manage && targetObj.ownerToken === '#SYS_PRESET') {
                 badgeBox.innerHTML = '<i class="fa-solid fa-user-shield mr-1"></i> 管理员维护：系统预置名单仅管理员可修改';
-            } else if (canManageClans() && targetObj.ownerToken !== deviceToken) {
+            } else if (manage && targetObj.ownerToken !== deviceToken) {
                 badgeBox.innerHTML = `<i class="fa-solid fa-user-shield mr-1"></i> 管理员越权维护：正在修改归属于 <strong>${escapeHtml(targetObj.ownerToken)}</strong> 的报名`;
             } else {
                 badgeBox.innerHTML = `<i class="fa-solid fa-circle-check mr-1"></i> 认证通过（${deviceToken}）：正在修改你绑定的报名账号`;
             }
-            
+
+            // 本数下拉框按本页的本数选项填充（主页面用固定本数，自定义页面用本页本数）。
+            populateThSelect(document.getElementById('edit-my-player-th'), pageId);
             let parts = targetObj.text.split(' ');
             let thPart = '';
             let namePart = targetObj.text;
-            if (parts.length > 1 && ['19本','18本','17本','16本','15本及以下'].includes(parts[parts.length-1])) {
-                thPart = parts[parts.length-1];
-                namePart = parts.slice(0, parts.length-1).join(' ');
+            if (parts.length > 1 && thOptionsForPage(pageId).includes(parts[parts.length - 1])) {
+                thPart = parts[parts.length - 1];
+                namePart = parts.slice(0, parts.length - 1).join(' ');
             }
             document.getElementById('edit-my-player-name').value = namePart;
             document.getElementById('edit-my-player-th').value = thPart;
@@ -3467,8 +3559,8 @@
             }
         }
 
-        async function movePlayerRole(clanIndex, entryId, direction) {
-            if (!canManageClans()) return;
+        async function movePlayerRole(pageId, clanIndex, entryId, direction) {
+            if (!canManageClansForPage(pageId)) return;
             try {
                 await api('/api/entries/' + encodeURIComponent(entryId) + '/move', { method: 'POST', auth: true, body: { direction } });
                 await fetchState(true);
@@ -3477,9 +3569,10 @@
             }
         }
 
-        async function removePlayer(clanIndex, entryId, role) {
-            if (!canManageClans()) return;
-            const clan = clans[clanIndex];
+        async function removePlayer(pageId, clanIndex, entryId, role) {
+            if (!canManageClansForPage(pageId)) return;
+            const clan = clansForPage(pageId)[clanIndex];
+            if (!clan) return;
             const list = role === 'sub' ? clan.subs : clan.players;
             const targetObj = list.find(item => item.id === entryId);
             if (!targetObj) return;
@@ -3494,8 +3587,13 @@
             }
         }
 
-        function openExportModal() {
-            const lines = [`🛡️ 【${systemMeta.mainTitle}实时简报】`];
+        function openExportModal(pageId) {
+            pageId = pageId || 'main';
+            const list = clansForPage(pageId);
+            const ranks = rankOptionsForPage(pageId);
+            const page = pageId === 'main' ? null : customPages.find(x => x.id === pageId);
+            const title = page ? page.title : systemMeta.mainTitle;
+            const lines = [`🛡️ 【${title}实时简报】`];
 
             // 按段位归类分组：优先按段位库顺序，其余归类追加在后
             const groupMap = {};
@@ -3503,15 +3601,15 @@
                 if (!groupMap[key]) groupMap[key] = { key, label: key, clans: [] };
                 return groupMap[key];
             };
-            rankOptions.forEach(o => ensureGroup(o.value).label = o.label);
-            clans.forEach(c => {
+            ranks.forEach(o => ensureGroup(o.value).label = o.label);
+            list.forEach(c => {
                 const key = c.category || '未分组';
                 ensureGroup(key).clans.push(c);
             });
-            const orderedKeys = rankOptions.map(o => o.value)
+            const orderedKeys = ranks.map(o => o.value)
                 .filter(k => groupMap[k] && groupMap[k].clans.length);
             Object.keys(groupMap).forEach(k => {
-                if (!rankOptions.some(o => o.value === k) && groupMap[k].clans.length) orderedKeys.push(k);
+                if (!ranks.some(o => o.value === k) && groupMap[k].clans.length) orderedKeys.push(k);
             });
 
             orderedKeys.forEach(k => {

@@ -65,6 +65,9 @@ const IMPORT_OWNER_TOKEN = "#SYS_PRESET";
 const ALLOWED_TH = new Set(["", "19本", "18本", "17本", "16本", "15本及以下"]);
 // 新建自定义页面时，默认把主界面的固定本数选项复制一份给该页面使用（各页之后可独立增删）。
 const DEFAULT_PAGE_TH_OPTIONS = [...ALLOWED_TH].filter(Boolean);
+// 主页面在「部落归属」中的保留页面 id：主页面不在 custom_pages 中，单独用一个常量标识，
+// 使部落（clans）/ 报名（entries）可以像自定义页面一样按页面隔离。
+const MAIN_PAGE_ID = "main";
 const VALID_COLORS = new Set([
   "rose", "orange", "amber", "emerald", "cyan",
   "sky", "indigo", "purple", "pink", "slate"
@@ -1383,6 +1386,28 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
     if (!byPage.has(row.page_id)) byPage.set(row.page_id, []);
     byPage.get(row.page_id).push(row);
   }
+  // 每个自定义页面各自一份部落与报名（主页面部落 page_id = 'main'，不在此返回）。
+  let clanRows = [];
+  let entryRows = [];
+  if (visible.length) {
+    try {
+      clanRows = await all(db, "SELECT * FROM clans WHERE page_id != ? ORDER BY sort ASC", MAIN_PAGE_ID);
+      entryRows = await all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC");
+    } catch (error) {
+      clanRows = [];
+      entryRows = [];
+    }
+  }
+  const clansByPage = new Map();
+  for (const row of clanRows) {
+    if (!clansByPage.has(row.page_id)) clansByPage.set(row.page_id, []);
+    clansByPage.get(row.page_id).push(row);
+  }
+  const entriesByClan = new Map();
+  for (const row of entryRows) {
+    if (!entriesByClan.has(row.clan_id)) entriesByClan.set(row.clan_id, []);
+    entriesByClan.get(row.clan_id).push(row);
+  }
   const pages = visible.map(page => {
     const assigned = admin || managerPages.has(page.id);
     // 页面访问密码：开启后，非管理员且非页面所有者须先解锁才能看到内容与数据。
@@ -1408,6 +1433,33 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       }
       return item;
     });
+    // 本页部落（含报名）：只属于本页，绝不涉及主页面或其他页面。
+    const pageEntriesByClan = new Map();
+    for (const clan of (clansByPage.get(page.id) || [])) {
+      pageEntriesByClan.set(clan.id, entriesByClan.get(clan.id) || []);
+    }
+    const presentEntry = (entry) => {
+      const value = { id: entry.id, text: entry.name };
+      const mine = !!(device && entry.owner_token === device);
+      if (canViewOwners) value.ownerToken = maskManagerToken(entry.owner_token, admin);
+      else if (mine) value.ownerToken = device;
+      return value;
+    };
+    const pageClans = locked ? [] : (clansByPage.get(page.id) || []).map(clan => {
+      const entries = pageEntriesByClan.get(clan.id) || [];
+      return {
+        id: clan.id,
+        name: clan.name,
+        tag: clan.tag,
+        rank: clan.rank,
+        category: clan.category,
+        capacity: clan.capacity,
+        time: clan.time,
+        requirement: clan.requirement,
+        players: entries.filter(entry => entry.role === "main").map(presentEntry),
+        subs: entries.filter(entry => entry.role !== "main").map(presentEntry)
+      };
+    });
     return {
       id: page.id,
       title: page.title,
@@ -1426,8 +1478,11 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       canEditItems: canManageItems,
       canManageRanks: canManageItems,
       canManageTh: canManageItems,
+      // 本页部落管理权限：与本页其他管理能力一致——被分配到本页即拥有。
+      canManageClans: canManageItems,
       canViewOwners,
-      items
+      items,
+      clans: pageClans
     };
   });
   const revRow = await first(db, "SELECT value FROM settings WHERE key = 'rev'");
@@ -1481,7 +1536,7 @@ async function buildState(db, request) {
   const canSeeOwners = !!token || !!(manager && managerPermissionsOf(manager).includes("manage_clans"));
   const [settings, clanRows, entryRows] = await Promise.all([
     all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId')"),
-    all(db, "SELECT * FROM clans ORDER BY sort ASC"),
+    all(db, "SELECT * FROM clans WHERE page_id = ? ORDER BY sort ASC", MAIN_PAGE_ID),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
   const setting = Object.fromEntries(settings.map(row => [row.key, row.value]));
@@ -2369,11 +2424,16 @@ async function handle(request, env) {
     if (method !== "POST") return json({ error: "method" }, 405);
     const rate = await checkRateLimit(db, request, "signup", SIGNUP_RATE_LIMIT, SIGNUP_RATE_WINDOW_MS);
     if (rate.exceeded) return json({ error: "提交过于频繁，请稍后再试" }, 429);
-    // 管理员可直接操作；拥有「管理主界面部落」权限的管理者可代他人报名；
+    // 管理员可直接操作；被分配到该部落所属页面的管理者可代他人报名；
     // 普通访客只接受服务端签发过（或迁移前已绑定过报名）的设备令牌。
     const adminActor = !!(await adminToken(request, db));
     const manager = adminActor ? null : await managerSession(request, db);
-    const managerCanClan = !!manager && managerPermissionsOf(manager).includes("manage_clans");
+    const body = await readJson(request);
+    const clanId = String(body.clanId || "");
+    const clan = await first(db, "SELECT id, name, capacity, page_id FROM clans WHERE id = ?", clanId);
+    if (!clan) return json({ error: "部落不存在" }, 404);
+    // 管理者只对自己被分配页面的部落生效。
+    const managerCanClan = !!manager && parseStringArray(manager.page_ids).includes(clan.page_id);
     let actor;
     let operatorName;
     if (adminActor) {
@@ -2389,12 +2449,14 @@ async function handle(request, env) {
       if (!actor) return json({ error: "invalid_device_token", message: "设备令牌已失效，请重新获取后重试" }, 403);
       operatorName = null;
     }
-    const body = await readJson(request);
-    const clanId = String(body.clanId || "");
-    const clan = await first(db, "SELECT id, name, capacity FROM clans WHERE id = ?", clanId);
-    if (!clan) return json({ error: "部落不存在" }, 404);
     const role = body.role === "sub" ? "sub" : "main";
-    const th = ALLOWED_TH.has(body.th) ? body.th : "";
+    // 本数校验：主页面用固定本数，自定义页面用本页自己的本数选项。
+    let allowedTh = ALLOWED_TH;
+    if (clan.page_id !== MAIN_PAGE_ID) {
+      const pageRow = await first(db, "SELECT th_options FROM custom_pages WHERE id = ?", clan.page_id);
+      allowedTh = new Set(["", ...(pageRow ? parseThOptions(pageRow.th_options) : [])]);
+    }
+    const th = allowedTh.has(body.th) ? body.th : "";
     const name = String(body.name || "").trim().slice(0, 40);
     if (!name) return json({ error: "昵称不能为空" }, 400);
     const text = th ? `${name} ${th}` : name;
@@ -2441,8 +2503,8 @@ async function handle(request, env) {
     if (!clan) return json({ error: "部落不存在" }, 404);
     const admin = await adminToken(request, db);
     const manager = admin ? null : await managerSession(request, db);
-    // 拥有「管理主界面部落」权限的管理者，视同管理员对本页面报名做运营操作。
-    const managerCanClan = !!manager && managerPermissionsOf(manager).includes("manage_clans");
+    // 被分配到该报名所属页面的管理者，视同管理员对本页报名做运营操作。
+    const managerCanClan = !!manager && parseStringArray(manager.page_ids).includes(clan.page_id);
     const canManage = !!admin || managerCanClan;
     // 归属判定同样要求令牌是服务端签发过的，伪造令牌无法认领/篡改报名。
     const candidateDevice = deviceToken(request);
@@ -2506,7 +2568,13 @@ async function handle(request, env) {
 
     if (method === "PATCH") {
       const body = await readJson(request);
-      const th = ALLOWED_TH.has(body.th) ? body.th : "";
+      // 本数校验：主页面用固定本数，自定义页面用本页自己的本数选项。
+      let allowedTh = ALLOWED_TH;
+      if (clan.page_id !== MAIN_PAGE_ID) {
+        const pageRow = await first(db, "SELECT th_options FROM custom_pages WHERE id = ?", clan.page_id);
+        allowedTh = new Set(["", ...(pageRow ? parseThOptions(pageRow.th_options) : [])]);
+      }
+      const th = allowedTh.has(body.th) ? body.th : "";
       const name = String(body.name || "").trim().slice(0, 40);
       if (!name) return json({ error: "昵称不能为空" }, 400);
       const newText = body.th && th ? `${name} ${th}` : name;
@@ -2571,24 +2639,37 @@ async function handle(request, env) {
       path === "/api/settings" || path === "/api/ranks" || clanMatch ? "PUT" : "GET";
   if (method !== expectedMethod && !isClanMutation) return json({ error: "method" }, 405);
   const token = await adminToken(request, db);
-  // 管理者可代管部分主界面功能：拥有「管理主界面部落」权限可新增/编辑/删除部落；
-  // 拥有「管理段位库」权限可编辑全局段位库（即「按段位筛选部落」的筛选分类）。
-  // 其余管理端接口（日志、归档、全局设置、清空名单、批量导入）仍仅限管理员。
-  let actor = token ? { name: "管理员", token: ADMIN_LOG_TOKEN } : null;
-  if (!actor) {
-    const manager = await managerSession(request, db);
-    const perms = manager ? managerPermissionsOf(manager) : [];
-    const canClans = (path === "/api/clans" || !!clanMatch) && perms.includes("manage_clans");
-    const canRanks = path === "/api/ranks" && perms.includes("manage_ranks");
-    if (manager && (canClans || canRanks)) {
-      actor = { name: "管理者", token: manager.tag || manager.id };
+  const adminActor = token ? { name: "管理员", token: ADMIN_LOG_TOKEN } : null;
+  const currentManager = adminActor ? null : await managerSession(request, db);
+  const managerPerms = currentManager ? managerPermissionsOf(currentManager) : [];
+  // 管理者的页面归属：被分配到某页面的管理者，可管理该页面自身的部落 / 报名 / 导入 / 清空。
+  const managerPageIds = currentManager ? parseStringArray(currentManager.page_ids) : [];
+  // 按页面解析写操作主体：管理员，或被分配到该页面的管理者。
+  const pageActor = (pageId) => {
+    if (adminActor) return adminActor;
+    if (currentManager && managerPageIds.includes(pageId)) {
+      return { name: "管理者", token: currentManager.tag || currentManager.id };
     }
-  }
-  if (!actor) return json({ error: "需要管理员权限" }, 403);
+    return null;
+  };
+  // 全局段位库：管理员或拥有「管理段位库」权限的管理者。
+  const ranksActor = adminActor || (currentManager && managerPerms.includes("manage_ranks")
+    ? { name: "管理者", token: currentManager.tag || currentManager.id }
+    : null);
 
   if (path === "/api/admin/import") {
     const body = await readJson(request);
-    const clanRows = await all(db, "SELECT id, name, capacity FROM clans ORDER BY sort ASC");
+    // 归属页面：优先取目标部落所在页面，其次请求指定的页面，最后回退主页面。
+    let importPageId = MAIN_PAGE_ID;
+    if (body.clanId) {
+      const target = await first(db, "SELECT page_id FROM clans WHERE id = ?", String(body.clanId));
+      if (target) importPageId = target.page_id;
+    } else if (body.pageId) {
+      importPageId = String(body.pageId);
+    }
+    const actor = pageActor(importPageId);
+    if (!actor) return json({ error: "需要管理员权限" }, 403);
+    const clanRows = await all(db, "SELECT id, name, capacity FROM clans WHERE page_id = ? ORDER BY sort ASC", importPageId);
     const parsed = parseImportLines(
       body.text,
       clanRows,
@@ -2621,8 +2702,8 @@ async function handle(request, env) {
       statements.push(stmt(
         db,
         "INSERT INTO logs(time, type, clan, details, operator, token) " +
-          "SELECT ?, 'ADD', ?, ?, '管理员', ? WHERE changes() > 0",
-        now, item.clanName, `批量导入【${item.role === "sub" ? "替补" : "正选"}】：${text}`, ADMIN_LOG_TOKEN
+          "SELECT ?, 'ADD', ?, ?, ?, ? WHERE changes() > 0",
+        now, item.clanName, `批量导入【${item.role === "sub" ? "替补" : "正选"}】：${text}`, actor.name, actor.token
       ));
       inserted.push({ item, insertIndex });
     }
@@ -2661,8 +2742,8 @@ async function handle(request, env) {
         demoteStatements.push(stmt(
           db,
           "INSERT INTO logs(time, type, clan, details, operator, token) " +
-            "SELECT ?, 'ADD', ?, ?, '管理员', ? WHERE changes() > 0",
-          now, item.clanName, `批量导入【正选已满自动转替补】：${text}`, ADMIN_LOG_TOKEN
+            "SELECT ?, 'ADD', ?, ?, ?, ? WHERE changes() > 0",
+          now, item.clanName, `批量导入【正选已满自动转替补】：${text}`, actor.name, actor.token
         ));
         demoteRefs.push({ item, insertIndex, text });
       }
@@ -2687,6 +2768,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/logs") {
+    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
     // 返回全部历史记录（不再截断），管理员可下拉查看完整报名/操作历史。
     const rows = await all(db, "SELECT * FROM logs ORDER BY id DESC");
     return json({
@@ -2702,6 +2784,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/archives") {
+    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
     const rows = await all(db, "SELECT id, period, created_at FROM archives ORDER BY id DESC");
     return json({
       archives: rows.map(row => ({
@@ -2713,6 +2796,7 @@ async function handle(request, env) {
   }
 
   if (archiveDetail) {
+    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
     const row = await first(db, "SELECT * FROM archives WHERE id = ?", Number(archiveDetail[1]));
     if (!row) return json({ error: "归档不存在" }, 404);
     return json({
@@ -2723,6 +2807,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/settings") {
+    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
     const body = await readJson(request);
     const updates = [];
     const labels = [];
@@ -2794,6 +2879,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/ranks") {
+    if (!ranksActor) return json({ error: "需要管理员权限" }, 403);
     const body = await readJson(request);
     const list = Array.isArray(body.rankOptions) ? body.rankOptions : [];
     const seen = new Set();
@@ -2811,7 +2897,7 @@ async function handle(request, env) {
     if (!clean.length) return json({ error: "至少保留一个段位" }, 400);
     await batch(db, [
       stmt(db, "INSERT INTO settings(key, value) VALUES('rankOptions', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(clean)),
-      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, ?, ?)", Date.now(), `${actor.name}更新段位库（共 ${clean.length} 个段位）`, actor.name, actor.token),
+      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, ?, ?)", Date.now(), `${ranksActor.name}更新段位库（共 ${clean.length} 个段位）`, ranksActor.name, ranksActor.token),
       revStatement(db)
     ]);
     return json({ ok: true });
@@ -2819,6 +2905,10 @@ async function handle(request, env) {
 
   if (path === "/api/clans") {
     const body = await readJson(request);
+    // 归属页面：默认主页面；自定义页面新增部落时前端会带上 pageId。
+    const pageId = body.pageId ? String(body.pageId) : MAIN_PAGE_ID;
+    const actor = pageActor(pageId);
+    if (!actor) return json({ error: "需要管理员权限" }, 403);
     const name = String(body.name || "").trim().slice(0, 40);
     const tag = String(body.tag || "").trim().slice(0, 20);
     const rank = String(body.rank || "").trim().slice(0, 20);
@@ -2829,13 +2919,13 @@ async function handle(request, env) {
     if (!name || !tag || !rank || !category || !time || !requirement) {
       return json({ error: "存在必填项为空" }, 400);
     }
-    const row = await first(db, "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM clans");
+    const row = await first(db, "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM clans WHERE page_id = ?", pageId);
     const id = `clan_${randomHex(8)}`;
     const results = await batch(db, [
       stmt(
         db,
-        "INSERT INTO clans(id, sort, name, tag, rank, category, capacity, time, requirement) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        id, row.next, name, tag, rank, category, capacity, time, requirement
+        "INSERT INTO clans(id, page_id, sort, name, tag, rank, category, capacity, time, requirement) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id, pageId, row.next, name, tag, rank, category, capacity, time, requirement
       ),
       logStatement(db, "ADD", name, `${actor.name}新增了部落`, actor.name, actor.token),
       revStatement(db)
@@ -2850,6 +2940,8 @@ async function handle(request, env) {
     const clanId = decodePathPart(clanMatch[1]);
     const clan = await first(db, "SELECT * FROM clans WHERE id = ?", clanId);
     if (!clan) return json({ error: "部落不存在" }, 404);
+    const actor = pageActor(clan.page_id);
+    if (!actor) return json({ error: "需要管理员权限" }, 403);
 
     if (method === "DELETE") {
       const entryCount = await first(db, "SELECT COUNT(*) AS n FROM entries WHERE clan_id = ?", clanId);
@@ -2899,25 +2991,71 @@ async function handle(request, env) {
   }
 
   if (path === "/api/reset") {
-    const state = await buildState(db, request);
-    const hasData = state.clans.some(clan => clan.players.length || clan.subs.length);
-    const entryIds = state.clans.flatMap(clan =>
-      [...clan.players, ...clan.subs].map(entry => entry.id)
-    );
+    const body = await readJson(request);
+    const pageId = body.pageId ? String(body.pageId) : MAIN_PAGE_ID;
+    const actor = pageActor(pageId);
+    if (!actor) return json({ error: "需要管理员权限" }, 403);
+    const clanRows = await all(db, "SELECT * FROM clans WHERE page_id = ? ORDER BY sort ASC", pageId);
+    const clanIds = new Set(clanRows.map(clan => clan.id));
+    const entryRows = await all(db, "SELECT id, clan_id, role, name FROM entries");
+    const scoped = entryRows.filter(entry => clanIds.has(entry.clan_id));
+    const hasData = scoped.length > 0;
+    const entryIds = scoped.map(entry => entry.id);
     const now = Date.now();
+    // 归档保留 meta（与历史归档结构一致），并记录归属页面，便于区分主界面与各页面。
+    const settingRows = await all(
+      db,
+      "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'mainLabel', 'mainContent', 'fontFamily', 'fontScale', 'texts')"
+    );
+    const setting = Object.fromEntries(settingRows.map(row => [row.key, row.value]));
+    const pageRow = pageId === MAIN_PAGE_ID
+      ? null
+      : await first(db, "SELECT title FROM custom_pages WHERE id = ?", pageId);
+    const meta = {
+      mainTitle: pageRow ? (pageRow.title || "") : (setting.mainTitle || ""),
+      subTitle: setting.subTitle || "",
+      mainLabel: setting.mainLabel || "",
+      mainContent: setting.mainContent || "",
+      fontFamily: setting.fontFamily || "",
+      fontScale: setting.fontScale || "1",
+      texts: parseTexts(setting.texts)
+    };
     const statements = [];
     if (hasData) {
+      const archiveClans = clanRows.map(clan => {
+        const rows = scoped.filter(entry => entry.clan_id === clan.id);
+        return {
+          id: clan.id,
+          name: clan.name,
+          tag: clan.tag,
+          rank: clan.rank,
+          category: clan.category,
+          capacity: clan.capacity,
+          time: clan.time,
+          requirement: clan.requirement,
+          players: rows.filter(entry => entry.role === "main").map(entry => ({ id: entry.id, text: entry.name })),
+          subs: rows.filter(entry => entry.role !== "main").map(entry => ({ id: entry.id, text: entry.name }))
+        };
+      });
       statements.push(stmt(
         db,
         "INSERT INTO archives(period, created_at, payload) VALUES(?, ?, ?)",
-        state.meta.mainTitle || new Date(now).toISOString().slice(0, 7),
+        pageId === MAIN_PAGE_ID ? (setting.mainTitle || new Date(now).toISOString().slice(0, 7)) : (pageRow?.title || `页面 ${pageId}`),
         now,
-        JSON.stringify({ meta: state.meta, clans: state.clans })
+        JSON.stringify({ pageId, meta, clans: archiveClans })
       ));
     }
     statements.push(
       stmt(db, "DELETE FROM entries WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(entryIds)),
-      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'REMOVE', '全部部落', '管理员清空了所有报名名单（已自动归档）', '管理员', ?)", now, ADMIN_LOG_TOKEN),
+      stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'REMOVE', ?, ?, ?, ?)",
+        now,
+        pageId === MAIN_PAGE_ID ? "全部部落" : "本页部落",
+        `${actor.name}清空了${pageId === MAIN_PAGE_ID ? "主界面" : "本页面"}所有报名名单（已自动归档）`,
+        actor.name,
+        actor.token
+      ),
       revStatement(db)
     );
     await batch(db, statements);
