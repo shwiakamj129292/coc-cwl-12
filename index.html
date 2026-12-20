@@ -216,6 +216,32 @@
         #immersive-exit:hover { opacity: 1; transform: translateY(-1px); }
         body.ui-immersive #immersive-exit { display: inline-flex; }
 
+        /* 沉浸模式下仍在的「切换背景」浮动条：隐藏界面后也能换主题/时段/季节，
+           平时半透明淡出，鼠标移上去变清晰；可折叠成一个小按钮。 */
+        #immersive-ui {
+            display: none; position: fixed; z-index: 60;
+            left: 50%; bottom: 1rem; transform: translateX(-50%);
+            width: min(44rem, calc(100vw - 1.8rem));
+            padding: .7rem .9rem; border-radius: 1.2rem;
+            background: var(--panel-strong); border: 1px solid var(--panel-brd);
+            box-shadow: 0 18px 44px var(--shadow);
+            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            max-height: 44vh; overflow-y: auto;
+            opacity: .45; transition: opacity .2s ease;
+        }
+        #immersive-ui:hover { opacity: 1; }
+        body.ui-immersive #immersive-ui { display: block; }
+        .ibar-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+        .ibar-toggle {
+            display: inline-flex; align-items: center; gap: .3rem; cursor: pointer;
+            font-size: .7rem; font-weight: 700; color: var(--ink);
+            padding: .24rem .6rem; border-radius: 9999px;
+            background: var(--chip-bg); border: 1px solid var(--panel-brd);
+        }
+        .ibar-toggle:hover { background: var(--panel-strong); }
+        #immersive-ui.ibar-collapsed { width: auto; padding: .35rem .5rem; opacity: .5; }
+        #immersive-ui.ibar-collapsed #immersive-appearance { display: none; }
+
         /* ===== 全站主题：深色 slate 面板 → 随海边时段变色的海面玻璃；文字 → 主题字色 ===== */
         .bg-slate-900\/95, .bg-slate-900\/80, .bg-slate-800\/90, .bg-slate-800\/80,
         .bg-slate-950\/70, .bg-slate-700\/70 {
@@ -384,6 +410,15 @@
     <button id="immersive-exit" type="button" onclick="setViewMode('normal')" title="显示界面">
         <i class="fa-solid fa-eye-slash"></i><span>显示界面</span>
     </button>
+
+    <!-- 沉浸模式下仍可见的「切换背景」浮动条：不用退出隐藏状态也能换主题/时段/季节 -->
+    <div id="immersive-ui">
+        <div class="ibar-head">
+            <div class="tp-group-label">切换背景</div>
+            <button id="immersive-bar-toggle" type="button" class="ibar-toggle" onclick="toggleImmersiveBar()"></button>
+        </div>
+        <div id="immersive-appearance" class="tp-groups tp-appearance"></div>
+    </div>
 
     <!-- Main Container -->
     <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
@@ -1867,11 +1902,10 @@
             ).join('');
             return `<div class="tp-group"><div class="tp-group-label">${label}</div><div class="tp-group-btns">${chips}</div></div>`;
         }
-        function syncAppearanceChips() {
-            const bar = document.getElementById('appearance-bar');
-            if (!bar) return;
-            bar.innerHTML =
-                appearanceGroup('主题', [
+        let immersiveBarOpen = true;   // 沉浸模式下背景切换条是否展开（仅本次会话）
+        function toggleImmersiveBar() { immersiveBarOpen = !immersiveBarOpen; syncAppearanceChips(); }
+        function appearanceHtml() {
+            return appearanceGroup('主题', [
                     { v: 'auto', t: '自动' }, { v: 'light', t: '浅色' }, { v: 'dark', t: '深色' }
                 ], readThemeMode(), 'setThemeMode') +
                 appearanceGroup('时段', [
@@ -1886,6 +1920,20 @@
                 appearanceGroup('视图', [
                     { v: 'normal', t: '正常' }, { v: 'immersive', t: '只看背景' }
                 ], immersiveOn() ? 'immersive' : 'normal', 'setViewMode');
+        }
+        // 同一套「外观」胶囊同时渲染到菜单面板与沉浸浮动条，隐藏界面后也能换背景。
+        function syncAppearanceChips() {
+            const html = appearanceHtml();
+            const bar = document.getElementById('appearance-bar');
+            if (bar) bar.innerHTML = html;
+            const ibar = document.getElementById('immersive-appearance');
+            if (ibar) ibar.innerHTML = html;
+            const iui = document.getElementById('immersive-ui');
+            if (iui) iui.classList.toggle('ibar-collapsed', !immersiveBarOpen);
+            const tg = document.getElementById('immersive-bar-toggle');
+            if (tg) tg.innerHTML = immersiveBarOpen
+                ? '<i class="fa-solid fa-chevron-down"></i> 收起'
+                : '<i class="fa-solid fa-sliders"></i> 展开';
         }
 
         // 初始化：套用主题、特效档位与背景照片；仅在「自动」时才跟随系统外观变化。
