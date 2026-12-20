@@ -963,7 +963,7 @@ async function setupAdminPassword(request, env) {
     return json({ error: "尝试次数过多，请稍后再试" }, 429);
   }
   if (await adminPasswordConfigured(db, env)) {
-    return json({ error: "管理员密码已初始化" }, 409);
+    return json({ error: "登录密码已初始化" }, 409);
   }
 
   const body = await readJson(request);
@@ -999,7 +999,7 @@ async function setupAdminPassword(request, env) {
     encoded, token, envSetupToken
   );
   if (!inserted) {
-    return json({ error: "一次性授权码无效、已使用或管理员密码已初始化" }, 409);
+    return json({ error: "一次性授权码无效、已使用或登录密码已初始化" }, 409);
   }
   if (!envSetupToken && storedSetupToken) {
     await stmt(db, "DELETE FROM settings WHERE key = 'admin_setup_token' AND value = ?")
@@ -1646,9 +1646,9 @@ async function login(request, env) {
 async function changeAdminPassword(request, env) {
   const db = env.DB;
   const token = await adminToken(request, db);
-  if (!token) return json({ error: "需要管理员权限" }, 403);
+  if (!token) return json({ error: "没有操作权限" }, 403);
   if (typeof env.ADMIN_PASSWORD === "string" && env.ADMIN_PASSWORD) {
-    return json({ error: "管理员密码由 Cloudflare ADMIN_PASSWORD Secret 管理，请到 Cloudflare 控制台更新该 Secret" }, 409);
+    return json({ error: "登录密码由 Cloudflare ADMIN_PASSWORD Secret 管理，请到 Cloudflare 控制台更新该 Secret" }, 409);
   }
 
   const body = await readJson(request);
@@ -1696,7 +1696,7 @@ async function managerLogin(request, env) {
   // 被封禁的管理者：拒绝登入（用户名与密码同时作废，管理权限被收回）。
   if (num(row.disabled)) {
     await recordLoginRecord(db, request, { kind: "manager", success: 0, detail: `管理者「${row.name}」已被封禁` });
-    return json({ error: "该账号已被管理员停用" }, 403);
+    return json({ error: "该账号已被停用" }, 403);
   }
   const token = randomHex(24);
   const expiresAt = now + ADMIN_SESSION_MS;
@@ -2005,7 +2005,7 @@ async function handle(request, env) {
   const managerAdminMatch = /^\/api\/admin\/managers(?:\/([^/]+))?$/.exec(path);
   if (managerAdminMatch) {
     const token = await adminToken(request, db);
-    if (!token) return json({ error: "需要管理员权限" }, 403);
+    if (!token) return json({ error: "没有操作权限" }, 403);
     const managerId = managerAdminMatch[1] ? decodePathPart(managerAdminMatch[1]) : null;
     if (method === "GET" && !managerId) return json(await listManagers(db));
     if (method === "POST" && !managerId) return createManager(request, env);
@@ -2018,7 +2018,7 @@ async function handle(request, env) {
   if (path === "/api/admin/diagnose") {
     if (method !== "GET") return json({ error: "method" }, 405);
     const token = await adminToken(request, db);
-    if (!token) return json({ error: "需要管理员权限" }, 403);
+    if (!token) return json({ error: "没有操作权限" }, 403);
     const entries = await all(db, `
       SELECT e.id, e.clan_id, c.name AS clan_name, e.role, e.name, e.owner_token, e.created_at
       FROM entries e LEFT JOIN clans c ON e.clan_id = c.id
@@ -2045,7 +2045,7 @@ async function handle(request, env) {
   // 管理员「存储容量」面板：查看实时用量、服务器额度、告警与上次清理结果。
   if (path === "/api/admin/storage") {
     const token = await adminToken(request, db);
-    if (!token) return json({ error: "需要管理员权限" }, 403);
+    if (!token) return json({ error: "没有操作权限" }, 403);
     if (method === "GET") return json(await storageStats(db, env));
     if (method === "PUT") {
       // 允许管理员把额度改成「服务器实际给的容量」（MB）。
@@ -2070,7 +2070,7 @@ async function handle(request, env) {
   if (path === "/api/admin/storage/prune") {
     if (method !== "POST") return json({ error: "method" }, 405);
     const token = await adminToken(request, db);
-    if (!token) return json({ error: "需要管理员权限" }, 403);
+    if (!token) return json({ error: "没有操作权限" }, 403);
     const cleaned = await cleanupTransient(db);
     const report = await pruneStorage(db, env);
     return json({ ok: true, report, cleaned, stats: await storageStats(db, env) });
@@ -2080,7 +2080,7 @@ async function handle(request, env) {
   if (path === "/api/admin/login-records") {
     if (method !== "GET") return json({ error: "method" }, 405);
     const token = await adminToken(request, db);
-    if (!token) return json({ error: "需要管理员权限" }, 403);
+    if (!token) return json({ error: "没有操作权限" }, 403);
     let rows = [];
     try {
       rows = await all(
@@ -2150,7 +2150,7 @@ async function handle(request, env) {
     }
     if (method === "POST") {
       const token = await adminToken(request, db);
-      if (!token) return json({ error: "需要管理员权限" }, 403);
+      if (!token) return json({ error: "没有操作权限" }, 403);
       const body = await readJson(request);
       const page = normalizePageInput(body, null);
       if (page.error) return json({ error: page.error }, 400);
@@ -2191,7 +2191,7 @@ async function handle(request, env) {
   if (path === "/api/pages/self-serve") {
     if (method !== "POST") return json({ error: "method" }, 405);
     const flag = await first(db, "SELECT value FROM settings WHERE key = ?", SELF_SERVE_SETTING_KEY);
-    if (flag && flag.value === "0") return json({ error: "管理员已暂时关闭自助建页" }, 403);
+    if (flag && flag.value === "0") return json({ error: "自助建页已暂停，请稍后再试" }, 403);
     const rate = await checkRateLimit(db, request, "selfserve", SELF_SERVE_RATE_LIMIT, SELF_SERVE_RATE_WINDOW_MS);
     if (rate.exceeded) return json({ error: "今天创建页面的次数已达上限，请明天再试" }, 429);
     const body = await readJson(request);
@@ -2272,7 +2272,7 @@ async function handle(request, env) {
     const managerCanManage = assigned && managerPerms.includes("manage_items");
 
     if (method === "POST" && !itemId) {
-      if (page.access === "admin" && !admin && !assigned) return json({ error: "需要管理员权限" }, 403);
+      if (page.access === "admin" && !admin && !assigned) return json({ error: "没有操作权限" }, 403);
       const allowed = admin || managerCanSubmit || (page.access === "public" && page.submit_access === "public");
       if (!page.form_enabled || !allowed) {
         return json({ error: "该页面未开放填报" }, 403);
@@ -2393,7 +2393,7 @@ async function handle(request, env) {
     const isAdmin = !!(await adminToken(request, db));
     const manager = isAdmin ? null : await managerSession(request, db);
     const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
-    if (!isAdmin && !assigned) return json({ error: "需要管理员权限" }, 403);
+    if (!isAdmin && !assigned) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
     const pw = await resolvePagePassword(env, body, page);
     if (pw.error) return json({ error: pw.error }, 400);
@@ -2427,7 +2427,7 @@ async function handle(request, env) {
     const manager = isAdmin ? null : await managerSession(request, db);
     const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
     const canManage = isAdmin || (assigned && managerPermissionsOf(manager).includes("manage_items"));
-    if (!canManage) return json({ error: "需要管理员权限" }, 403);
+    if (!canManage) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
     const list = sanitizeRanks(Array.isArray(body.rankOptions) ? body.rankOptions : []);
     const operator = isAdmin ? "管理员" : "管理者";
@@ -2455,7 +2455,7 @@ async function handle(request, env) {
     const manager = isAdmin ? null : await managerSession(request, db);
     const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
     const canManage = isAdmin || (assigned && managerPermissionsOf(manager).includes("manage_items"));
-    if (!canManage) return json({ error: "需要管理员权限" }, 403);
+    if (!canManage) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
     const list = sanitizeThOptions(Array.isArray(body.thOptions) ? body.thOptions : []);
     const operator = isAdmin ? "管理员" : "管理者";
@@ -2483,7 +2483,7 @@ async function handle(request, env) {
     const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
     if (!page) return json({ error: "页面不存在" }, 404);
     if (method === "PUT") {
-      if (!isAdmin && !assigned) return json({ error: "需要管理员权限" }, 403);
+      if (!isAdmin && !assigned) return json({ error: "没有操作权限" }, 403);
       const body = await readJson(request);
       const next = normalizePageInput(body, page);
       if (next.error) return json({ error: next.error }, 400);
@@ -2511,7 +2511,7 @@ async function handle(request, env) {
       return json({ ok: true });
     }
     if (method === "DELETE") {
-      if (!isAdmin) return json({ error: "需要管理员权限" }, 403);
+      if (!isAdmin) return json({ error: "没有操作权限" }, 403);
       const removed = await first(db, "SELECT COUNT(*) AS n FROM page_items WHERE page_id = ?", pageId);
       await batch(db, [
         stmt(db, "DELETE FROM page_items WHERE page_id = ?", pageId),
@@ -2591,7 +2591,7 @@ async function handle(request, env) {
     ]);
     if (!(results[0]?.meta?.changes > 0)) {
       return role === "sub"
-        ? json({ error: "sub_full", message: "替补席位已满，请联系管理员" }, 409)
+        ? json({ error: "sub_full", message: "替补席位已满，请联系本页管理者" }, 409)
         : json({ error: "full", message: "正选名额已满，请改报替补" }, 409);
     }
     return json({ ok: true, entryId });
@@ -2620,7 +2620,7 @@ async function handle(request, env) {
 
     if (isMove) {
       if (method !== "POST") return json({ error: "method" }, 405);
-      if (!canManage) return json({ error: "需要管理员权限" }, 403);
+      if (!canManage) return json({ error: "没有操作权限" }, 403);
       const body = await readJson(request);
       const toSub = body.direction === "toSub";
       const nextRole = toSub ? "sub" : "main";
@@ -2659,7 +2659,7 @@ async function handle(request, env) {
             entry.clan_id
           );
           if (subCount.n >= MAX_SUBS_PER_CLAN) {
-            return json({ error: "sub_full", message: "替补席位已满，请联系管理员" }, 409);
+            return json({ error: "sub_full", message: "替补席位已满，请联系本页管理者" }, 409);
           }
         }
         return json({ error: "报名不存在" }, 404);
@@ -2772,7 +2772,7 @@ async function handle(request, env) {
       importPageId = String(body.pageId);
     }
     const actor = pageActor(importPageId);
-    if (!actor) return json({ error: "需要管理员权限" }, 403);
+    if (!actor) return json({ error: "没有操作权限" }, 403);
     const clanRows = await all(db, "SELECT id, name, capacity FROM clans WHERE page_id = ? ORDER BY sort ASC", importPageId);
     const parsed = parseImportLines(
       body.text,
@@ -2872,7 +2872,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/logs") {
-    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
+    if (!adminActor) return json({ error: "没有操作权限" }, 403);
     // 返回全部历史记录（不再截断），管理员可下拉查看完整报名/操作历史。
     const rows = await all(db, "SELECT * FROM logs ORDER BY id DESC");
     return json({
@@ -2888,7 +2888,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/archives") {
-    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
+    if (!adminActor) return json({ error: "没有操作权限" }, 403);
     const rows = await all(db, "SELECT id, period, created_at FROM archives ORDER BY id DESC");
     return json({
       archives: rows.map(row => ({
@@ -2900,7 +2900,7 @@ async function handle(request, env) {
   }
 
   if (archiveDetail) {
-    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
+    if (!adminActor) return json({ error: "没有操作权限" }, 403);
     const row = await first(db, "SELECT * FROM archives WHERE id = ?", Number(archiveDetail[1]));
     if (!row) return json({ error: "归档不存在" }, 404);
     return json({
@@ -2911,7 +2911,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/settings") {
-    if (!adminActor) return json({ error: "需要管理员权限" }, 403);
+    if (!adminActor) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
     const updates = [];
     const labels = [];
@@ -2988,7 +2988,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/ranks") {
-    if (!ranksActor) return json({ error: "需要管理员权限" }, 403);
+    if (!ranksActor) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
     const list = Array.isArray(body.rankOptions) ? body.rankOptions : [];
     const seen = new Set();
@@ -3017,7 +3017,7 @@ async function handle(request, env) {
     // 归属页面：默认主页面；自定义页面新增部落时前端会带上 pageId。
     const pageId = body.pageId ? String(body.pageId) : MAIN_PAGE_ID;
     const actor = pageActor(pageId);
-    if (!actor) return json({ error: "需要管理员权限" }, 403);
+    if (!actor) return json({ error: "没有操作权限" }, 403);
     const name = String(body.name || "").trim().slice(0, 40);
     const tag = String(body.tag || "").trim().slice(0, 20);
     const rank = String(body.rank || "").trim().slice(0, 20);
@@ -3050,7 +3050,7 @@ async function handle(request, env) {
     const clan = await first(db, "SELECT * FROM clans WHERE id = ?", clanId);
     if (!clan) return json({ error: "部落不存在" }, 404);
     const actor = pageActor(clan.page_id);
-    if (!actor) return json({ error: "需要管理员权限" }, 403);
+    if (!actor) return json({ error: "没有操作权限" }, 403);
 
     if (method === "DELETE") {
       const entryCount = await first(db, "SELECT COUNT(*) AS n FROM entries WHERE clan_id = ?", clanId);
@@ -3103,7 +3103,7 @@ async function handle(request, env) {
     const body = await readJson(request);
     const pageId = body.pageId ? String(body.pageId) : MAIN_PAGE_ID;
     const actor = pageActor(pageId);
-    if (!actor) return json({ error: "需要管理员权限" }, 403);
+    if (!actor) return json({ error: "没有操作权限" }, 403);
     const clanRows = await all(db, "SELECT * FROM clans WHERE page_id = ? ORDER BY sort ASC", pageId);
     const clanIds = new Set(clanRows.map(clan => clan.id));
     const entryRows = await all(db, "SELECT id, clan_id, role, name FROM entries");
