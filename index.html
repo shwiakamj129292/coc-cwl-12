@@ -115,6 +115,9 @@
 
         <!-- 自定义页面视图（导航切换到具体页面时填充） -->
         <div id="custom-page-view" class="space-y-6 hidden"></div>
+
+        <!-- 进入引导：访客先看到本页，自行选择要报名联赛的页面（只列公开页面，隐藏页面不显示） -->
+        <div id="portal-view" class="space-y-6 hidden"></div>
     </main>
 
     <!-- Modal for Signup -->
@@ -1028,6 +1031,7 @@
                     renderClans();
                     renderPageNav();
                     renderCustomPage();
+                    renderPortal();
                     renderManagerPanel();
                     applyTexts();
                 }
@@ -2185,17 +2189,20 @@
             }
         }
 
-        // 决定登入后默认显示的页面：管理者优先进入其被分配的页面；否则按管理员设置的默认首页；
-        // 都不满足则回到主界面。
+        // 决定登入后默认显示的页面：管理者优先进入其被分配的页面；管理员按默认首页；
+        // 访客每次进入先显示「引导选择页」（只列公开页面），没有公开页面时才回退主界面。
         function applyInitialView() {
             if (isManager && !isAdmin && managerPages.length) {
                 const first = customPages.find(p => p.id === managerPages[0]);
                 if (first) { switchView(first.id); return; }
             }
-            if (defaultPageId && customPages.some(p => p.id === defaultPageId)) {
-                switchView(defaultPageId);
+            if (isAdmin) {
+                if (defaultPageId && customPages.some(p => p.id === defaultPageId)) { switchView(defaultPageId); return; }
+                switchView('main');
                 return;
             }
+            if (customPages.some(p => p.access === 'public')) { switchView('portal'); return; }
+            if (defaultPageId && customPages.some(p => p.id === defaultPageId)) { switchView(defaultPageId); return; }
             switchView('main');
         }
 
@@ -2721,7 +2728,7 @@
 
         // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅管理员 =====
         function currentPage() {
-            if (currentView === 'main') return null;
+            if (currentView === 'main' || currentView === 'portal') return null;
             return customPages.find(p => p.id === currentView) || null;
         }
         // 渲染页面图标：以 fa- 开头的当 Font Awesome 图标，其余（如 emoji）当纯文本。
@@ -2744,25 +2751,75 @@
             currentView = view;
             const main = document.getElementById('main-view');
             const custom = document.getElementById('custom-page-view');
-            if (main) main.classList.toggle('hidden', view !== 'main');
-            if (custom) custom.classList.toggle('hidden', view === 'main');
+            const portal = document.getElementById('portal-view');
+            const isMain = view === 'main';
+            const isPortal = view === 'portal';
+            if (main) main.classList.toggle('hidden', !isMain);
+            if (custom) custom.classList.toggle('hidden', isMain || isPortal);
+            if (portal) portal.classList.toggle('hidden', !isPortal);
             renderPageNav();
-            if (view === 'main') renderClans();
+            if (isMain) renderClans();
+            else if (isPortal) renderPortal();
             else renderCustomPage();
             window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // 进入引导：只列出「公开」页面，供访客自行选择要报名联赛的页面并进入。
+        // 「仅管理员可见」的隐藏页面、以及页面访问密码都不在此暴露（有密码的页面选后再输入密码）。
+        function renderPortal() {
+            const wrap = document.getElementById('portal-view');
+            if (!wrap || currentView !== 'portal') return;
+            const pages = customPages.filter(p => p.access === 'public');
+            if (!pages.length) {
+                // 没有可选的公开页面时，退回主界面。
+                switchView('main');
+                return;
+            }
+            const title = String((systemMeta && systemMeta.mainTitle) || '').trim() || '联赛报名';
+            const cards = pages.map(page => {
+                const badge = page.passwordEnabled
+                    ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-amber-500/20 text-amber-300 border-amber-500/40"><i class="fa-solid fa-lock mr-0.5"></i>需密码</span>'
+                    : '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">可直接进入</span>';
+                const count = (page.items || []).length;
+                return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="w-full text-left bg-slate-800/90 border border-slate-700 hover:border-amber-500/70 hover:bg-slate-800 rounded-2xl p-5 shadow transition flex items-center gap-4">
+                    <span class="text-2xl w-10 text-center shrink-0">${renderPageIcon(page.icon) || '<i class="fa-solid fa-people-group text-amber-400"></i>'}</span>
+                    <span class="min-w-0 flex-1">
+                        <span class="flex items-center gap-2 flex-wrap">
+                            <span class="text-base font-bold text-white truncate">${escapeHtml(page.title)}</span>
+                            ${badge}
+                        </span>
+                        <span class="block text-[11px] text-slate-400 mt-1">${count} 条已报名记录</span>
+                    </span>
+                    <i class="fa-solid fa-arrow-right text-amber-400 shrink-0"></i>
+                </button>`;
+            }).join('');
+            wrap.innerHTML = `
+                <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center shadow-xl space-y-2">
+                    <h2 class="text-xl font-bold text-amber-400"><i class="fa-solid fa-hand-pointer"></i> 请选择要报名的联赛页面</h2>
+                    <p class="text-xs text-slate-300">${escapeHtml(title)} · 点击下方页面对应进入报名；带「需密码」的页面进入后需输入密码。</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${cards}</div>
+            `;
         }
 
         // 顶部页面导航：主界面 + 全部可见的自定义页面；管理员多一个「页面管理」入口。
         function renderPageNav() {
             const nav = document.getElementById('page-nav');
             if (!nav) return;
-            // 若当前所在的页面已被删除 / 变为不可见，自动回到主界面。
-            if (currentView !== 'main' && !currentPage()) {
+            // 若当前所在的页面已被删除 / 变为不可见，自动回到主界面（引导页除外）。
+            if (currentView !== 'main' && currentView !== 'portal' && !currentPage()) {
                 currentView = 'main';
                 const main = document.getElementById('main-view');
                 const custom = document.getElementById('custom-page-view');
+                const portal = document.getElementById('portal-view');
                 if (main) main.classList.remove('hidden');
                 if (custom) custom.classList.add('hidden');
+                if (portal) portal.classList.add('hidden');
+            }
+            if (currentView === 'portal') {
+                nav.classList.add('hidden');
+                nav.innerHTML = '';
+                return;
             }
             if (!customPages.length && currentView === 'main') {
                 nav.classList.add('hidden');
@@ -2771,6 +2828,10 @@
             }
             nav.classList.remove('hidden');
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
+            const hasPublicPage = customPages.some(p => p.access === 'public');
+            const portalBtn = (hasPublicPage && currentView !== 'portal')
+                ? `<button onclick="switchView('portal')" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-house"></i>选择页面</button>`
+                : '';
             const tabs = [{ id: 'main', title: mainLabel, icon: '', access: 'public' }].concat(customPages);
             const tabsHtml = tabs.map(page => {
                 const active = currentView === page.id;
@@ -2781,7 +2842,7 @@
             const manageBtn = isAdmin
                 ? `<button onclick="openPageManagerModal()" class="ml-auto bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-table-columns"></i>页面管理</button>`
                 : '';
-            nav.innerHTML = tabsHtml + manageBtn;
+            nav.innerHTML = portalBtn + tabsHtml + manageBtn;
         }
 
         // 是否可管理指定页面（真管理员，或该页面的管理者）。
@@ -3570,7 +3631,7 @@
             // 3. 拉取权威状态
             await fetchState(false);
 
-            // 3.5 应用默认首页：管理者优先进入其被分配的页面；访客按管理员设置的默认首页。
+            // 3.5 应用进入方式：管理者进入被分配页面；管理员按默认首页；访客先进入引导选择页。
             applyInitialView();
 
             // 4. 轮询最新版本（仅页面可见时）
