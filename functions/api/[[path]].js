@@ -57,7 +57,7 @@ const MANAGER_PASSWORD_MAX = 128;
 const MANAGER_TAG_PREFIX = "#MGR-";
 // 可用权限：查看被授权页面数据 / 增删改这些页面的数据 / 代他人报名 / 管理主界面部落。
 // 基础默认打勾：查看 + 增删改页面数据（其余由管理员按需勾选）。
-const MANAGER_PERMISSIONS = new Set(["view", "manage_items", "submit", "manage_clans"]);
+const MANAGER_PERMISSIONS = new Set(["view", "manage_items", "submit", "manage_clans", "manage_ranks"]);
 const DEFAULT_MANAGER_PERMISSIONS = ["view", "manage_items"];
 // 微信批量导入写入的报名归属该标记：没有任何设备令牌能认领，
 // 因此只能由管理员维护（与系统预置名单一致）。
@@ -2561,12 +2561,16 @@ async function handle(request, env) {
       path === "/api/settings" || path === "/api/ranks" || clanMatch ? "PUT" : "GET";
   if (method !== expectedMethod && !isClanMutation) return json({ error: "method" }, 405);
   const token = await adminToken(request, db);
-  // 管理者若拥有「管理主界面部落」权限，可操作主界面部落（新增/编辑/删除）。
-  // 其余管理端接口（日志、归档、全局设置、段位、清空、批量导入）仍仅限管理员。
+  // 管理者可代管部分主界面功能：拥有「管理主界面部落」权限可新增/编辑/删除部落；
+  // 拥有「管理段位库」权限可编辑全局段位库（即「按段位筛选部落」的筛选分类）。
+  // 其余管理端接口（日志、归档、全局设置、清空名单、批量导入）仍仅限管理员。
   let actor = token ? { name: "管理员", token: ADMIN_LOG_TOKEN } : null;
-  if (!actor && (path === "/api/clans" || clanMatch)) {
+  if (!actor) {
     const manager = await managerSession(request, db);
-    if (manager && managerPermissionsOf(manager).includes("manage_clans")) {
+    const perms = manager ? managerPermissionsOf(manager) : [];
+    const canClans = (path === "/api/clans" || !!clanMatch) && perms.includes("manage_clans");
+    const canRanks = path === "/api/ranks" && perms.includes("manage_ranks");
+    if (manager && (canClans || canRanks)) {
       actor = { name: "管理者", token: manager.tag || manager.id };
     }
   }
@@ -2797,7 +2801,7 @@ async function handle(request, env) {
     if (!clean.length) return json({ error: "至少保留一个段位" }, 400);
     await batch(db, [
       stmt(db, "INSERT INTO settings(key, value) VALUES('rankOptions', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(clean)),
-      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, '管理员', ?)", Date.now(), `更新段位库（共 ${clean.length} 个段位）`, ADMIN_LOG_TOKEN),
+      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, ?, ?)", Date.now(), `${actor.name}更新段位库（共 ${clean.length} 个段位）`, actor.name, actor.token),
       revStatement(db)
     ]);
     return json({ ok: true });
