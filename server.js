@@ -556,11 +556,14 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   // 与 Cloudflare Worker 版一致的 CSP：页面样式/图标均为本站静态资源，
   // 内联脚本与 onclick 仍需要 unsafe-inline；其余面尽量收紧。
+  // 放行 Cloudflare 自动注入的 Web Analytics beacon 的脚本域与上报域，避免控制台 CSP 报错。
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; " +
-      "form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-      "font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'"
+      "form-action 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; " +
+      "style-src 'self' 'unsafe-inline'; " +
+      "font-src 'self' data:; img-src 'self' data: blob:; " +
+      "connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com"
   );
 
   try {
