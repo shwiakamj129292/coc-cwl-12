@@ -1601,7 +1601,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
 test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
   const { onRequest } = await import(workerUrl);
   // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
-  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql", "0012_page_texts.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql", "0012_page_texts.sql", "0013_page_timezone_modules.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
   const created = await readJson(await runApi(onRequest, env, "/api/pages", {
@@ -2244,5 +2244,72 @@ test("page texts: manager can rename terms for own page only (isolated)", async 
     method: "PUT", headers: managerHeaders,
     body: JSON.stringify({ texts: { "clan.name.label": "越权修改" } })
   })).status, 403);
+});
+
+test("page timezone & modules: manager sets own page only, invalid tz falls back, site default via settings", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "tz-modules-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const pageA = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "时区页 A", access: "public" })
+  }));
+  const pageB = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "时区页 B", access: "public" })
+  }));
+
+  // 只被分配到 A 页的管理者。
+  await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ name: "时区管", password: "mgr-pass-tz", pageIds: [pageA.id], permissions: ["view", "manage_items"] })
+  });
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "时区管", password: "mgr-pass-tz" })
+  }));
+  const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+
+  // 管理者为本页设置时区（IANA）与功能模块：未知模块键被丢弃、war=false 被丢弃。
+  const saved = await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({ timezone: "Asia/Kuala_Lumpur", modules: { league: true, war: false, bogus: true } })
+  });
+  assert.equal(saved.status, 200, "管理者应能保存本页时区与模块");
+
+  let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  const aView = view.pages.find(p => p.id === pageA.id);
+  const bView = view.pages.find(p => p.id === pageB.id);
+  assert.equal(aView.timezone, "Asia/Kuala_Lumpur");
+  assert.deepEqual(aView.modules, { league: true }, "只保留受支持的开启模块");
+  assert.equal(aView.title, "时区页 A", "只改时区不应清掉标题");
+  assert.equal(bView.timezone, "", "另一页面不受影响");
+  assert.deepEqual(bView.modules, {});
+
+  // 非法时区名回落为空（表示跟随上层）；只传 timezone 不应清掉已存的 modules。
+  await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({ timezone: "Not/AZone" })
+  });
+  view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  const aAfter = view.pages.find(p => p.id === pageA.id);
+  assert.equal(aAfter.timezone, "", "非法时区应回落为空");
+  assert.deepEqual(aAfter.modules, { league: true }, "只改时区不应清掉已存的模块");
+
+  // 未分配到 B 页的管理者无权改 B 页时区。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${pageB.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({ timezone: "Asia/Tokyo" })
+  })).status, 403);
+
+  // 站点所有者设置站点默认时区与主界面模块；主界面模块支持 league / war 两个键。
+  assert.equal((await runApi(onRequest, env, "/api/settings", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ timezone: "Asia/Shanghai", mainModules: { war: true, nope: true } })
+  })).status, 200);
+  const state = await readJson(await runApi(onRequest, env, "/api/state"));
+  assert.equal(state.meta.timezone, "Asia/Shanghai");
+  assert.deepEqual(state.meta.mainModules, { war: true });
 });
 
