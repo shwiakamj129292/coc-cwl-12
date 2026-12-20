@@ -198,6 +198,24 @@
         .theme-chip:hover { transform: translateY(-1px); background: var(--panel-strong); box-shadow: 0 4px 12px var(--shadow); }
         .theme-chip-active { color: var(--on-accent); font-weight: 800; background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 12px var(--shadow); }
 
+        /* ===== 「只看背景」沉浸模式：隐藏所有界面，只留海景背景与右上角一个退出按钮 ===== */
+        body.ui-immersive .ocean-header,
+        body.ui-immersive #floating-bubbles,
+        body.ui-immersive main,
+        body.ui-immersive [id$="-modal"] { display: none !important; }
+        #immersive-exit {
+            display: none; position: fixed; top: .9rem; right: .9rem; z-index: 60;
+            align-items: center; gap: .35rem;
+            padding: .4rem .8rem; border-radius: 9999px;
+            font-size: .75rem; font-weight: 700; color: var(--ink); cursor: pointer;
+            background: var(--panel-strong); border: 1px solid var(--panel-brd);
+            box-shadow: 0 4px 14px var(--shadow);
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+            opacity: .7; transition: opacity .15s ease, transform .15s ease;
+        }
+        #immersive-exit:hover { opacity: 1; transform: translateY(-1px); }
+        body.ui-immersive #immersive-exit { display: inline-flex; }
+
         /* ===== 全站主题：深色 slate 面板 → 随海边时段变色的海面玻璃；文字 → 主题字色 ===== */
         .bg-slate-900\/95, .bg-slate-900\/80, .bg-slate-800\/90, .bg-slate-800\/80,
         .bg-slate-950\/70, .bg-slate-700\/70 {
@@ -361,6 +379,11 @@
 
     <!-- 浮动角色气泡容器：访客（青）/ 管理者（湖绿）/ 管理员（海蓝），由 JS 按权限渲染，在屏幕上飘来飘去 -->
     <div id="floating-bubbles"></div>
+
+    <!-- 「只看背景」沉浸模式的退出按钮：仅在该模式下显示于右上角，点一下恢复界面 -->
+    <button id="immersive-exit" type="button" onclick="setViewMode('normal')" title="显示界面">
+        <i class="fa-solid fa-eye-slash"></i><span>显示界面</span>
+    </button>
 
     <!-- Main Container -->
     <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
@@ -1822,6 +1845,17 @@
         function setSeason(season) { writeChoice(SEASON_KEY, season); initScene(); syncAppearanceChips(); }
         function setFx(fx) { writeChoice(FX_KEY, fx === 'full' ? 'full' : 'lite'); applyFx(readFx()); syncAppearanceChips(); }
 
+        // ===== 「只看背景」沉浸模式：隐藏全部界面只留海景背景，右上角按钮恢复（仅本次会话有效） =====
+        function immersiveOn() { return document.body.classList.contains('ui-immersive'); }
+        function setViewMode(mode) {
+            const on = mode === 'immersive';
+            document.body.classList.toggle('ui-immersive', on);
+            setRolePanelOpen(false);
+            activeRole = null;
+            renderRoleBubbles();
+            syncAppearanceChips();
+        }
+
         // 「外观」切换胶囊：一组一个标题 + 一排胶囊按钮，当前值点亮。
         function appearanceGroup(label, opts, current, setter) {
             const chips = opts.map(o =>
@@ -1844,7 +1878,10 @@
                 ], readSeason(), 'setSeason') +
                 appearanceGroup('特效', [
                     { v: 'lite', t: '流畅' }, { v: 'full', t: '全开' }
-                ], readFx(), 'setFx');
+                ], readFx(), 'setFx') +
+                appearanceGroup('视图', [
+                    { v: 'normal', t: '正常' }, { v: 'immersive', t: '只看背景' }
+                ], immersiveOn() ? 'immersive' : 'normal', 'setViewMode');
         }
 
         // 初始化：套用主题、特效档位与背景照片；仅在「自动」时才跟随系统外观变化。
