@@ -284,7 +284,7 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者（次级管理员）：由管理员创建、可登入，但权限受限于被分配的页面与操作。
@@ -313,6 +313,8 @@ async function ensureSchema(db) {
     "ALTER TABLE custom_pages ADD COLUMN page_password_hash TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE custom_pages ADD COLUMN rank_options TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE custom_pages ADD COLUMN th_options TEXT NOT NULL DEFAULT '[]'",
+    // 页面副标题（顶部大标题下的小字说明）：各页独立，旧库补列。
+    "ALTER TABLE custom_pages ADD COLUMN subtitle TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
     "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)"
@@ -1319,6 +1321,7 @@ function normalizePageInput(body, existing) {
   const base = existing || {};
   const title = String(body.title != null ? body.title : base.title || "").trim().slice(0, MAX_PAGE_TITLE);
   if (!title) return { error: "页面标题不能为空" };
+  const subtitle = String(body.subtitle != null ? body.subtitle : base.subtitle || "").trim().slice(0, MAX_PAGE_TITLE);
   const icon = String(body.icon != null ? body.icon : base.icon || "").trim().slice(0, MAX_PAGE_ICON);
   const accessRaw = body.access != null ? body.access : base.access;
   const access = PAGE_ACCESS.has(accessRaw) ? accessRaw : "public";
@@ -1329,7 +1332,7 @@ function normalizePageInput(body, existing) {
   const fields = body.fields != null ? sanitizePageFields(body.fields) : parsePageFields(base.fields);
   const ranks = body.ranks != null ? sanitizeRanks(body.ranks) : parseRanks(base.rank_options);
   const thOptions = body.thOptions != null ? sanitizeThOptions(body.thOptions) : parseThOptions(base.th_options);
-  return { title, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions };
+  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -1466,6 +1469,7 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
     return {
       id: page.id,
       title: page.title,
+      subtitle: locked ? "" : (page.subtitle || ""),
       icon: page.icon,
       access: page.access,
       locked,
@@ -2155,9 +2159,9 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          id, Number(sortRow.next) || 0, page.title, page.icon, page.access, page.content,
+          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
           pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions), Date.now()
         ),
@@ -2401,8 +2405,8 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ? WHERE id = ?",
-          next.title, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
+          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ? WHERE id = ?",
+          next.title, next.subtitle, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
           JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions), pageId
         ),
         logStatement(db, "EDIT", "自定义页面", `更新页面：${next.title}（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`, "管理员", ADMIN_LOG_TOKEN),

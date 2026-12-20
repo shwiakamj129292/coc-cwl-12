@@ -47,13 +47,7 @@
                         <p id="system-sub-title" class="text-xs text-slate-400">微信群专属防刷屏多部落同步报名系统</p>
                     </div>
                 </div>
-                <div class="flex items-center space-x-2">
-                    <button onclick="openExportModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
-                        <i class="fa-solid fa-copy"></i>
-                        <span data-t="export.button.header">生成群简报</span>
-                    </button>
-                    <div id="manager-control-panel" class="flex items-center space-x-2"></div>
-                </div>
+                <div id="manager-control-panel" class="flex flex-wrap items-center gap-2"></div>
             </div>
             <!-- 页面导航（页签）+ 管理工具：整合到最顶部标题栏，始终可见，不再占用正文空间 -->
             <div id="page-nav" class="hidden flex flex-wrap items-center gap-2"></div>
@@ -650,6 +644,10 @@
                 <input type="text" id="page-edit-name" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="例如：新人报名 / 我的企划 / 游玩记录">
             </div>
             <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">顶部小字说明（可选，显示在最上方大标题下面）：</label>
+                <input type="text" id="page-edit-subtitle" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="留空则不显示；例如：1月联赛报名 · 微信一群专属">
+            </div>
+            <div>
                 <label class="block text-xs font-medium text-slate-300 mb-1">页签图标（可选，留空则不显示）：</label>
                 <input type="text" id="page-edit-icon" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500" placeholder="如 fa-solid fa-star，或直接填 emoji 🎮">
             </div>
@@ -1118,8 +1116,8 @@
 
         async function manualRefresh() { return fetchState(true); }
 
-        // 顶部大标题跟随当前所在页面：进入哪个自定义页面就显示哪个页面的名称（每页独立），
-        // 主界面 / 引导页仍显示全站标题。副标题沿用全站文案。
+        // 顶部大标题 + 小字说明都跟随当前所在页面：进入哪个自定义页面就显示该页自己的标题与副标题
+        // （每页独立），主界面 / 引导页仍显示全站标题与副标题。
         function applyHeaderTitle() {
             const titleEl = document.getElementById('system-main-title');
             if (!titleEl) return;
@@ -1127,11 +1125,17 @@
             const title = page ? page.title : systemMeta.mainTitle;
             titleEl.textContent = title;
             document.title = title;
+            // 顶部小字说明：各页独立。主界面用系统副标题；自定义页面用该页自己的副标题（留空则隐藏）。
+            const subEl = document.getElementById('system-sub-title');
+            if (subEl) {
+                const sub = page ? String(page.subtitle || '') : String(systemMeta.subTitle || '');
+                subEl.textContent = sub;
+                subEl.classList.toggle('hidden', !sub);
+            }
         }
 
         function renderSystemMeta() {
             applyHeaderTitle();
-            document.getElementById('system-sub-title').textContent = systemMeta.subTitle;
             document.getElementById('my-user-token-display').textContent = deviceToken || '获取中...';
             const pageTok = document.getElementById('page-my-token');
             if (pageTok) pageTok.textContent = deviceToken || '获取中...';
@@ -1262,84 +1266,101 @@
             }
         }
 
+        // 顶栏「气泡」：默认收起为小圆钮，点击展开；同一时间只展开一个，点空白处自动收起。
+        function toggleBubble(id) {
+            const el = document.getElementById('bubble-panel-' + id);
+            if (!el) return;
+            const willShow = el.classList.contains('hidden');
+            closeAllBubbles();
+            if (willShow) el.classList.remove('hidden');
+        }
+        function closeAllBubbles() {
+            document.querySelectorAll('[data-bubble-panel]').forEach(el => el.classList.add('hidden'));
+        }
+        document.addEventListener('click', function (e) {
+            const el = e.target;
+            const root = el.closest && el.closest('[data-bubble-root]');
+            if (!root) { closeAllBubbles(); return; }
+            // 点了气泡内的某个功能项后自动收起气泡。
+            if (el.closest && el.closest('[data-bubble-item]')) closeAllBubbles();
+        });
+
+        // 生成一个顶栏气泡：图标 + 文案 + 展开后的一列功能项（每项 {icon,label,onclick,id?}）。
+        function bubbleBtn(id, icon, label, items, opts) {
+            const list = (items || []).filter(Boolean);
+            if (!list.length) return '';
+            const o = opts || {};
+            const badge = o.badge ? `<span class="bg-rose-500 text-white rounded-full px-1.5 text-[10px] font-bold">${o.badge}</span>` : '';
+            const rows = list.map(it =>
+                `<button ${it.id ? `id="${it.id}"` : ''} data-bubble-item onclick="${it.onclick}" class="w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-700 hover:text-white transition"><i class="fa-solid ${it.icon} w-4 text-amber-400"></i><span>${it.label}</span></button>`
+            ).join('');
+            return `<div class="relative" data-bubble-root>
+                <button onclick="toggleBubble('${id}')" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-2 rounded-lg text-xs transition flex items-center gap-1.5">
+                    <i class="fa-solid ${icon}"></i><span>${label}</span>${badge}<i class="fa-solid fa-chevron-down text-[9px] opacity-70"></i>
+                </button>
+                <div id="bubble-panel-${id}" data-bubble-panel class="hidden absolute right-0 mt-1 z-[60] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-1.5 space-y-0.5 min-w-[11rem] max-h-[70vh] overflow-y-auto">${rows}</div>
+            </div>`;
+        }
+
+        // 顶部栏位按角色分成「气泡」：访客气泡（所有人）/ 管理者气泡（管理者+管理员）/ 管理员气泡（仅管理员）。
+        // 没有更高权限的人看不到更高权限的气泡；本页的管理工具（段位 / 本数 / 部落 / 导入等）搬进「管理」气泡。
         function renderManagerPanel() {
             const panel = document.getElementById('manager-control-panel');
             if (!panel) return;
-            if (isAdmin) {
-                panel.innerHTML = `
-                    <button onclick="openRankManageModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
-                        <i class="fa-solid fa-layer-group"></i>
-                        <span>段位管理</span>
-                    </button>
-                    <button onclick="openPageManagerModal()" class="bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="在主界面之外新增页面，可设为公开或仅管理员可见">
-                        <i class="fa-solid fa-table-columns"></i>
-                        <span>页面管理</span>
-                    </button>
-                    <button onclick="openMainPageModal()" class="bg-rose-600 hover:bg-rose-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="自定义主页面的名称与正文，并设置登入后默认显示的页面">
-                        <i class="fa-solid fa-house-laptop"></i>
-                        <span>主页面设置</span>
-                    </button>
-                    <button onclick="openFontModal()" class="bg-violet-600 hover:bg-violet-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="修改全站字体与字号">
-                        <i class="fa-solid fa-font"></i>
-                        <span>字体设置</span>
-                    </button>
-                    <button id="text-edit-toggle-btn" onclick="toggleTextEditMode()" class="bg-amber-600 hover:bg-amber-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="开启后可点击页面上任意文字直接修改，把本网站改成任意用途">
-                        <i class="fa-solid fa-pen-to-square"></i>
-                        <span>文案编辑</span>
-                    </button>
-                    <button onclick="openCreateClanModal()" class="bg-lime-600 hover:bg-lime-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="新增自定义部落">
-                        <i class="fa-solid fa-circle-plus"></i>
-                        <span>新增部落</span>
-                    </button>
-                    <button onclick="openImportModal()" class="bg-teal-600 hover:bg-teal-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="把微信群的报名按固定格式粘贴进来，一键全部写入">
-                        <i class="fa-solid fa-file-import"></i>
-                        <span>微信批量导入</span>
-                    </button>
-                    <button onclick="openManagerAdminModal()" class="bg-sky-600 hover:bg-sky-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="添加/管理管理者（次级管理员），设置其可管理的页面与权限">
-                        <i class="fa-solid fa-users-gear"></i>
-                        <span>管理者管理</span>
-                    </button>
-                    <button onclick="openHistoryModal()" class="bg-amber-600 hover:bg-amber-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
-                        <i class="fa-solid fa-user-secret"></i>
-                        <span>认证与修改审计</span>
-                    </button>
-                    <button onclick="openStorageModal()" class="bg-cyan-700 hover:bg-cyan-600 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1 relative" title="存储容量检测与自动清理">
-                        <i class="fa-solid fa-hard-drive"></i>
-                        <span class="hidden sm:inline">存储容量</span>
-                        ${storageAlerts.length ? `<span class="bg-rose-500 text-white rounded-full px-1.5 text-[10px] font-bold">${storageAlerts.length}</span>` : ''}
-                    </button>
-                    <button onclick="openChangePasswordModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="修改管理员密码">
-                        <i class="fa-solid fa-key"></i>
-                        <span class="hidden sm:inline">改密码</span>
-                    </button>
-                    <button onclick="resetAllSignupsForNewMonth()" class="bg-rose-600/80 hover:bg-rose-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="新月开启一键清空名单">
-                        <i class="fa-solid fa-rotate"></i>
-                        <span class="hidden sm:inline">清空名单</span>
-                    </button>
-                    <button onclick="logoutManager()" class="bg-slate-700 hover:bg-slate-600 text-slate-300 text-xs px-2.5 py-2 rounded-lg font-medium" title="退出管理">
-                        <i class="fa-solid fa-right-from-bracket"></i>
-                    </button>
-                `;
-            } else if (isManager) {
-                // 管理者：主界面的全局功能（新增部落 / 全局段位库）一律不下放给管理者，
-                // 避免改动到主页面或其他页面；管理者只在本页顶部工具栏管理本页自己的段位 / 本数 / 记录。
-                panel.innerHTML = `
-                    <button onclick="openManagerAccountModal()" class="bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="修改我的用户名或密码">
-                        <i class="fa-solid fa-user-gear"></i>
-                        <span>我的账号</span>
-                    </button>
-                    <button onclick="logoutManager()" class="bg-slate-700 hover:bg-slate-600 text-slate-300 text-xs px-2.5 py-2 rounded-lg font-medium" title="退出管理">
-                        <i class="fa-solid fa-right-from-bracket"></i>
-                    </button>
-                `;
-            } else {
-                panel.innerHTML = `
-                    <button onclick="openManagerLoginModal()" class="bg-slate-700 hover:bg-slate-600 text-slate-300 text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
-                        <i class="fa-solid fa-user-shield"></i>
-                        <span>管理员登录</span>
-                    </button>
-                `;
+            const page = currentPage();
+            const pid = page ? escapeQuotes(page.id) : '';
+            const staff = isAdmin || isManager;
+
+            // 访客气泡：所有访客都能用的功能。
+            const visitorItems = [
+                { icon: 'fa-square-poll-horizontal', label: '生成群简报', onclick: page ? `openExportModal('${pid}')` : 'openExportModal()' }
+            ];
+            if (page && (page.clans || []).length) {
+                visitorItems.push({ icon: 'fa-list-check', label: '报名记录', onclick: `openPageSignupRecordsModal('${pid}')` });
             }
+            if (!staff) {
+                visitorItems.push({ icon: 'fa-user-shield', label: '管理员登录', onclick: 'openManagerLoginModal()' });
+            }
+
+            // 管理者气泡：管理者 / 管理员；本页管理工具（原页面内工具栏已搬到此）。
+            const managerItems = [];
+            if (isManager) managerItems.push({ icon: 'fa-user-gear', label: '我的账号', onclick: 'openManagerAccountModal()' });
+            if (page && canManagePage(page)) {
+                if (page.canManageRanks) managerItems.push({ icon: 'fa-layer-group', label: '本页段位管理', onclick: `openPageRankModal('${pid}')` });
+                if (page.canManageTh) managerItems.push({ icon: 'fa-gauge-high', label: '本页本数管理', onclick: `openPageThModal('${pid}')` });
+                if (page.canManageClans) managerItems.push({ icon: 'fa-circle-plus', label: '本页新增部落', onclick: `openCreateClanModal('${pid}')` });
+                if (page.canManageClans) managerItems.push({ icon: 'fa-file-import', label: '本页微信群导入', onclick: `openImportModal('${pid}')` });
+                if (page.canViewOwners) managerItems.push({ icon: 'fa-user-shield', label: '报名绑定', onclick: `openPageBindingsModal('${pid}')` });
+                if (page.canManageClans) managerItems.push({ icon: 'fa-broom', label: '清空本页报名', onclick: `resetAllSignupsForNewMonth('${pid}')` });
+                managerItems.push({ icon: 'fa-key', label: '页面访问密码', onclick: `openPagePasswordModal('${pid}')` });
+            }
+            if (staff) managerItems.push({ icon: 'fa-right-from-bracket', label: '退出登录', onclick: 'logoutManager()' });
+
+            // 管理员气泡：仅管理员；全站级功能。
+            const adminItems = [];
+            if (isAdmin) {
+                adminItems.push(
+                    { icon: 'fa-layer-group', label: '全局段位管理', onclick: 'openRankManageModal()' },
+                    { icon: 'fa-circle-plus', label: '主界面新增部落', onclick: 'openCreateClanModal()' },
+                    { icon: 'fa-file-import', label: '主界面批量导入', onclick: 'openImportModal()' },
+                    { icon: 'fa-users-gear', label: '管理者管理', onclick: 'openManagerAdminModal()' },
+                    { icon: 'fa-user-secret', label: '认证与修改审计', onclick: 'openHistoryModal()' },
+                    { icon: 'fa-font', label: '字体设置', onclick: 'openFontModal()' },
+                    { id: 'text-edit-toggle-btn', icon: 'fa-pen-to-square', label: '文案编辑', onclick: 'toggleTextEditMode()' },
+                    { icon: 'fa-hard-drive', label: '存储容量', onclick: 'openStorageModal()' },
+                    { icon: 'fa-key', label: '修改管理员密码', onclick: 'openChangePasswordModal()' },
+                    { icon: 'fa-rotate', label: '清空名单', onclick: 'resetAllSignupsForNewMonth()' }
+                );
+            }
+
+            panel.innerHTML = [
+                bubbleBtn('visitor', 'fa-circle-dots', '更多', visitorItems),
+                staff ? bubbleBtn('manager', 'fa-user-shield', '管理', managerItems) : '',
+                isAdmin ? bubbleBtn('admin', 'fa-user-tie', '管理员', adminItems, { badge: storageAlerts.length || '' }) : ''
+            ].join('');
+
+            const teBtn = document.getElementById('text-edit-toggle-btn');
+            if (teBtn) teBtn.classList.toggle('ring-2', textEditMode);
         }
 
         function openManagerLoginModal() {
@@ -2677,28 +2698,32 @@
             const hasPublicPage = customPages.some(p => p.access === 'public');
             // 管理员即使没有公开页面，也可通过「选择页面」查看并进入全部页面（含仅管理员页面）。
             const canOpenPortal = hasPublicPage || (isAdmin && customPages.length > 0);
-            const portalBtn = (canOpenPortal && currentView !== 'portal')
-                ? `<button onclick="switchView('portal')" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-house"></i>选择页面</button>`
-                : '';
             // 主界面标签仅管理员可见并保留入口：访客 / 管理者默认从引导页进入各自页面，
             // 看不到「主界面」（若还没有任何页面，则仍保留主界面作为唯一可用视图）。
             const showMainTab = isAdmin || !customPages.length;
-            const tabs = (showMainTab ? [{ id: 'main', title: mainLabel, icon: '', access: 'public' }] : []).concat(customPages);
-            const tabsHtml = tabs.map(page => {
+            // 「选择页面」气泡：把所有可见页面（含主界面 / 引导页）做成展开项，默认收起，点开即可切换。
+            const pageItems = [];
+            if (showMainTab) pageItems.push({ icon: 'fa-house', label: mainLabel, onclick: "switchView('main')" });
+            if (canOpenPortal) pageItems.push({ icon: 'fa-compass', label: '选择页面', onclick: "switchView('portal')" });
+            customPages.forEach(page => {
                 const active = currentView === page.id;
-                const cls = active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-700 text-slate-200 hover:bg-slate-600';
-                const lock = page.access === 'admin' ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1" title="仅管理员可见"></i>' : '';
-                return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${lock}</button>`;
-            }).join('');
-            // 页面级的段位 / 本数 / 记录 / 访问密码等工具已下放到「页面内顶部工具栏」（见 renderCustomPage），
-            // 顶部导航只保留「页面管理」（管理员）。
-            const manageBtn = isAdmin
-                ? `<button onclick="openPageManagerModal()" class="bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-table-columns"></i>页面管理</button>`
+                pageItems.push({
+                    icon: active ? 'fa-circle-dot' : 'fa-file-lines',
+                    label: escapeHtml(page.title) + (active ? '（当前）' : ''),
+                    onclick: `switchView('${escapeQuotes(page.id)}')`
+                });
+            });
+            // 「页面管理」气泡：仅管理员，页面 / 主页面相关设置各自独立成气泡。
+            const manageBubble = isAdmin
+                ? bubbleBtn('pagemanage', 'fa-table-columns', '页面管理', [
+                    { icon: 'fa-table-columns', label: '页面管理', onclick: 'openPageManagerModal()' },
+                    { icon: 'fa-house-laptop', label: '主页面设置', onclick: 'openMainPageModal()' }
+                ])
                 : '';
-            const rightGroup = manageBtn
-                ? `<div class="ml-auto flex flex-wrap items-center gap-2">${manageBtn}</div>`
+            const navBubble = pageItems.length
+                ? bubbleBtn('pagenav', 'fa-compass', '选择页面', pageItems)
                 : '';
-            nav.innerHTML = portalBtn + tabsHtml + rightGroup;
+            nav.innerHTML = navBubble + manageBubble;
         }
 
         // 是否可管理指定页面（真管理员，或该页面的管理者）。
@@ -2734,18 +2759,15 @@
             if (active && wrap.contains(active) &&
                 ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
             wrap.dataset.lockedPage = '';
-            const accessBadge = page.access === 'admin'
-                ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-rose-500/20 text-rose-300 border-rose-500/40">仅管理员可见</span>'
-                : '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">公开</span>';
-            const pwBadge = page.passwordEnabled
-                ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-amber-500/20 text-amber-300 border-amber-500/40"><i class="fa-solid fa-lock mr-0.5"></i>已设访问密码</span>'
-                : '';
-            const toolbar = renderPageToolbar(page);
             // 本页筛选栏：按本页段位筛选部落 + 统计 + 我的专属认证符号（与主页面功能区对齐，各页独立）。
             const filterBar = renderPageFilterBar(page);
             // 本页部落报名（含报名名单）：只属于本页，绝不涉及主页面或其他页面。
             // 与主界面一致：每个部落各自独立成卡片，不再套一层「本页部落报名」外壳。
             const clansSection = `<div id="page-clans-container" class="space-y-4"></div>`;
+            // 本页自定义正文（管理员为该页写的说明文案）。页面标题 / 权限徽章 / 管理工具都已上移到顶部栏位，正文不再重复。
+            const contentCard = page.content
+                ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
+                : '';
             // 页面底部：与主界面一致的「专属认证隔离 · 防篡改多号绑定」说明卡（含本页简报导出）。
             const footerCard = `
                 <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center space-y-4 shadow-xl">
@@ -2760,11 +2782,7 @@
                     </div>` : ''}
                 </div>`;
             wrap.innerHTML = `
-                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <h2 class="text-lg font-bold text-white flex flex-wrap items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
-                    ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
-                    ${toolbar}
-                </div>
+                ${contentCard}
                 ${filterBar}
                 ${clansSection}
                 ${footerCard}
@@ -2827,29 +2845,6 @@
         function filterPageClan(pageId, value) {
             pageFilters[pageId] = value || 'all';
             renderCustomPage();
-        }
-
-        // 页面内顶部工具栏（上移）：把段位 / 本数 / 部落 / 导入 / 报名记录 / 访问密码等本页功能
-        // 放到页面顶部，按当前身份对本页的权限显示；未授权的入口不出现。
-        function renderPageToolbar(page) {
-            const id = escapeQuotes(page.id);
-            const mk = (onclick, icon, label) =>
-                `<button onclick="${onclick}" class="text-xs bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition flex items-center gap-1"><i class="fa-solid ${icon}"></i>${label}</button>`;
-            const btns = [];
-            if (page.canManageRanks) btns.push(mk(`openPageRankModal('${id}')`, 'fa-layer-group', '段位管理'));
-            if (page.canManageTh) btns.push(mk(`openPageThModal('${id}')`, 'fa-gauge-high', '本数管理'));
-            // 本页基础功能：部落管理 + 微信群导入 + 简报导出 + 清空本页报名（被分配到本页即拥有）。
-            if (page.canManageClans) btns.push(mk(`openCreateClanModal('${id}')`, 'fa-circle-plus', '新增部落'));
-            if (page.canManageClans) btns.push(mk(`openImportModal('${id}')`, 'fa-file-import', '微信群导入'));
-            if (page.canManageClans) btns.push(mk(`openExportModal('${id}')`, 'fa-copy', '生成简报'));
-            // 本页报名记录：列出本页所有部落的报名（含归属身份码），所有访客都可查看。
-            if ((page.clans || []).length) btns.push(mk(`openPageSignupRecordsModal('${id}')`, 'fa-list-check', '报名记录'));
-            // 报名数据绑定：按身份码归集本页报名（仅管理员 / 本页管理者可见）。
-            if (page.canViewOwners) btns.push(mk(`openPageBindingsModal('${id}')`, 'fa-user-shield', '报名绑定'));
-            if (page.canManageClans) btns.push(mk(`resetAllSignupsForNewMonth('${id}')`, 'fa-broom', '清空本页报名'));
-            if (canManagePage(page)) btns.push(mk(`openPagePasswordModal('${id}')`, 'fa-key', '页面访问密码'));
-            if (!btns.length) return '';
-            return `<div class="flex flex-wrap gap-2 pt-2 border-t border-slate-700/60">${btns.join('')}</div>`;
         }
 
         // 报名数据绑定查看（本页范围）：只列出本页部落里每条报名归属的身份码，
@@ -3132,6 +3127,7 @@
                 ? '<i class="fa-solid fa-pen-to-square"></i> 编辑页面'
                 : '<i class="fa-solid fa-plus"></i> 新增页面';
             document.getElementById('page-edit-name').value = page ? page.title : '';
+            document.getElementById('page-edit-subtitle').value = page ? (page.subtitle || '') : '';
             document.getElementById('page-edit-icon').value = page ? (page.icon || '') : '';
             document.getElementById('page-edit-access').value = page ? page.access : 'public';
             document.getElementById('page-edit-content').value = page ? (page.content || '') : '';
@@ -3155,6 +3151,7 @@
             if (!title) { alert('请填写页面标题。'); return; }
             const body = {
                 title,
+                subtitle: document.getElementById('page-edit-subtitle').value.trim(),
                 icon: document.getElementById('page-edit-icon').value.trim(),
                 access: document.getElementById('page-edit-access').value,
                 content: document.getElementById('page-edit-content').value,
