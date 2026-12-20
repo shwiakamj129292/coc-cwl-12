@@ -47,16 +47,11 @@
                         <p id="system-sub-title" class="text-xs text-slate-400">微信群专属防刷屏多部落同步报名系统</p>
                     </div>
                 </div>
-                <!-- 顶部工具栏默认收起，只留一个圆形气泡按钮；点一下展开全部功能，再点收起。 -->
-                <button id="topbar-bubble-toggle" onclick="toggleTopBar()" class="w-10 h-10 shrink-0 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-900 shadow-lg flex items-center justify-center transition" title="展开 / 收起顶部工具栏">
-                    <i class="fa-solid fa-comment-dots"></i>
-                </button>
+                <!-- 三个功能气泡：访客 / 管理者 / 管理员，点一下展开对应功能。 -->
+                <div id="topbar-bubbles" class="flex items-center gap-2"></div>
             </div>
-            <!-- 展开后的顶部工具栏（气泡点开后显示）：管理工具 + 页面导航，恢复成原来的按钮样式。 -->
-            <div id="topbar-panel" class="hidden space-y-2 pt-2 border-t border-slate-700">
-                <div id="manager-control-panel" class="flex flex-wrap items-center gap-2"></div>
-                <div id="page-nav" class="hidden flex flex-wrap items-center gap-2"></div>
-            </div>
+            <!-- 气泡点开后显示的功能区（扁平按钮，按当前气泡的身份显示）。 -->
+            <div id="topbar-panel" class="hidden flex flex-wrap items-center gap-2 pt-2 border-t border-slate-700"></div>
         </div>
     </header>
 
@@ -1049,10 +1044,19 @@
             } finally {
                 isFetching = false;
                 if (changed) {
+                    // 若当前所在的页面已被删除 / 变为不可见，自动回到主界面（引导页除外）。
+                    if (currentView !== 'main' && currentView !== 'portal' && !currentPage()) {
+                        currentView = 'main';
+                        const main = document.getElementById('main-view');
+                        const custom = document.getElementById('custom-page-view');
+                        const portal = document.getElementById('portal-view');
+                        if (main) main.classList.remove('hidden');
+                        if (custom) custom.classList.add('hidden');
+                        if (portal) portal.classList.add('hidden');
+                    }
                     renderSystemMeta();
                     renderMainContent();
                     renderClans();
-                    renderPageNav();
                     renderCustomPage();
                     renderPortal();
                     renderManagerPanel();
@@ -1272,16 +1276,30 @@
             }
         }
 
-        // 顶部气泡：默认收起，整条顶部工具栏（管理工具 + 页面导航）都藏起来，只留一个圆形气泡按钮。
-        // 点一下气泡展开工具栏（恢复成原来的按钮样式），再点收起。
-        function toggleTopBar() {
-            const panel = document.getElementById('topbar-panel');
-            if (!panel) return;
-            const willOpen = panel.classList.contains('hidden');
-            panel.classList.toggle('hidden', !willOpen);
-            const icon = document.querySelector('#topbar-bubble-toggle i');
-            if (icon) icon.className = willOpen ? 'fa-solid fa-xmark' : 'fa-solid fa-comment-dots';
+        // 顶栏气泡：访客 / 管理者 / 管理员各一个圆形气泡按钮，点一下展开该身份的功能，再点收起。
+        // 图标是透明的「一串小气泡」图案（多气泡），用 currentColor 跟随按钮颜色。
+        const BUBBLE_ICON = `<svg viewBox="0 0 24 24" class="w-6 h-6" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="9" cy="14.5" r="6" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="16.5" cy="8" r="3.4" fill="currentColor" fill-opacity="0.26" stroke="currentColor" stroke-width="1.2"/>
+            <circle cx="18.5" cy="15.5" r="2.2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.1"/>
+            <circle cx="7.5" cy="11" r="1.3" fill="currentColor" fill-opacity="0.55"/>
+            <circle cx="14" cy="20" r="1.1" fill="currentColor" fill-opacity="0.4"/>
+        </svg>`;
+        // 当前展开的气泡（'' = 全部收起）。
+        let activeBubble = '';
+
+        function toggleBubble(role) {
+            activeBubble = activeBubble === role ? '' : role;
+            renderManagerPanel();
         }
+        // 点空白处收起气泡。
+        document.addEventListener('click', function (e) {
+            const t = e.target;
+            if (!activeBubble) return;
+            if (t.closest && (t.closest('#topbar-bubbles') || t.closest('#topbar-panel'))) return;
+            activeBubble = '';
+            renderManagerPanel();
+        });
 
         // 顶部栏里的一个功能按钮（扁平样式）。
         function barBtn(onclick, icon, label, opts) {
@@ -1290,37 +1308,63 @@
             return `<button ${o.id ? `id="${o.id}"` : ''} onclick="${onclick}" class="bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-slate-200 px-3 py-1.5 rounded-lg text-xs border border-slate-600 transition flex items-center gap-1"><i class="fa-solid ${icon}"></i><span>${label}</span>${badge}</button>`;
         }
 
-        // 顶部栏功能按身份显示：管理员看全部；管理者看本页管理工具 + 退出；访客只看报名相关 + 管理员登录。
-        // 没有权限的入口不渲染，因此看不到更高权限的功能。
+        // 页面切换按钮（放在「访客」气泡里）。
+        function pageTabBtn(id, title, icon, active, locked) {
+            const cls = active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-700 text-slate-200 hover:bg-slate-600';
+            const lock = locked ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1"></i>' : '';
+            return `<button onclick="switchView('${escapeQuotes(id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${icon ? renderPageIcon(icon) : ''}${escapeHtml(title)}${lock}</button>`;
+        }
+
+        // 三个气泡：访客（所有人）/ 管理者（管理者+管理员）/ 管理员（仅管理员）。
+        // 没有更高权限的人看不到更高权限的气泡；点开后下方显示该身份的功能按钮。
         function renderManagerPanel() {
-            const panel = document.getElementById('manager-control-panel');
-            if (!panel) return;
+            const bubblesEl = document.getElementById('topbar-bubbles');
+            const panel = document.getElementById('topbar-panel');
+            if (!bubblesEl || !panel) return;
             const page = currentPage();
             const pid = page ? escapeQuotes(page.id) : '';
             const staff = isAdmin || isManager;
+
+            const roles = [{ role: 'visitor', title: '访客功能', color: 'text-sky-300' }];
+            if (staff) roles.push({ role: 'manager', title: '管理者功能', color: 'text-emerald-300' });
+            if (isAdmin) roles.push({ role: 'admin', title: '管理员功能', color: 'text-amber-400' });
+            if (!roles.some(r => r.role === activeBubble)) activeBubble = '';
+
+            bubblesEl.innerHTML = roles.map(r => {
+                const on = activeBubble === r.role;
+                const cls = on ? 'bg-slate-700 ring-2 ring-amber-400' : 'bg-slate-800 hover:bg-slate-700';
+                return `<button onclick="toggleBubble('${r.role}')" title="${r.title}" class="${cls} ${r.color} w-10 h-10 rounded-full flex items-center justify-center border border-slate-600 shadow transition">${BUBBLE_ICON}</button>`;
+            }).join('');
+
+            if (!activeBubble) { panel.classList.add('hidden'); panel.innerHTML = ''; return; }
             const btns = [];
-
-            // 所有访客都能用的功能。
-            btns.push(barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报'));
-            if (page && (page.clans || []).length) {
-                btns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
-            }
-
-            // 管理者 / 管理员：本页管理工具（原来在页面正文，现已上移到顶部栏）。
-            if (isManager) btns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
-            if (page && canManagePage(page)) {
-                if (page.canManageRanks) btns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
-                if (page.canManageTh) btns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
-                if (page.canManageClans) btns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
-                if (page.canManageClans) btns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
-                if (page.canViewOwners) btns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
-                if (page.canManageClans) btns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名'));
-                btns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
-            }
-
-            // 管理员：全站级功能。
-            if (isAdmin) {
+            if (activeBubble === 'visitor') {
+                // 页面切换
+                const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
+                const hasPublicPage = customPages.some(p => p.access === 'public');
+                const canOpenPortal = hasPublicPage || (isAdmin && customPages.length > 0);
+                if (canOpenPortal && currentView !== 'portal') btns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
+                if (isAdmin || !customPages.length) btns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
+                customPages.forEach(p => btns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
+                // 报名相关（所有人）
+                btns.push(barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报'));
+                if (page && (page.clans || []).length) btns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
+                if (!staff) btns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '管理员登录'));
+            } else if (activeBubble === 'manager') {
+                if (isManager) btns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
+                if (page && canManagePage(page)) {
+                    if (page.canManageRanks) btns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
+                    if (page.canManageTh) btns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
+                    if (page.canManageClans) btns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
+                    if (page.canManageClans) btns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
+                    if (page.canViewOwners) btns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
+                    if (page.canManageClans) btns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名'));
+                    btns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
+                }
+                btns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录'));
+            } else if (activeBubble === 'admin') {
                 btns.push(
+                    barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'),
                     barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置'),
                     barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'),
                     barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'),
@@ -1334,11 +1378,7 @@
                     barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单')
                 );
             }
-
-            // 登录 / 退出：有身份的可退出，访客可登录。
-            if (staff) btns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录'));
-            else btns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '管理员登录'));
-
+            panel.classList.remove('hidden');
             panel.innerHTML = btns.join('');
             const teBtn = document.getElementById('text-edit-toggle-btn');
             if (teBtn) teBtn.classList.toggle('ring-2', textEditMode);
@@ -2600,7 +2640,7 @@
             if (custom) custom.classList.toggle('hidden', isMain || isPortal);
             if (portal) portal.classList.toggle('hidden', !isPortal);
             applyHeaderTitle();
-            renderPageNav();
+            renderManagerPanel();
             // 主页面功能区（筛选/统计/认证符号/部落列表/简报）固定在主界面，不再搬进自定义页面；
             // 自定义页面各自独立渲染本页的段位 / 本数 / 部落 / 报名 / 记录，互不共用。
             if (isPortal) { renderPortal(); }
@@ -2648,55 +2688,6 @@
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${cards}</div>
             `;
-        }
-
-        // 顶部页面导航：主界面 + 全部可见的自定义页面；管理员多一个「页面管理」入口。
-        function renderPageNav() {
-            const nav = document.getElementById('page-nav');
-            if (!nav) return;
-            // 若当前所在的页面已被删除 / 变为不可见，自动回到主界面（引导页除外）。
-            if (currentView !== 'main' && currentView !== 'portal' && !currentPage()) {
-                currentView = 'main';
-                const main = document.getElementById('main-view');
-                const custom = document.getElementById('custom-page-view');
-                const portal = document.getElementById('portal-view');
-                if (main) main.classList.remove('hidden');
-                if (custom) custom.classList.add('hidden');
-                if (portal) portal.classList.add('hidden');
-            }
-            if (currentView === 'portal') {
-                nav.classList.add('hidden');
-                nav.innerHTML = '';
-                return;
-            }
-            if (!customPages.length && currentView === 'main') {
-                nav.classList.add('hidden');
-                nav.innerHTML = '';
-                return;
-            }
-            nav.classList.remove('hidden');
-            const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
-            const hasPublicPage = customPages.some(p => p.access === 'public');
-            // 管理员即使没有公开页面，也可通过「选择页面」查看并进入全部页面（含仅管理员页面）。
-            const canOpenPortal = hasPublicPage || (isAdmin && customPages.length > 0);
-            const portalBtn = (canOpenPortal && currentView !== 'portal')
-                ? barBtn("switchView('portal')", 'fa-house', '选择页面')
-                : '';
-            // 主界面标签仅管理员可见并保留入口：访客 / 管理者默认从引导页进入各自页面，
-            // 看不到「主界面」（若还没有任何页面，则仍保留主界面作为唯一可用视图）。
-            const showMainTab = isAdmin || !customPages.length;
-            const tabs = (showMainTab ? [{ id: 'main', title: mainLabel, icon: '', access: 'public' }] : []).concat(customPages);
-            const tabsHtml = tabs.map(page => {
-                const active = currentView === page.id;
-                const cls = active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-700 text-slate-200 hover:bg-slate-600';
-                const lock = page.access === 'admin' ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1" title="仅管理员可见"></i>' : '';
-                return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${lock}</button>`;
-            }).join('');
-            // 页面管理入口：仅管理员。
-            const manageBtn = isAdmin
-                ? barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理')
-                : '';
-            nav.innerHTML = portalBtn + tabsHtml + manageBtn;
         }
 
         // 是否可管理指定页面（真管理员，或该页面的管理者）。
@@ -3141,7 +3132,7 @@
                 closePageEditModal();
                 await fetchState(true);
                 if (isCreate && data && data.id) switchView(data.id);
-                else { renderPageNav(); renderCustomPage(); }
+                else renderCustomPage();
                 alert(isCreate ? '新页面已创建并同步。' : '页面已更新并同步。');
             } catch (e) {
                 alert('保存失败：' + ((e.data && e.data.error) || e.message));
@@ -3159,7 +3150,6 @@
                 if (currentView === id) currentView = 'main';
                 await fetchState(true);
                 if (!document.getElementById('page-manager-modal').classList.contains('hidden')) renderPageManagerList();
-                else renderPageNav();
             } catch (e) { alert('删除失败：' + ((e.data && e.data.error) || e.message)); }
         }
 
@@ -3565,7 +3555,6 @@
             renderSystemMeta();
             renderManagerPanel();
             renderClans();
-            renderPageNav();
             renderCustomPage();
 
             // 1. 申请/读取设备令牌（服务端签发，报名归属依据）
