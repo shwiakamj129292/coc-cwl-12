@@ -63,6 +63,8 @@ const DEFAULT_MANAGER_PERMISSIONS = ["view", "manage_items"];
 // 因此只能由管理员维护（与系统预置名单一致）。
 const IMPORT_OWNER_TOKEN = "#SYS_PRESET";
 const ALLOWED_TH = new Set(["", "19本", "18本", "17本", "16本", "15本及以下"]);
+// 新建自定义页面时，默认把主界面的固定本数选项复制一份给该页面使用（各页之后可独立增删）。
+const DEFAULT_PAGE_TH_OPTIONS = [...ALLOWED_TH].filter(Boolean);
 const VALID_COLORS = new Set([
   "rose", "orange", "amber", "emerald", "cyan",
   "sky", "indigo", "purple", "pink", "slate"
@@ -2078,6 +2080,15 @@ async function handle(request, env) {
       const body = await readJson(request);
       const page = normalizePageInput(body, null);
       if (page.error) return json({ error: page.error }, 400);
+      // 页面完全独立：新建页面默认「复制一份」当前全局段位库与主界面本数，作为该页面自己的起点。
+      // 未显式传入时才会复制，之后各页的段位/本数互不影响，主页面也不会被改动。
+      if (!page.ranks.length) {
+        try {
+          const rankRow = await first(db, "SELECT value FROM settings WHERE key = 'rankOptions'");
+          page.ranks = parseRanks(rankRow && rankRow.value);
+        } catch (error) { /* 段位库读取失败时留空，页面仍可自行添加 */ }
+      }
+      if (!page.thOptions.length) page.thOptions = DEFAULT_PAGE_TH_OPTIONS.slice();
       const pw = await resolvePagePassword(env, body, null);
       if (pw.error) return json({ error: pw.error }, 400);
       const count = await first(db, "SELECT COUNT(*) AS n FROM custom_pages");
