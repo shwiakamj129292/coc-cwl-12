@@ -763,6 +763,42 @@
         </div>
     </div>
 
+    <!-- 本页字体设置（站点所有者与页面管理者均可；仅影响当前这一页） -->
+    <div id="page-font-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-font"></i> 本页字体设置</h3>
+                <button onclick="closePageFontModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">仅影响当前这一页，不会改动其它页面或全站字体。留空 = 跟随全站字体设置。</p>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">字体：</label>
+                <select id="page-font-family-select" onchange="onPageFontFamilyChange()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></select>
+                <input type="text" id="page-font-family-custom" placeholder="自定义字体栈，如 微软雅黑, Microsoft YaHei, sans-serif" class="mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500 hidden">
+                <p class="text-[10px] text-slate-500 mt-1">自定义字体需为访客设备已安装的字体，或用逗号分隔的字体栈。</p>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">字号大小：</label>
+                <select id="page-font-scale-select" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                    <option value="">跟随全站</option>
+                    <option value="0.9">偏小（90%）</option>
+                    <option value="1">标准（100%）</option>
+                    <option value="1.1">偏大（110%）</option>
+                    <option value="1.25">更大（125%）</option>
+                    <option value="1.5">特大（150%）</option>
+                </select>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[10px] text-slate-500 mb-1">预览效果：</div>
+                <div id="page-font-preview" class="text-sm text-slate-200">示例文字：报名系统 123 ABC 部落冲突</div>
+            </div>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="closePageFontModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" onclick="savePageFontSettings()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Rank (段位) Management Modal (Admin Only) -->
     <div id="rank-manage-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
@@ -1899,6 +1935,7 @@
                 if (page && canManagePage(page)) {
                     // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（站点所有者与页面管理者均可改）。
                     pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
+                    pageToolBtns.push(barBtn(`openPageFontModal('${pid}')`, 'fa-font', '字体设置'));
                     if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
                     if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
                     if (page.canManageClans) pageToolBtns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
@@ -2697,6 +2734,70 @@
                 closeFontModal();
                 await fetchState(true);
                 alert('字体设置已保存并同步至全群！');
+            } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
+        }
+
+        // ===== 本页字体设置：仅改当前页面的字体 / 字号，不影响其它页面与全站 =====
+        let pageFontEditingId = '';
+        function openPageFontModal(id) {
+            const page = id ? customPages.find(p => p.id === id) : null;
+            if (!page || !canManagePage(page)) return;
+            pageFontEditingId = id;
+            const sel = document.getElementById('page-font-family-select');
+            const current = String(page.fontFamily || '');
+            const known = FONT_CHOICES.some(c => c.value === current && c.value !== FONT_CUSTOM);
+            sel.innerHTML = FONT_CHOICES.map(c =>
+                `<option value="${escapeAttr(c.value)}">${escapeHtml(c.label)}</option>`
+            ).join('');
+            const customInput = document.getElementById('page-font-family-custom');
+            if (current && !known) {
+                sel.value = FONT_CUSTOM;
+                customInput.value = current;
+            } else {
+                sel.value = current || '';
+                customInput.value = '';
+            }
+            customInput.classList.toggle('hidden', sel.value !== FONT_CUSTOM);
+            const scaleSel = document.getElementById('page-font-scale-select');
+            scaleSel.value = String(page.fontScale || '');
+            updatePageFontPreview();
+            scaleSel.onchange = updatePageFontPreview;
+            customInput.oninput = updatePageFontPreview;
+            document.getElementById('page-font-modal').classList.remove('hidden');
+        }
+        function closePageFontModal() { document.getElementById('page-font-modal').classList.add('hidden'); }
+        function onPageFontFamilyChange() {
+            const sel = document.getElementById('page-font-family-select');
+            const customInput = document.getElementById('page-font-family-custom');
+            customInput.classList.toggle('hidden', sel.value !== FONT_CUSTOM);
+            if (sel.value === FONT_CUSTOM && !customInput.value) customInput.focus();
+            updatePageFontPreview();
+        }
+        function currentPageFontSelection() {
+            const sel = document.getElementById('page-font-family-select');
+            return sel.value === FONT_CUSTOM
+                ? document.getElementById('page-font-family-custom').value.trim()
+                : sel.value;
+        }
+        function updatePageFontPreview() {
+            const preview = document.getElementById('page-font-preview');
+            if (!preview) return;
+            const scale = parseFloat(document.getElementById('page-font-scale-select').value) || 1;
+            preview.style.fontFamily = currentPageFontSelection() || '';
+            preview.style.fontSize = (14 * scale) + 'px';
+        }
+        async function savePageFontSettings() {
+            const id = pageFontEditingId;
+            const page = id ? customPages.find(p => p.id === id) : null;
+            if (!page || !canManagePage(page)) return;
+            const fontFamily = currentPageFontSelection();
+            const fontScale = document.getElementById('page-font-scale-select').value;
+            try {
+                // 只提交字体字段：服务端按字段部分更新，本页其余设置保持不变。
+                await api('/api/pages/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { fontFamily, fontScale } });
+                closePageFontModal();
+                await fetchState(true);
+                alert('本页字体已保存。');
             } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
         }
 
