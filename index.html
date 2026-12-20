@@ -4213,7 +4213,7 @@
                 .replace(/>/g, '&gt;');
         }
 
-        // 破坏性操作确认：统一 10 秒读秒弹窗。返回 Promise<boolean>。
+        // 破坏性操作确认：统一读秒弹窗（默认 10 秒，可由 options.seconds 覆盖）。返回 Promise<boolean>。
         // 倒计时结束前「确认」按钮保持禁用，避免误删整页 / 误清空名单等不可逆操作。
         const DESTRUCTIVE_CONFIRM_SECONDS = 10;
         function confirmDestructive(message, options = {}) {
@@ -4228,7 +4228,7 @@
                 titleEl.textContent = options.title || '危险操作确认';
                 msgEl.textContent = message;
 
-                let remaining = DESTRUCTIVE_CONFIRM_SECONDS;
+                let remaining = Number.isFinite(options.seconds) ? Math.max(1, Math.floor(options.seconds)) : DESTRUCTIVE_CONFIRM_SECONDS;
                 const paint = () => {
                     if (remaining > 0) {
                         okBtn.disabled = true;
@@ -4440,7 +4440,7 @@
             const entryId = document.getElementById('edit-my-entry-id').value;
             const oldEntry = document.getElementById('edit-my-old-entry').value;
 
-            if (await confirmDestructive(`确定要退赛/取消报名「${oldEntry}」吗？`, { confirmLabel: '退赛' })) {
+            if (await confirmDestructive(`确定要退赛/取消报名「${oldEntry}」吗？`, { confirmLabel: '退赛', seconds: 3 })) {
                 const btn = document.getElementById('delete-edit-btn');
                 btn.disabled = true;
                 try {
@@ -4477,7 +4477,7 @@
             const targetObj = list.find(item => item.id === entryId);
             if (!targetObj) return;
 
-            if (await confirmDestructive(`确定要强制移除「${targetObj.text}」吗？`, { confirmLabel: '移除' })) {
+            if (await confirmDestructive(`确定要强制移除「${targetObj.text}」吗？`, { confirmLabel: '移除', seconds: 3 })) {
                 try {
                     await api('/api/entries/' + encodeURIComponent(entryId), { method: 'DELETE', auth: true, device: true });
                     await fetchState(true);
