@@ -8,7 +8,7 @@
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet">
     <style>
         html { background-color: var(--page-bg, #cfe6f3); }
-        body { background: transparent; color: #0b3a58; font-family: system-ui, -apple-system, sans-serif; }
+        body { background: transparent; color: var(--ink, #0b3a58); font-family: system-ui, -apple-system, sans-serif; }
         .hidden { display: none !important; }
         /* 全站文案编辑：进入编辑模式后，可编辑文字会被虚线框标出，点击即可修改 */
         body.text-edit-mode [data-t],
@@ -17,40 +17,40 @@
         body.text-edit-mode [data-t-ph]:hover { outline-style: solid; background-color: rgba(245, 158, 11, .12); }
         body.text-edit-mode [data-t]::after { content: " ✎"; color: #f59e0b; font-size: .8em; }
 
-        /* ===== 气泡面板里的「海水泡泡」玻璃按钮（明亮版） =====
-           半透明白色 + 毛玻璃模糊 + 顶部高光，像阳光下的水泡。 */
+        /* ===== 气泡面板里的「海水泡泡」玻璃按钮（跟随主题） =====
+           半透明水泡 + 毛玻璃模糊 + 顶部高光，颜色随海边时段主题一起变。 */
         .bub-btn {
             display: inline-flex; align-items: center; gap: .35rem;
             padding: .4rem .8rem; border-radius: 9999px;
             font-size: .75rem; font-weight: 600; line-height: 1.1;
-            color: #0b3a58; cursor: pointer; white-space: nowrap;
-            background: radial-gradient(120% 140% at 30% 12%,
-                rgba(255, 255, 255, .98), rgba(198, 236, 255, .72) 60%, rgba(150, 214, 245, .62) 100%);
-            border: 1px solid rgba(255, 255, 255, .95);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 3px 10px rgba(20, 110, 150, .18);
+            color: var(--ink); cursor: pointer; white-space: nowrap;
+            background: var(--chip-bg);
+            border: 1px solid var(--panel-brd);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 3px 10px var(--shadow);
             backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
             transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
         }
         .bub-btn:hover {
-            color: #06283a; border-color: #fff; transform: translateY(-1px);
-            box-shadow: inset 0 1px 0 #fff, 0 8px 20px rgba(14, 165, 233, .3);
+            color: var(--ink); border-color: var(--accent); transform: translateY(-1px);
+            background: var(--panel-strong);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 20px var(--shadow);
         }
         .bub-btn:active { transform: translateY(0); }
         .bub-btn > i { font-size: .8rem; }
         /* 主按钮：生成群简报 */
         .bub-btn-primary {
-            color: #eafcff; font-weight: 700;
-            background: linear-gradient(180deg, #38bdf8, #0284c7);
-            border-color: rgba(255, 255, 255, .85);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 4px 14px rgba(2, 132, 199, .4);
+            color: var(--on-accent); font-weight: 700;
+            background: var(--accent);
+            border-color: var(--panel-brd);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 14px var(--shadow);
         }
-        .bub-btn-primary:hover { color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 8px 20px rgba(2, 132, 199, .5); }
-        /* 当前页签：点亮成浅海蓝 */
+        .bub-btn-primary:hover { color: var(--on-accent); background: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 8px 20px var(--shadow); }
+        /* 当前页签：点亮成本主题强调色 */
         .bub-btn-active {
-            color: #06283a; font-weight: 800;
-            background: linear-gradient(180deg, #bff0ff, #7fd4f5);
-            border-color: #fff;
-            box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(14, 165, 233, .35);
+            color: var(--ink); font-weight: 800;
+            background: var(--accent-soft);
+            border-color: var(--accent);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 4px 14px var(--shadow);
         }
         /* 危险操作（清空类）：暖红提示 */
         .bub-btn-warn {
@@ -67,30 +67,76 @@
             --glow: rgba(255, 255, 255, .34);
             --wave-op: .74; --stars: 0;
             --page-bg: #bfdced;
+            /* —— 界面（面板 / 按钮 / 文字）跟随主题 —— 白天：浅玻璃 + 深海字 */
+            --panel: rgba(255, 255, 255, .66);
+            --panel-strong: rgba(255, 255, 255, .9);
+            --panel-soft: rgba(255, 255, 255, .5);
+            --panel-brd: rgba(255, 255, 255, .9);
+            --line: rgba(56, 130, 172, .3);
+            --ink: #0b3a58; --ink-2: #376f92; --ink-3: #5b8aa8;
+            --shadow: rgba(9, 64, 96, .28);
+            --accent: #0284c7; --accent-soft: rgba(56, 189, 248, .45);
+            --chip-bg: rgba(255, 255, 255, .72); --mask: rgba(9, 64, 96, .32); --on-accent: #eafcff;
         }
         html[data-theme="dawn"] {
             --sky1: #333f68; --sky2: #454d7c; --sky3: #645f92; --sky4: #92739f; --sky5: #c48fa4; --sky6: #e0ac9f;
             --glow: rgba(255, 214, 196, .38);
             --wave-op: .5; --stars: .85;
             --page-bg: #3d4672;
+            --panel: rgba(40, 48, 84, .55);
+            --panel-strong: rgba(40, 48, 84, .82);
+            --panel-soft: rgba(255, 255, 255, .08);
+            --panel-brd: rgba(255, 255, 255, .2);
+            --line: rgba(255, 255, 255, .18);
+            --ink: #eaeffc; --ink-2: #bcc6e8; --ink-3: #9aa6cc;
+            --shadow: rgba(0, 0, 0, .45);
+            --accent: #9fc4ff; --accent-soft: rgba(159, 196, 255, .45);
+            --chip-bg: rgba(255, 255, 255, .12); --mask: rgba(10, 14, 30, .5); --on-accent: #16224a;
         }
         html[data-theme="sunrise"] {
             --sky1: #8fb6da; --sky2: #b3cae4; --sky3: #e6c6b2; --sky4: #f2bc93; --sky5: #f0a97b; --sky6: #e29a6d;
             --glow: rgba(255, 208, 158, .62);
             --wave-op: .78; --stars: 0;
             --page-bg: #dcc0ab;
+            --panel: rgba(255, 250, 244, .66);
+            --panel-strong: rgba(255, 250, 244, .88);
+            --panel-soft: rgba(255, 255, 255, .5);
+            --panel-brd: rgba(255, 255, 255, .85);
+            --line: rgba(160, 110, 80, .3);
+            --ink: #4a2c25; --ink-2: #8a5a4c; --ink-3: #a8766a;
+            --shadow: rgba(120, 70, 50, .3);
+            --accent: #d1604f; --accent-soft: rgba(209, 96, 79, .4);
+            --chip-bg: rgba(255, 250, 244, .7); --mask: rgba(90, 45, 25, .32); --on-accent: #fff5f0;
         }
         html[data-theme="dusk"] {
             --sky1: #4d5b90; --sky2: #7b6fa1; --sky3: #b8829f; --sky4: #e09c88; --sky5: #eea878; --sky6: #dd8563;
             --glow: rgba(255, 182, 122, .55);
             --wave-op: .68; --stars: .35;
             --page-bg: #8a6c88;
+            --panel: rgba(52, 44, 78, .55);
+            --panel-strong: rgba(52, 44, 78, .8);
+            --panel-soft: rgba(255, 255, 255, .08);
+            --panel-brd: rgba(255, 255, 255, .22);
+            --line: rgba(255, 255, 255, .2);
+            --ink: #f6e9f4; --ink-2: #d2bcd8; --ink-3: #b6a0c2;
+            --shadow: rgba(0, 0, 0, .45);
+            --accent: #ff9fc4; --accent-soft: rgba(255, 159, 196, .45);
+            --chip-bg: rgba(255, 255, 255, .12); --mask: rgba(20, 12, 30, .45); --on-accent: #3a2130;
         }
         html[data-theme="night"] {
             --sky1: #0f1b3a; --sky2: #16264e; --sky3: #1e3260; --sky4: #254070; --sky5: #2c4d80; --sky6: #345a8f;
             --glow: rgba(178, 208, 255, .24);
             --wave-op: .38; --stars: 1;
             --page-bg: #16264e;
+            --panel: rgba(20, 30, 56, .6);
+            --panel-strong: rgba(20, 30, 56, .84);
+            --panel-soft: rgba(255, 255, 255, .07);
+            --panel-brd: rgba(255, 255, 255, .16);
+            --line: rgba(255, 255, 255, .16);
+            --ink: #e4edff; --ink-2: #aebfe0; --ink-3: #8b9cc4;
+            --shadow: rgba(0, 0, 0, .5);
+            --accent: #86b4ff; --accent-soft: rgba(134, 180, 255, .45);
+            --chip-bg: rgba(255, 255, 255, .1); --mask: rgba(4, 8, 20, .55); --on-accent: #0b1730;
         }
         .ocean-scene {
             position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
@@ -152,12 +198,12 @@
             100% { transform: translateY(-104vh) scale(1.05); opacity: 0; }
         }
 
-        /* ===== 顶栏：明亮毛玻璃海面 ===== */
+        /* ===== 顶栏：毛玻璃海面（跟随主题） ===== */
         .ocean-header {
             position: sticky; top: 0; z-index: 50;
-            background: linear-gradient(180deg, rgba(255, 255, 255, .88), rgba(233, 248, 255, .58));
-            border-bottom: 1px solid rgba(255, 255, 255, .9);
-            box-shadow: 0 6px 22px rgba(20, 110, 150, .12);
+            background: var(--panel-strong);
+            border-bottom: 1px solid var(--panel-brd);
+            box-shadow: 0 6px 22px var(--shadow);
             backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
 
@@ -174,11 +220,11 @@
             pointer-events: auto; cursor: pointer; position: relative;
             width: 38px; height: 38px; border-radius: 50%;
             background: radial-gradient(circle at 34% 28%,
-                rgba(255, 255, 255, .78) 0%,
+                rgba(255, 255, 255, .6) 0%,
                 var(--b1, rgba(210, 240, 255, .38)) 48%,
                 var(--b2, rgba(150, 212, 245, .18)) 100%);
-            border: 1px solid rgba(255, 255, 255, .55);
-            box-shadow: inset -2px -4px 8px rgba(70, 150, 195, .12), inset 2px 3px 4px rgba(255, 255, 255, .6), 0 3px 9px rgba(31, 120, 170, .1);
+            border: 1px solid rgba(255, 255, 255, .5);
+            box-shadow: inset -2px -4px 8px rgba(30, 90, 130, .18), inset 2px 3px 4px rgba(255, 255, 255, .5), 0 3px 9px var(--shadow);
             backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
             opacity: .9;
             transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
@@ -198,51 +244,56 @@
             position: fixed; z-index: 46; left: 50%; bottom: 1rem; transform: translateX(-50%);
             width: min(46rem, calc(100vw - 1.5rem)); max-height: 66vh; overflow-y: auto;
             padding: .9rem 1rem; border-radius: 1.4rem;
-            background: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(228, 246, 255, .88));
-            border: 1px solid rgba(255, 255, 255, .95);
-            box-shadow: 0 22px 55px rgba(9, 64, 96, .3), inset 0 1px 0 #fff;
+            background: var(--panel-strong);
+            border: 1px solid var(--panel-brd);
+            box-shadow: 0 22px 55px var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .25);
             backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
             animation: panelRise .24s ease;
         }
         @keyframes panelRise { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
         .tp-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; }
-        .tp-title { font-size: .82rem; font-weight: 800; color: #0b3a58; letter-spacing: .02em; display: flex; align-items: center; gap: .4rem; }
-        .tp-dot { width: .6rem; height: .6rem; border-radius: 9999px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .9); }
-        .tp-close { width: 1.9rem; height: 1.9rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: #2b6b8e; background: rgba(255, 255, 255, .85); border: 1px solid rgba(255, 255, 255, .95); cursor: pointer; }
-        .tp-close:hover { color: #0b3a58; background: #fff; }
+        .tp-title { font-size: .82rem; font-weight: 800; color: var(--ink); letter-spacing: .02em; display: flex; align-items: center; gap: .4rem; }
+        .tp-dot { width: .6rem; height: .6rem; border-radius: 9999px; box-shadow: 0 0 0 2px var(--panel-brd); }
+        .tp-close { width: 1.9rem; height: 1.9rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); background: var(--chip-bg); border: 1px solid var(--panel-brd); cursor: pointer; }
+        .tp-close:hover { color: var(--ink); background: var(--panel-strong); }
         /* 时段主题选择：自动 / 凌晨 / 日出 / 白天 / 傍晚 / 夜晚 */
-        .tp-themes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid rgba(56, 130, 172, .18); }
-        .tp-themes-label { font-size: .72rem; font-weight: 800; color: #376f92; margin-right: .1rem; }
+        .tp-themes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
+        .tp-themes-label { font-size: .72rem; font-weight: 800; color: var(--ink-2); margin-right: .1rem; }
         .theme-chip {
-            font-size: .72rem; font-weight: 700; color: #0b3a58; cursor: pointer; white-space: nowrap;
+            font-size: .72rem; font-weight: 700; color: var(--ink); cursor: pointer; white-space: nowrap;
             padding: .28rem .6rem; border-radius: 9999px;
-            background: rgba(255, 255, 255, .72); border: 1px solid rgba(255, 255, 255, .9);
+            background: var(--chip-bg); border: 1px solid var(--panel-brd);
             transition: transform .12s ease, background .12s ease, box-shadow .12s ease;
         }
-        .theme-chip:hover { transform: translateY(-1px); background: #fff; box-shadow: 0 4px 12px rgba(14, 165, 233, .22); }
-        .theme-chip-active { color: #eafcff; font-weight: 800; background: linear-gradient(180deg, #38bdf8, #0284c7); border-color: rgba(255, 255, 255, .8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 4px 12px rgba(2, 132, 199, .34); }
+        .theme-chip:hover { transform: translateY(-1px); background: var(--panel-strong); box-shadow: 0 4px 12px var(--shadow); }
+        .theme-chip-active { color: var(--on-accent); font-weight: 800; background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 12px var(--shadow); }
 
-        /* ===== 全站主题：深色 slate 面板 → 明亮海面玻璃；文字 → 深海色 ===== */
-        .bg-slate-600, .bg-slate-700, .bg-slate-700\/70,
-        .bg-slate-800, .bg-slate-800\/90, .bg-slate-800\/80, .bg-slate-800\/70, .bg-slate-800\/60,
-        .bg-slate-900, .bg-slate-900\/95, .bg-slate-900\/80, .bg-slate-900\/70, .bg-slate-900\/60, .bg-slate-900\/50, .bg-slate-900\/40,
-        .bg-slate-950, .bg-slate-950\/70 {
-            background-color: rgba(255, 255, 255, .74) !important;
+        /* ===== 全站主题：深色 slate 面板 → 随海边时段变色的海面玻璃；文字 → 主题字色 ===== */
+        .bg-slate-900\/95, .bg-slate-900\/80, .bg-slate-800\/90, .bg-slate-800\/80,
+        .bg-slate-950\/70, .bg-slate-700\/70 {
+            background-color: var(--panel-strong) !important;
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
         }
-        /* 弹窗遮罩：柔和的深海蓝薄雾 */
-        .bg-slate-950\/80 { background-color: rgba(9, 64, 96, .32) !important; }
-        .bg-slate-500\/20 { background-color: rgba(214, 234, 246, .7) !important; }
-        .hover\:bg-slate-500:hover, .hover\:bg-slate-600:hover, .hover\:bg-slate-700:hover, .hover\:bg-slate-800:hover { background-color: rgba(255, 255, 255, .96) !important; }
-        .border-slate-500\/40, .border-slate-600, .border-slate-600\/50, .border-slate-700, .border-slate-700\/80, .border-slate-700\/70, .border-slate-700\/60, .border-slate-700\/50, .border-slate-700\/40, .border-slate-800 { border-color: rgba(56, 130, 172, .3) !important; }
-        .text-slate-100, .text-slate-200 { color: #0b3a58 !important; }
-        .text-slate-300 { color: #16496a !important; }
-        .text-slate-400 { color: #376f92 !important; }
-        .text-slate-500 { color: #4d82a2 !important; }
-        .text-slate-600 { color: #6b93ac !important; }
+        .bg-slate-600, .bg-slate-700, .bg-slate-800, .bg-slate-800\/70, .bg-slate-800\/60,
+        .bg-slate-900, .bg-slate-900\/70, .bg-slate-900\/60, .bg-slate-900\/50, .bg-slate-900\/40,
+        .bg-slate-950 {
+            background-color: var(--panel) !important;
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        }
+        /* 弹窗遮罩：随主题的薄雾 */
+        .bg-slate-950\/80 { background-color: var(--mask) !important; }
+        .bg-slate-500\/20 { background-color: var(--panel-soft) !important; }
+        .hover\:bg-slate-500:hover, .hover\:bg-slate-600:hover, .hover\:bg-slate-700:hover, .hover\:bg-slate-800:hover { background-color: var(--panel-strong) !important; }
+        .border-slate-500\/40, .border-slate-600, .border-slate-600\/50, .border-slate-700, .border-slate-700\/80, .border-slate-700\/70, .border-slate-700\/60, .border-slate-700\/50, .border-slate-700\/40, .border-slate-800 { border-color: var(--line) !important; }
+        .text-slate-100, .text-slate-200 { color: var(--ink) !important; }
+        .text-slate-300 { color: var(--ink) !important; }
+        .text-slate-400 { color: var(--ink-2) !important; }
+        .text-slate-500 { color: var(--ink-3) !important; }
+        .text-slate-600 { color: var(--ink-3) !important; }
+        /* text-slate-900 用在亮色按钮上（如蓝色主按钮），保持深色以保证对比度 */
         .text-slate-900, .text-slate-950 { color: #06304a !important; }
-        /* 白字：普通白字在浅色底上改为深海色；彩色按钮上的白字保持白色 */
-        .text-white, .hover\:text-white:hover { color: #0b3a58 !important; }
+        /* 白字：普通白字改为主题字色（浅色主题为深海色、深色主题为浅色）；彩色按钮上的白字保持白色 */
+        .text-white, .hover\:text-white:hover { color: var(--ink) !important; }
         .text-white[class*="bg-rose-"], .text-white[class*="bg-emerald-"], .text-white[class*="bg-teal-"],
         .text-white[class*="bg-sky-"], .text-white[class*="bg-amber-"], .text-white[class*="bg-cyan-"],
         .text-white[class*="bg-indigo-"], .text-white[class*="bg-purple-"], .text-white[class*="bg-pink-"],
@@ -250,9 +301,9 @@
         .hover\:text-white[class*="hover:bg-rose-"]:hover, .hover\:text-white[class*="hover:bg-emerald-"]:hover,
         .hover\:text-white[class*="hover:bg-teal-"]:hover, .hover\:text-white[class*="hover:bg-sky-"]:hover,
         .hover\:text-white[class*="hover:bg-amber-"]:hover, .hover\:text-white[class*="hover:bg-cyan-"]:hover { color: #ffffff !important; }
-        /* 表单控件：实心浅底 + 深海文字，保证浅色主题下清晰 */
-        input, select, textarea { color: #0b3a58 !important; caret-color: #0284c7; }
-        input::placeholder, textarea::placeholder { color: #7ba4bd !important; }
+        /* 表单控件：主题底 + 主题字色，浅深主题下都清晰 */
+        input, select, textarea { color: var(--ink) !important; caret-color: var(--accent); }
+        input::placeholder, textarea::placeholder { color: var(--ink-3) !important; }
 
         /* 主色（原金色 amber）→ 海面亮蓝 */
         .bg-amber-500 { background-color: #38bdf8 !important; }
@@ -261,14 +312,12 @@
         .bg-amber-700 { background-color: #0284c7 !important; }
         .hover\:bg-amber-400:hover { background-color: #7dd3fc !important; }
         .hover\:bg-amber-500:hover { background-color: #0ea5e9 !important; }
-        .text-amber-500 { color: #0284c7 !important; }
-        .text-amber-400, .text-amber-300 { color: #0369a1 !important; }
-        .text-amber-200 { color: #075985 !important; }
-        .focus\:border-amber-500:focus { border-color: #38bdf8 !important; }
-        .border-amber-500\/30, .border-amber-500\/40, .border-amber-500\/50, .border-amber-700\/60 { border-color: rgba(56, 189, 248, .45) !important; }
-        .bg-amber-950\/30, .bg-amber-950\/40, .bg-amber-950\/50 { background-color: rgba(224, 242, 254, .78) !important; }
-        .from-amber-900\/40 { --tw-gradient-from: rgba(186, 230, 253, .6) !important; }
-        .to-slate-800 { --tw-gradient-to: rgba(224, 242, 254, .35) !important; }
+        .text-amber-500, .text-amber-400, .text-amber-300, .text-amber-200 { color: var(--accent) !important; }
+        .focus\:border-amber-500:focus { border-color: var(--accent) !important; }
+        .border-amber-500\/30, .border-amber-500\/40, .border-amber-500\/50, .border-amber-700\/60 { border-color: var(--accent-soft) !important; }
+        .bg-amber-950\/30, .bg-amber-950\/40, .bg-amber-950\/50 { background-color: var(--panel-soft) !important; }
+        .from-amber-900\/40 { --tw-gradient-from: var(--panel) !important; }
+        .to-slate-800 { --tw-gradient-to: var(--panel) !important; }
         /* 成功色 emerald → 海水青绿 */
         .bg-emerald-500 { background-color: #2dd4bf !important; }
         .bg-emerald-600 { background-color: #14b8a6 !important; }
@@ -350,7 +399,7 @@
         </div>
     </header>
 
-    <!-- 浮动角色气泡容器：访客（天蓝）/ 管理者（青绿）/ 管理员（金色），由 JS 按权限渲染，在屏幕上飘来飘去 -->
+    <!-- 浮动角色气泡容器：访客（青）/ 管理者（湖绿）/ 管理员（海蓝），由 JS 按权限渲染，在屏幕上飘来飘去 -->
     <div id="floating-bubbles"></div>
 
     <!-- 气泡点开后的功能导航面板（底部浮起的玻璃卡片）：保留原导航栏的全部功能按钮 -->
@@ -1687,12 +1736,12 @@
 
         // ===== 浮动角色气泡：访客 / 管理者 / 管理员，都是透明的海水蓝泡泡 =====
         // 访客只看到「访客」一种泡泡；管理者额外看到「管理者」；管理员三种全看到。
-        // 泡泡刻意做得很淡、融入背景海面，仅用由浅到深的蓝色微调区分角色（不显示文字标签）。
+        // 泡泡刻意做得很淡、融入背景海面，用自然的海洋色区分角色（青 / 湖绿 / 海蓝），不显示文字标签。
         // 点开某个气泡 → 在屏幕底部浮起功能面板，内容对应该角色的权限（保留原导航栏全部按钮）。
         const ROLE_DEFS = [
-            { id: 'visitor', label: '访客',   b1: 'rgba(214, 240, 255, .40)', b2: 'rgba(160, 216, 246, .18)', dot: '#9fd8f5', tip: '访客功能菜单' },
-            { id: 'manager', label: '管理者', b1: 'rgba(190, 234, 255, .46)', b2: 'rgba(96, 194, 240, .22)',  dot: '#5cc0ee', tip: '管理者功能菜单' },
-            { id: 'admin',   label: '管理员', b1: 'rgba(162, 224, 255, .52)', b2: 'rgba(46, 160, 220, .28)',  dot: '#1f9fdc', tip: '管理员功能菜单' }
+            { id: 'visitor', label: '访客',   b1: 'rgba(150, 225, 235, .42)', b2: 'rgba(90, 200, 220, .20)',  dot: '#5ecfd6', tip: '访客功能菜单' },
+            { id: 'manager', label: '管理者', b1: 'rgba(150, 232, 212, .44)', b2: 'rgba(80, 205, 178, .22)',  dot: '#43c3a6', tip: '管理者功能菜单' },
+            { id: 'admin',   label: '管理员', b1: 'rgba(152, 204, 250, .50)', b2: 'rgba(72, 150, 230, .28)',  dot: '#3f8fe0', tip: '管理员功能菜单' }
         ];
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
         const roleBubblePos = {};    // 记忆每个气泡的漂浮参数，重绘时不会乱跳
