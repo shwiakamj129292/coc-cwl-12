@@ -61,9 +61,15 @@
         <!-- 页面导航：主界面 + 自定义页面（管理员可无限新增页面，各自可设公开/仅管理员） -->
         <div id="page-nav" class="hidden bg-slate-800/90 border border-slate-700 rounded-xl p-2 shadow flex flex-wrap items-center gap-2"></div>
 
-        <div id="main-view" class="space-y-6">
+        <!-- 主界面默认隐藏：访客一律先进入引导选择页，不默认展示主界面；
+             加载完成后由 applyInitialView() 决定实际显示的视图（管理员仍可看到主界面）。 -->
+        <div id="main-view" class="space-y-6 hidden">
         <!-- 主页面正文（管理员可自定义） -->
         <div id="main-content-block" class="hidden bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed"></div>
+        <!-- 完整网站功能区（筛选/统计/认证符号/部落列表/简报）。
+             这是一组可移动区块：切换视图时会被挂到「主界面」或任一「自定义页面」底部，
+             因此每个自定义页面都具备与主页面一致的完整功能。 -->
+        <div id="signup-section" class="space-y-6">
         <!-- Sync Status & Filter Bar -->
         <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-4 shadow space-y-3">
             <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -111,6 +117,7 @@
                 </button>
             </div>
         </div>
+        </div><!-- /#signup-section -->
         </div><!-- /#main-view -->
 
         <!-- 自定义页面视图（导航切换到具体页面时填充） -->
@@ -2758,9 +2765,12 @@
             if (custom) custom.classList.toggle('hidden', isMain || isPortal);
             if (portal) portal.classList.toggle('hidden', !isPortal);
             renderPageNav();
-            if (isMain) renderClans();
-            else if (isPortal) renderPortal();
-            else renderCustomPage();
+            // 报名功能区（筛选/统计/认证符号/部落列表/简报）是一块可移动内容：
+            // 主界面 / 引导页时挂回主界面，进入自定义页面时由 renderCustomPage 挂到页面底部。
+            const signupSec = document.getElementById('signup-section');
+            if (isPortal) { renderClans(); if (signupSec && main) main.appendChild(signupSec); renderPortal(); }
+            else if (isMain) { renderClans(); if (signupSec && main) main.appendChild(signupSec); }
+            else { renderClans(); renderCustomPage(); }
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
@@ -2832,7 +2842,10 @@
             const portalBtn = (hasPublicPage && currentView !== 'portal')
                 ? `<button onclick="switchView('portal')" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-house"></i>选择页面</button>`
                 : '';
-            const tabs = [{ id: 'main', title: mainLabel, icon: '', access: 'public' }].concat(customPages);
+            // 主界面标签仅管理员可见并保留入口：访客 / 管理者默认从引导页进入各自页面，
+            // 看不到「主界面」（若还没有任何页面，则仍保留主界面作为唯一可用视图）。
+            const showMainTab = isAdmin || !customPages.length;
+            const tabs = (showMainTab ? [{ id: 'main', title: mainLabel, icon: '', access: 'public' }] : []).concat(customPages);
             const tabsHtml = tabs.map(page => {
                 const active = currentView === page.id;
                 const cls = active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-700 text-slate-200 hover:bg-slate-600';
@@ -2856,10 +2869,18 @@
             if (!wrap) return;
             const page = currentPage();
             if (!page) return;
+            // 报名功能区此刻可能正挂在自定义视图里；重绘前先把它挪回主界面「暂存」，
+            // 避免 innerHTML 把它销毁，稍后再挂回本页底部（见函数末尾）。
+            const signupSec = document.getElementById('signup-section');
+            const mainView = document.getElementById('main-view');
+            const stashSignup = () => {
+                if (signupSec && mainView && signupSec.parentElement === wrap) mainView.appendChild(signupSec);
+            };
             // 已开启访问密码且未解锁：只显示解锁入口（此分支不涉及表单输入，无需防打断）。
             if (page.locked) {
                 if (wrap.dataset.lockedPage === page.id) return;
                 wrap.dataset.lockedPage = page.id;
+                stashSignup();
                 wrap.innerHTML = `
                     <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-6 shadow space-y-4 max-w-md mx-auto text-center">
                         <i class="fa-solid fa-lock text-3xl text-amber-400"></i>
@@ -2898,6 +2919,7 @@
             const tools = (ranksBtn || thBtn || recordsBtn || pwBtn)
                 ? `<div class="ml-auto flex flex-wrap items-center gap-2">${ranksBtn}${thBtn}${recordsBtn}${pwBtn}</div>`
                 : '';
+            stashSignup();
             wrap.innerHTML = `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
                     <div class="flex flex-wrap items-center gap-2">
@@ -2912,6 +2934,8 @@
                     ${renderPageItems(page)}
                 </div>
             `;
+            // 把完整报名功能区挂到本页底部，使每个自定义页面都具备与主页面一致的完整功能。
+            if (signupSec) wrap.appendChild(signupSec);
         }
 
         // 解锁受密码保护的页面：校验成功后把令牌缓存到本机并刷新。
