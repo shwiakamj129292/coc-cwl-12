@@ -53,3 +53,11 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8")
   .replace('<link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet">', "")
   .replace("</head>", `${bundledStyles}\n</head>`);
 fs.writeFileSync(path.join(dist, "index.html"), html);
+
+// 静态直发文件（robots.txt / sitemap.xml 等）：原样拷进 dist，Worker 对含 "." 的路径直连静态资源。
+const publicSrc = path.join(root, "public");
+if (fs.existsSync(publicSrc)) {
+  for (const name of fs.readdirSync(publicSrc)) {
+    fs.copyFileSync(path.join(publicSrc, name), path.join(dist, name));
+  }
+}

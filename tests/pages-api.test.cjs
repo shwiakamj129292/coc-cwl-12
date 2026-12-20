@@ -108,7 +108,14 @@ test("Worker serves built assets instead of rewriting them to index.html", async
 
   const homeResponse = await worker.fetch(new Request("https://signup.test/"), env);
   assert.equal(await homeResponse.text(), "/index.html");
-  assert.deepEqual(requestedPaths, ["/assets/app.css", "/index.html"]);
+
+  // robots.txt / sitemap.xml 含 "."，应直连静态资源而不是被改写成 index.html。
+  const robotsResponse = await worker.fetch(new Request("https://signup.test/robots.txt"), env);
+  assert.equal(await robotsResponse.text(), "/robots.txt");
+  const sitemapResponse = await worker.fetch(new Request("https://signup.test/sitemap.xml"), env);
+  assert.equal(await sitemapResponse.text(), "/sitemap.xml");
+
+  assert.deepEqual(requestedPaths, ["/assets/app.css", "/index.html", "/robots.txt", "/sitemap.xml"]);
 });
 
 test("Pages API seeds data, enforces ownership and capacity, and archives reset", async () => {
