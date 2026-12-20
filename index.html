@@ -1385,6 +1385,8 @@
                     renderManagerPanel();
                     renderClans();
                     await fetchState(true);
+                    // 管理者登入后优先进入其被分配的页面。
+                    applyInitialView();
                     alert('验证成功，已进入管理端。');
                 } else {
                     // 管理员登录：用户名留空，凭管理员密码进入。
@@ -3454,6 +3456,9 @@
 
             // 3. 拉取权威状态
             await fetchState(false);
+
+            // 3.5 应用默认首页：管理者优先进入其被分配的页面；访客按管理员设置的默认首页。
+            applyInitialView();
 
             // 4. 轮询最新版本（仅页面可见时）
             setInterval(() => {
