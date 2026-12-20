@@ -1023,6 +1023,50 @@
         <button type="button" onclick="toggleTextEditMode(false)" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-1 rounded-lg font-bold">完成</button>
     </div>
 
+    <!-- 自助建页（任何人）：创建一个自己的页面，并自动获得该页面的管理者账号 -->
+    <div id="self-serve-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[75] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-wand-magic-sparkles"></i> 创建我的页面</h3>
+                <button type="button" onclick="closeSelfServeModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">给自己开一个独立页面，并自动获得该页面的管理者账号。用途随你定：报名、记录游戏进度、收集信息……登录后即可在「本页设置」里改成任意用途、换字体。</p>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">页面标题：</label>
+                <input type="text" id="self-serve-title" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="例如：我的企划 / 游玩记录 / 新人报名">
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">顶部小字说明（可选）：</label>
+                    <input type="text" id="self-serve-subtitle" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="可留空">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">图标（可选）：</label>
+                    <input type="text" id="self-serve-icon" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500" placeholder="如 fa-solid fa-star 或 🎮">
+                </div>
+            </div>
+            <div class="border-t border-slate-800 pt-3 space-y-3">
+                <p class="text-xs font-medium text-slate-300">本页管理者账号（用来登录管理你这一页）</p>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">用户名（可留空，由系统生成）：</label>
+                    <input type="text" id="self-serve-username" autocomplete="off" spellcheck="false" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="留空则自动分配一个用户名">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">密码（6 至 128 位）：</label>
+                    <input type="password" id="self-serve-password" autocomplete="new-password" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="自己设置，务必记住">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">确认密码：</label>
+                    <input type="password" id="self-serve-confirm" autocomplete="new-password" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="再次输入密码">
+                </div>
+            </div>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="closeSelfServeModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" id="self-serve-submit" onclick="submitSelfServe()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">创建并登录</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 自定义页面管理（管理员）：列出全部页面，可新增/编辑/删除 -->
     <div id="page-manager-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl">
@@ -1030,7 +1074,11 @@
                 <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-table-columns"></i> 页面管理</h3>
                 <button type="button" onclick="closePageManagerModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">在主界面之外无限新增页面：可设为「公开」或「仅管理员」可见。每个页面拥有完全独立的段位 / 本数 / 记录功能，互不影响，也不会改动主页面。</p>
+            <p class="text-xs text-slate-400">在主界面之外无限新增页面：可设为「公开」或「仅管理员」可见。每个页面拥有完全独立的段位 / 本数 / 记录 / 字体功能，互不影响，也不会改动主页面。</p>
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-200 bg-slate-800/60 border border-slate-700 rounded-xl px-3 py-2">
+                <input type="checkbox" id="self-serve-toggle" onchange="toggleSelfServe(this.checked)" class="accent-amber-500">
+                允许访客「自助建页」（任何人可创建自己的页面并自动获得该页管理者账号）
+            </label>
             <div id="page-manager-list" class="space-y-2 max-h-[45vh] overflow-y-auto"></div>
             <div class="flex space-x-3 pt-2">
                 <button type="button" onclick="openPageEditModal('')" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow"><i class="fa-solid fa-plus mr-1"></i>新增页面</button>
@@ -1068,6 +1116,46 @@
             <div>
                 <label class="block text-xs font-medium text-slate-300 mb-1">页面正文（可选）：</label>
                 <textarea id="page-edit-content" rows="5" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="可填写说明、规则、公告等；换行会原样保留，网址会自动变成可点击链接。"></textarea>
+            </div>
+            <!-- 数据填报表：把本页改造成任意用途的记录表 / 收集表（自定义字段）。 -->
+            <div class="border-t border-slate-800 pt-3 space-y-3">
+                <label class="flex items-center gap-2 text-xs font-medium text-slate-200">
+                    <input type="checkbox" id="page-edit-form-enabled" onchange="togglePageFormOptions()" class="accent-amber-500">
+                    开启「数据填报表」（用来记录游戏进度 / 收集信息等；不开启则本页只做报名登记）
+                </label>
+                <div id="page-form-options" class="space-y-3 hidden">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">谁能提交：</label>
+                        <select id="page-edit-submit-access" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                            <option value="public">所有人可提交</option>
+                            <option value="admin">仅管理员与管理者可提交</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-400">自定义字段（最多 20 个）</span>
+                        <button type="button" onclick="addPageFieldRow('page-edit-fields')" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition"><i class="fa-solid fa-plus mr-1"></i> 添加字段</button>
+                    </div>
+                    <div id="page-edit-fields" class="space-y-2 max-h-[30vh] overflow-y-auto pr-1"></div>
+                </div>
+            </div>
+            <!-- 本页字体：留空则跟随全站字体设置。 -->
+            <div class="border-t border-slate-800 pt-3 space-y-3">
+                <p class="text-xs font-medium text-slate-300">本页字体（留空 = 跟随全站字体设置）</p>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">字体名 / 字体栈：</label>
+                    <input type="text" id="page-edit-font-family" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500" placeholder='留空跟随全站；例如 KaiTi 或 "Noto Sans SC", sans-serif'>
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">字号缩放：</label>
+                    <select id="page-edit-font-scale" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+                        <option value="">跟随全站</option>
+                        <option value="0.9">0.9 倍</option>
+                        <option value="1">1 倍</option>
+                        <option value="1.1">1.1 倍</option>
+                        <option value="1.25">1.25 倍</option>
+                        <option value="1.5">1.5 倍</option>
+                    </select>
+                </div>
             </div>
             <div class="border-t border-slate-800 pt-3 space-y-3">
                 <label class="flex items-center gap-2 text-xs font-medium text-slate-200">
@@ -1263,6 +1351,10 @@
         let editingPageId = '';
         // 默认首页：管理员可指定某个自定义页面作为访客 / 管理者登入后默认进入的页面（空字符串 = 主界面）。
         let defaultPageId = '';
+        // 自助建页开关（缺省开启）：管理员可一键关闭，访客端据此隐藏「创建我的页面」入口。
+        let selfServeEnabled = true;
+        // 本页记录：当前正在编辑的记录（空字符串 = 新增）。
+        let pageItemEditing = { pageId: '', itemId: '' };
         // 页面访问密码解锁令牌：{ 页面id: 令牌 }，仅保存在本机。
         let pageUnlockTokens = {};
         let editingPasswordPageId = '';
@@ -1403,6 +1495,7 @@
             rankOptions = Array.isArray(data.rankOptions) && data.rankOptions.length ? data.rankOptions : rankOptions;
             clans = Array.isArray(data.clans) ? data.clans : [];
             defaultPageId = data.defaultPageId || '';
+            selfServeEnabled = data.selfServeEnabled !== false;
             rev = data.rev;
             saveStateCache();
         }
@@ -1586,9 +1679,11 @@
         // 也能稳定跟随切换——避免出现「改了字体但页面看起来没变」的情况。
         function applyFontSettings() {
             const root = document.documentElement;
-            const scale = parseFloat(systemMeta.fontScale);
+            // 自定义页面可自带字体：进入某页时优先用该页的字体，留空则回落到全站字体设置。
+            const page = currentPage();
+            const family = String((page && page.fontFamily) || systemMeta.fontFamily || '').trim();
+            const scale = parseFloat((page && page.fontScale) || systemMeta.fontScale);
             root.style.fontSize = (Number.isFinite(scale) && scale > 0 ? 16 * scale : 16) + 'px';
-            const family = String(systemMeta.fontFamily || '').trim();
             if (family) {
                 root.style.setProperty('font-family', family, 'important');
                 document.body.style.setProperty('font-family', family, 'important');
@@ -1724,6 +1819,9 @@
                 barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报',
                     { primary: true, dataT: 'export.button.header', title: '把本页报名生成一段可复制的群简报' })
             ];
+            // 自助建页：任何人都能给自己开一个页面（管理员可一键关闭）。
+            if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
+                { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
             if (isManager) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
             else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '管理员登录'));
             actions.innerHTML = actionBtns.join('');
@@ -1743,6 +1841,8 @@
             if (asManager) {
                 pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
                 if (page && canManagePage(page)) {
+                    // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（管理员与页面管理者均可改）。
+                    pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
                     if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
                     if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
                     if (page.canManageClans) pageToolBtns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
@@ -2146,6 +2246,70 @@
             renderClans();
             await fetchState(true);
             alert('已退出管理模式。');
+        }
+
+        // ===== 自助建页：任何人给自己开一个页面，并自动获得该页管理者账号 =====
+        function openSelfServeModal() {
+            ['self-serve-title', 'self-serve-subtitle', 'self-serve-icon', 'self-serve-username', 'self-serve-password', 'self-serve-confirm']
+                .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+            document.getElementById('self-serve-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('self-serve-title').focus(), 50);
+        }
+        function closeSelfServeModal() { document.getElementById('self-serve-modal').classList.add('hidden'); }
+        async function submitSelfServe() {
+            const title = document.getElementById('self-serve-title').value.trim();
+            const password = document.getElementById('self-serve-password').value;
+            const confirm = document.getElementById('self-serve-confirm').value;
+            if (!title) { alert('请填写页面标题。'); return; }
+            if (password.length < 6 || password.length > 128) { alert('密码需为 6 至 128 个字符。'); return; }
+            if (password !== confirm) { alert('两次输入的密码不一致。'); return; }
+            const btn = document.getElementById('self-serve-submit');
+            if (btn) { btn.disabled = true; btn.textContent = '创建中...'; }
+            try {
+                const data = await api('/api/pages/self-serve', {
+                    method: 'POST',
+                    body: {
+                        title,
+                        subtitle: document.getElementById('self-serve-subtitle').value.trim(),
+                        icon: document.getElementById('self-serve-icon').value.trim(),
+                        managerName: document.getElementById('self-serve-username').value.trim(),
+                        managerPassword: password
+                    }
+                });
+                // 创建成功后直接以「本页管理者」身份登录：与管理者登录 / 管理员登录完全一致地切换登录态。
+                adminToken = '';
+                isAdmin = false;
+                isManager = true;
+                managerToken = data.managerToken;
+                managerInfo = data.manager || null;
+                managerPerms = (data.manager && Array.isArray(data.manager.permissions)) ? data.manager.permissions : [];
+                managerPages = (data.manager && Array.isArray(data.manager.pageIds)) ? data.manager.pageIds : [];
+                try { localStorage.setItem(MANAGER_TOKEN_KEY, managerToken); localStorage.removeItem(ADMIN_TOKEN_KEY); } catch (e) {}
+                closeSelfServeModal();
+                renderSystemMeta();
+                renderManagerPanel();
+                renderClans();
+                await fetchState(true);
+                if (data.pageId) switchView(data.pageId);
+                alert(`已创建页面「${data.pageTitle}」。\n你的管理者用户名：${data.managerName}\n请务必记住用户名和密码，日后可用它登录管理这一页。`);
+            } catch (e) {
+                alert('创建失败：' + ((e.data && e.data.error) || e.message));
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '创建并登录'; }
+            }
+        }
+
+        // 管理员开关：一键开放 / 关闭访客自助建页。
+        async function toggleSelfServe(checked) {
+            if (!isAdmin) { renderPageManagerList(); return; }
+            try {
+                await api('/api/settings', { method: 'PUT', auth: true, body: { selfServeEnabled: !!checked } });
+                selfServeEnabled = !!checked;
+                renderManagerPanel();
+            } catch (e) {
+                alert('保存失败：' + ((e.data && e.data.error) || e.message));
+                renderPageManagerList();
+            }
         }
 
         // ===== 管理者：修改自己的用户名 / 密码 =====
@@ -3254,6 +3418,8 @@
             const portal = document.getElementById('portal-view');
             const isMain = view === 'main';
             const isPortal = view === 'portal';
+            // 进入 / 离开自定义页面时重新套用字体：本页可自带字体，留空则回落全站设置。
+            applyFontSettings();
             if (main) main.classList.toggle('hidden', !isMain);
             if (custom) custom.classList.toggle('hidden', isMain || isPortal);
             if (portal) portal.classList.toggle('hidden', !isPortal);
@@ -3685,6 +3851,8 @@
         function renderPageManagerList() {
             const box = document.getElementById('page-manager-list');
             if (!box) return;
+            const ssToggle = document.getElementById('self-serve-toggle');
+            if (ssToggle) ssToggle.checked = !!selfServeEnabled;
             if (!customPages.length) {
                 box.innerHTML = '<p class="text-xs text-slate-500">还没有自定义页面，点击下方「新增页面」创建。</p>';
                 return;
@@ -3702,17 +3870,31 @@
                 </div>`).join('');
         }
         function openPageEditModal(id) {
-            if (!isAdmin) return;
+            // 管理员可编辑任意页面；页面管理者仅能编辑自己被分配到的那一页（服务端同样会强制校验）。
             editingPageId = id || '';
             const page = id ? customPages.find(p => p.id === id) : null;
+            if (!isAdmin && !(page && canManagePage(page))) return;
             document.getElementById('page-edit-title').innerHTML = page
                 ? '<i class="fa-solid fa-pen-to-square"></i> 编辑页面'
                 : '<i class="fa-solid fa-plus"></i> 新增页面';
             document.getElementById('page-edit-name').value = page ? page.title : '';
             document.getElementById('page-edit-subtitle').value = page ? (page.subtitle || '') : '';
             document.getElementById('page-edit-icon').value = page ? (page.icon || '') : '';
-            document.getElementById('page-edit-access').value = page ? page.access : 'public';
+            // 访问可见性仅管理员可改；管理者的页面固定为「公开」，避免自己把自己的页藏起来。
+            const accessEl = document.getElementById('page-edit-access');
+            accessEl.value = page ? page.access : 'public';
+            if (!isAdmin) accessEl.value = 'public';
+            accessEl.disabled = !isAdmin;
             document.getElementById('page-edit-content').value = page ? (page.content || '') : '';
+            // 数据填报表：字段自定义。
+            const formEnabled = page ? !!page.formEnabled : false;
+            document.getElementById('page-edit-form-enabled').checked = formEnabled;
+            document.getElementById('page-edit-submit-access').value = page ? (page.submitAccess || 'public') : 'public';
+            renderPageFieldRows(document.getElementById('page-edit-fields'), page && Array.isArray(page.fields) ? page.fields : []);
+            togglePageFormOptions();
+            // 本页字体：留空 = 跟随全站。
+            document.getElementById('page-edit-font-family').value = page ? (page.fontFamily || '') : '';
+            document.getElementById('page-edit-font-scale').value = page ? (page.fontScale || '') : '';
             document.getElementById('page-edit-pwd-enabled').checked = page ? !!page.passwordEnabled : false;
             document.getElementById('page-edit-pwd-value').value = '';
             togglePagePwdOptions();
@@ -3727,16 +3909,81 @@
             const on = document.getElementById('page-edit-pwd-enabled').checked;
             document.getElementById('page-pwd-options').classList.toggle('hidden', !on);
         }
+        // 数据填报表：勾选后才显示「提交权限 + 自定义字段」。
+        function togglePageFormOptions() {
+            const on = document.getElementById('page-edit-form-enabled').checked;
+            document.getElementById('page-form-options').classList.toggle('hidden', !on);
+        }
+        // 把一组字段渲染成可编辑行（label / 类型 / 下拉选项）。
+        function renderPageFieldRows(box, fields) {
+            if (!box) return;
+            box.innerHTML = '';
+            (fields || []).forEach(f => addPageFieldRow('page-edit-fields', f));
+        }
+        // 追加一行字段编辑：label + 类型下拉 + （下拉类型时）选项输入。
+        function addPageFieldRow(containerId, field) {
+            const box = document.getElementById(containerId);
+            if (!box) return;
+            if (box.children.length >= 20) { alert('字段最多 20 个。'); return; }
+            const f = field || {};
+            const row = document.createElement('div');
+            row.className = 'paf-row flex flex-col gap-1 bg-slate-800/70 border border-slate-700 rounded-xl px-2.5 py-2';
+            row.innerHTML = `
+                <div class="flex items-center gap-2">
+                    <input type="text" data-role="label" class="paf-label flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" placeholder="字段名，如 游戏昵称" value="${escapeAttr(f.label || '')}">
+                    <select data-role="type" onchange="onPageFieldTypeChange(this)" class="paf-type bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
+                        <option value="text">单行文本</option>
+                        <option value="textarea">多行文本</option>
+                        <option value="number">数字</option>
+                        <option value="select">下拉选择</option>
+                    </select>
+                    <button type="button" onclick="this.closest('.paf-row').remove()" class="text-rose-400 hover:text-rose-300 px-1" title="删除字段"><i class="fa-solid fa-trash-can"></i></button>
+                </div>
+                <input type="text" data-role="options" class="paf-options bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 ${f.type === 'select' ? '' : 'hidden'}" placeholder="下拉选项，用英文逗号分隔，如 A,B,C" value="${escapeAttr(Array.isArray(f.options) ? f.options.join(',') : '')}">`;
+            box.appendChild(row);
+            const typeSel = row.querySelector('.paf-type');
+            if (typeSel) typeSel.value = f.type || 'text';
+            onPageFieldTypeChange(typeSel);
+        }
+        // 切换字段类型：只有「下拉选择」才显示选项输入。
+        function onPageFieldTypeChange(sel) {
+            const row = sel.closest('.paf-row');
+            if (!row) return;
+            const opt = row.querySelector('.paf-options');
+            if (opt) opt.classList.toggle('hidden', sel.value !== 'select');
+        }
+        // 收集字段编辑行 → 提交给后端的 fields 数组。
+        function collectPageFieldRows(containerId) {
+            const box = document.getElementById(containerId);
+            if (!box) return [];
+            const out = [];
+            box.querySelectorAll('.paf-row').forEach(row => {
+                const label = (row.querySelector('.paf-label').value || '').trim();
+                const type = row.querySelector('.paf-type').value;
+                const optionsRaw = (row.querySelector('.paf-options').value || '').trim();
+                if (!label) return;
+                const field = { label, type: ['text', 'textarea', 'number', 'select'].includes(type) ? type : 'text' };
+                if (field.type === 'select') {
+                    field.options = optionsRaw.split(',').map(s => s.trim()).filter(Boolean);
+                }
+                out.push(field);
+            });
+            return out;
+        }
         async function savePage() {
-            if (!isAdmin) return;
             const title = document.getElementById('page-edit-name').value.trim();
             if (!title) { alert('请填写页面标题。'); return; }
             const body = {
                 title,
                 subtitle: document.getElementById('page-edit-subtitle').value.trim(),
                 icon: document.getElementById('page-edit-icon').value.trim(),
-                access: document.getElementById('page-edit-access').value,
+                access: isAdmin ? document.getElementById('page-edit-access').value : 'public',
                 content: document.getElementById('page-edit-content').value,
+                formEnabled: document.getElementById('page-edit-form-enabled').checked,
+                submitAccess: document.getElementById('page-edit-submit-access').value,
+                fields: collectPageFieldRows('page-edit-fields'),
+                fontFamily: document.getElementById('page-edit-font-family').value.trim(),
+                fontScale: document.getElementById('page-edit-font-scale').value,
                 pagePasswordEnabled: document.getElementById('page-edit-pwd-enabled').checked,
                 pagePassword: document.getElementById('page-edit-pwd-value').value
             };

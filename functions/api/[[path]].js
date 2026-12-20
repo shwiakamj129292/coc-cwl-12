@@ -22,9 +22,8 @@ const FONT_SCALE_VALUES = new Set(["0.9", "1", "1.1", "1.25", "1.5"]);
 // 限制条目数与单条长度，避免被写入超大数据。
 const MAX_TEXT_ENTRIES = 400;
 const MAX_TEXT_VALUE = 500;
-// 自定义页面：主界面之外可无限新增页面，每页可设为「公开」或「仅管理员」。
+// 自定义页面：主界面之外可无限新增页面（不设数量上限），每页可设为「公开」或「仅管理员」。
 // 页内可选开启“数据填报表”，用于外人报名、填报表、记录游玩状态等。
-const MAX_PAGES = 100;
 const MAX_PAGE_TITLE = 60;
 // 主页面导航名称上限。
 const MAX_NAV_LABEL = 16;
@@ -48,9 +47,14 @@ const PAGE_PASSWORD_MIN = 4;
 const PAGE_PASSWORD_MAX = 64;
 // 解锁令牌有效期 7 天，过期需重新输入页面访问密码。
 const PAGE_UNLOCK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// 自助建页：任何人可为自己创建一个页面，并自动获得该页面的管理者账号（用户名 + 密码）。
+// 只做「IP 限流」防刷，不设页面数 / 管理者数上限。
+const SELF_SERVE_RATE_LIMIT = 3;
+const SELF_SERVE_RATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+// settings 键：管理员可一键关闭自助建页（值为 '0' 时关闭，其余或缺省视为开启）。
+const SELF_SERVE_SETTING_KEY = "selfServeEnabled";
 // 管理者（次级管理员）：管理员创建、可登入，但权限受限于被授权的页面与操作。
 // 用户名由系统随机生成（管理者可自行修改），密码由管理员设置（管理者可自行修改）。
-const MAX_MANAGERS = 30;
 const MAX_MANAGER_NAME = 24;
 const MANAGER_PASSWORD_MIN = 6;
 const MANAGER_PASSWORD_MAX = 128;
@@ -284,7 +288,7 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者（次级管理员）：由管理员创建、可登入，但权限受限于被分配的页面与操作。
@@ -315,6 +319,9 @@ async function ensureSchema(db) {
     "ALTER TABLE custom_pages ADD COLUMN th_options TEXT NOT NULL DEFAULT '[]'",
     // 页面副标题（顶部大标题下的小字说明）：各页独立，旧库补列。
     "ALTER TABLE custom_pages ADD COLUMN subtitle TEXT NOT NULL DEFAULT ''",
+    // 本页字体（0011）：各页可自定义字体栈与字号；留空表示跟随全站字体设置。
+    "ALTER TABLE custom_pages ADD COLUMN font_family TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE custom_pages ADD COLUMN font_scale TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
     "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)"
@@ -1332,7 +1339,11 @@ function normalizePageInput(body, existing) {
   const fields = body.fields != null ? sanitizePageFields(body.fields) : parsePageFields(base.fields);
   const ranks = body.ranks != null ? sanitizeRanks(body.ranks) : parseRanks(base.rank_options);
   const thOptions = body.thOptions != null ? sanitizeThOptions(body.thOptions) : parseThOptions(base.th_options);
-  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions };
+  // 本页字体：留空表示跟随全站字体设置（''）。font_scale 仅接受白名单值。
+  const fontFamily = String(body.fontFamily != null ? body.fontFamily : base.font_family || "").trim().slice(0, 160);
+  const fontScaleRaw = String(body.fontScale != null ? body.fontScale : base.font_scale || "");
+  const fontScale = FONT_SCALE_VALUES.has(fontScaleRaw) ? fontScaleRaw : "";
+  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -1480,6 +1491,9 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       fields: locked ? [] : parsePageFields(page.fields),
       ranks: locked ? [] : parseRanks(page.rank_options),
       thOptions: locked ? [] : parseThOptions(page.th_options),
+      // 本页字体（留空 = 跟随全站）。锁定页不返回，避免泄露页面自定义。
+      fontFamily: locked ? "" : String(page.font_family || ""),
+      fontScale: locked ? "" : String(page.font_scale || ""),
       canSubmit,
       canDelete: canManageItems,
       canEditItems: canManageItems,
@@ -1542,7 +1556,7 @@ async function buildState(db, request) {
   }
   const canSeeOwners = !!token || !!(manager && managerPermissionsOf(manager).includes("manage_clans"));
   const [settings, clanRows, entryRows] = await Promise.all([
-    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId')"),
+    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId', 'selfServeEnabled')"),
     all(db, "SELECT * FROM clans WHERE page_id = ? ORDER BY sort ASC", MAIN_PAGE_ID),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
@@ -1574,6 +1588,8 @@ async function buildState(db, request) {
       fontScale: setting.fontScale || "1",
       texts: parseTexts(setting.texts)
     },
+    // 自助建页开关（缺省视为开启）：管理员可一键关闭，访客端据此隐藏入口。
+    selfServeEnabled: setting.selfServeEnabled !== "0",
     defaultPageId: setting.defaultPageId || "",
     rankOptions: JSON.parse(setting.rankOptions || "[]"),
     clans: clanRows.map(clan => {
@@ -1774,10 +1790,7 @@ async function listManagers(db) {
 
 async function createManager(request, env) {
   const db = env.DB;
-  const count = await first(db, "SELECT COUNT(*) AS n FROM managers");
-  if (Number(count.n) >= MAX_MANAGERS) {
-    return json({ error: `管理者数量已达上限（${MAX_MANAGERS}）` }, 409);
-  }
+  // 管理者数量不设上限：管理员可无限新增管理者账号。
   const body = await readJson(request);
   const password = String(body.password || "");
   if (password.length < MANAGER_PASSWORD_MIN || password.length > MANAGER_PASSWORD_MAX) {
@@ -2152,18 +2165,18 @@ async function handle(request, env) {
       if (!page.thOptions.length) page.thOptions = DEFAULT_PAGE_TH_OPTIONS.slice();
       const pw = await resolvePagePassword(env, body, null);
       if (pw.error) return json({ error: pw.error }, 400);
-      const count = await first(db, "SELECT COUNT(*) AS n FROM custom_pages");
-      if (Number(count.n) >= MAX_PAGES) return json({ error: `页面数量已达上限（${MAX_PAGES}）` }, 409);
+      // 页面数量不设上限：管理员可无限新增自定义页面。
       const id = `page_${randomHex(8)}`;
       const sortRow = await first(db, "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM custom_pages");
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
-          pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions), Date.now()
+          pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions),
+          page.fontFamily, page.fontScale, Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, "管理员", ADMIN_LOG_TOKEN),
         revStatement(db)
@@ -2171,6 +2184,77 @@ async function handle(request, env) {
       return json({ ok: true, id });
     }
     return json({ error: "method" }, 405);
+  }
+
+  // 自助建页：任何人可为自己创建一个页面，并自动获得该页面的管理者账号（用户名 + 密码）。
+  // 不设页面数 / 管理者数上限（人数不限），只做 IP 限流防刷；管理员可在「页面管理」里一键关闭。
+  if (path === "/api/pages/self-serve") {
+    if (method !== "POST") return json({ error: "method" }, 405);
+    const flag = await first(db, "SELECT value FROM settings WHERE key = ?", SELF_SERVE_SETTING_KEY);
+    if (flag && flag.value === "0") return json({ error: "管理员已暂时关闭自助建页" }, 403);
+    const rate = await checkRateLimit(db, request, "selfserve", SELF_SERVE_RATE_LIMIT, SELF_SERVE_RATE_WINDOW_MS);
+    if (rate.exceeded) return json({ error: "今天创建页面的次数已达上限，请明天再试" }, 429);
+    const body = await readJson(request);
+    const password = String(body.managerPassword || "");
+    if (password.length < MANAGER_PASSWORD_MIN || password.length > MANAGER_PASSWORD_MAX) {
+      return json({ error: `登录密码需为 ${MANAGER_PASSWORD_MIN} 至 ${MANAGER_PASSWORD_MAX} 个字符` }, 400);
+    }
+    // 自助创建的页面一律「公开」，避免误设为仅管理员后自己（非管理员身份）也看不到。
+    const page = normalizePageInput(Object.assign({}, body, { access: "public" }), null);
+    if (page.error) return json({ error: page.error }, 400);
+    // 未自选段位 / 本数时，默认复制一份全局段位库与主界面本数，作为本页起点。
+    if (!page.ranks.length) {
+      try {
+        const rankRow = await first(db, "SELECT value FROM settings WHERE key = 'rankOptions'");
+        page.ranks = parseRanks(rankRow && rankRow.value);
+      } catch (error) { /* 段位库读取失败时留空，页面仍可自行添加 */ }
+    }
+    if (!page.thOptions.length) page.thOptions = DEFAULT_PAGE_TH_OPTIONS.slice();
+    let managerName = String(body.managerName || "").trim().slice(0, MAX_MANAGER_NAME);
+    if (managerName && await first(db, "SELECT id FROM managers WHERE name = ?", managerName)) {
+      return json({ error: "该用户名已被占用，请换一个" }, 409);
+    }
+    if (!managerName) managerName = await uniqueManagerName(db);
+    const now = Date.now();
+    const id = `page_${randomHex(8)}`;
+    const managerId = `mgr_${randomHex(8)}`;
+    const tag = `${MANAGER_TAG_PREFIX}${randomHex(3).toUpperCase()}`;
+    const sortRow = await first(db, "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM custom_pages");
+    const hash = await hashPassword(password, null, passwordIterations(env));
+    const enc = await encryptManagerPassword(db, password);
+    const sessionToken = randomHex(24);
+    await batch(db, [
+      stmt(
+        db,
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?)",
+        id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
+        page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
+        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, now
+      ),
+      stmt(
+        db,
+        "INSERT INTO managers(id, name, password_hash, password_enc, tag, permissions, page_ids, created_at, updated_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        managerId, managerName, hash, enc, tag, JSON.stringify(DEFAULT_MANAGER_PERMISSIONS), JSON.stringify([id]), now, now
+      ),
+      stmt(db, "INSERT INTO manager_sessions(token, manager_id, created_at, expires_at) VALUES(?, ?, ?, ?)",
+        sessionToken, managerId, now, now + ADMIN_SESSION_MS),
+      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'ADD', '自定义页面', ?, '管理者', ?)",
+        now, `自助创建页面：${page.title}`, tag),
+      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'ADD', '管理者', ?, '访客', ?)",
+        now, `自助注册管理者「${managerName}」（${tag}）`, "自助建页"),
+      revStatement(db)
+    ]);
+    await recordLoginRecord(db, request, { kind: "manager", success: 1, detail: `自助创建页面「${page.title}」并注册管理者「${managerName}」` });
+    return json({
+      ok: true,
+      pageId: id,
+      pageTitle: page.title,
+      managerName,
+      managerToken: sessionToken,
+      manager: { id: managerId, name: managerName, permissions: DEFAULT_MANAGER_PERMISSIONS, pageIds: [id] }
+    });
   }
 
   // 页面内数据填报（报名 / 填报表 / 记录游玩状态等）。
@@ -2388,33 +2472,46 @@ async function handle(request, env) {
     return json({ ok: true, thOptions: list });
   }
 
-  // 页面配置的编辑 / 删除（仅管理员）。
+  // 页面配置的编辑 / 删除：编辑可由管理员或「被分配到本页面的管理者」操作；
+  // 删除仍仅限管理员（防止管理者误删整页）。服务端强制校验 assigned，管理者无法越权改他人页面。
   const pageMatch = /^\/api\/pages\/([^/]+)$/.exec(path);
   if (pageMatch) {
     const pageId = decodePathPart(pageMatch[1]);
-    const token = await adminToken(request, db);
-    if (!token) return json({ error: "需要管理员权限" }, 403);
+    const isAdmin = !!(await adminToken(request, db));
+    const manager = isAdmin ? null : await managerSession(request, db);
+    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
     const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
     if (!page) return json({ error: "页面不存在" }, 404);
     if (method === "PUT") {
+      if (!isAdmin && !assigned) return json({ error: "需要管理员权限" }, 403);
       const body = await readJson(request);
       const next = normalizePageInput(body, page);
       if (next.error) return json({ error: next.error }, 400);
       const pw = await resolvePagePassword(env, body, page);
       if (pw.error) return json({ error: pw.error }, 400);
+      const operator = isAdmin ? "管理员" : "管理者";
+      const logToken = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ? WHERE id = ?",
           next.title, next.subtitle, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
-          JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions), pageId
+          JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions),
+          next.fontFamily, next.fontScale, pageId
         ),
-        logStatement(db, "EDIT", "自定义页面", `更新页面：${next.title}（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`, "管理员", ADMIN_LOG_TOKEN),
+        stmt(
+          db,
+          "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
+          Date.now(), `页面：${next.title}`,
+          `更新本页设置（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`,
+          operator, logToken
+        ),
         revStatement(db)
       ]);
       return json({ ok: true });
     }
     if (method === "DELETE") {
+      if (!isAdmin) return json({ error: "需要管理员权限" }, 403);
       const removed = await first(db, "SELECT COUNT(*) AS n FROM page_items WHERE page_id = ?", pageId);
       await batch(db, [
         stmt(db, "DELETE FROM page_items WHERE page_id = ?", pageId),
@@ -2849,6 +2946,11 @@ async function handle(request, env) {
     if (Object.prototype.hasOwnProperty.call(body, "mainContent")) {
       updates.push(["mainContent", String(body.mainContent || "").slice(0, MAX_PAGE_CONTENT)]);
       labels.push("主页面正文");
+    }
+    // 自助建页开关：管理员可一键开放 / 关闭访客自助创建页面与管理者账号。
+    if (Object.prototype.hasOwnProperty.call(body, "selfServeEnabled")) {
+      updates.push([SELF_SERVE_SETTING_KEY, body.selfServeEnabled ? "1" : "0"]);
+      labels.push(body.selfServeEnabled ? "开启自助建页" : "关闭自助建页");
     }
     // 默认首页：设为一个自定义页面 id（空字符串 = 主界面）。
     if (Object.prototype.hasOwnProperty.call(body, "defaultPageId")) {

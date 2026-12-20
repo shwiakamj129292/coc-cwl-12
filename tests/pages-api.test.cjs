@@ -1594,7 +1594,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
 test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
   const { onRequest } = await import(workerUrl);
   // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
-  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
   const created = await readJson(await runApi(onRequest, env, "/api/pages", {
@@ -1618,6 +1618,57 @@ test("Worker self-creates custom page tables when the 0005 migration was not run
     body: JSON.stringify({ data: { f0: "自愈填报" } })
   });
   assert.equal(response.status, 200, "自动补建的表应能写入填报数据");
+});
+
+test("self-serve: anyone can create a page and gets its page-scoped manager account", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "selfserve-admin-password" };
+
+  const created = await readJson(await runApi(onRequest, env, "/api/pages/self-serve", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "9.9.9.1" },
+    body: JSON.stringify({ title: "我的游玩记录", managerName: "小明", managerPassword: "my-pass-123" })
+  }));
+  assert.match(created.pageId, /^page_/, "应创建出一个新页面");
+  assert.equal(created.managerName, "小明");
+  assert.ok(created.managerToken, "应返回该页管理者会话令牌");
+  assert.ok(created.manager.permissions.includes("manage_items"), "默认应含本页数据管理权限");
+  assert.deepEqual(created.manager.pageIds, [created.pageId]);
+
+  // 新页面默认公开可见，且访客能看到。
+  const published = await readJson(await runApi(onRequest, env, "/api/pages"));
+  assert.ok(published.pages.some(page => page.id === created.pageId && page.access === "public"), "自助页面应公开可见");
+
+  // 用自助注册的管理者账号登录，应恰好管理自己那一页。
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "小明", password: "my-pass-123" })
+  }));
+  assert.ok(login.managerToken, "自助注册的管理者应能登录");
+  assert.deepEqual(login.manager.pageIds, [created.pageId]);
+
+  // 该管理者可以改自己这一页（PUT 成功）。
+  const edited = await runApi(onRequest, env, `/api/pages/${created.pageId}`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ title: "我的游玩记录（改名）", fontFamily: "KaiTi" })
+  });
+  assert.equal(edited.status, 200, "页面管理者应能修改自己页面的设置");
+
+  // 管理员一键关闭自助建页后，接口应拒绝继续创建。
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+  await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ selfServeEnabled: false })
+  });
+  const blocked = await runApi(onRequest, env, "/api/pages/self-serve", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "9.9.9.2" },
+    body: JSON.stringify({ title: "不该创建", managerPassword: "another-pass" })
+  });
+  assert.equal(blocked.status, 403, "关闭后自助建页应被拒绝");
 });
 
 test("managers: admin creates/login, page-scoped permissions, and ban revokes access", async () => {
