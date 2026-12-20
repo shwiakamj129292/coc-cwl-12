@@ -22,6 +22,10 @@ const FONT_SCALE_VALUES = new Set(["0.9", "1", "1.1", "1.25", "1.5"]);
 // 限制条目数与单条长度，避免被写入超大数据。
 const MAX_TEXT_ENTRIES = 400;
 const MAX_TEXT_VALUE = 500;
+// 时区（自定义页面 / 站点可各设一份 IANA 时区名，如 Asia/Kuala_Lumpur）：留空表示跟随上层。
+const MAX_TIMEZONE = 64;
+// 页面功能模块开关：league=联赛报名倒计时，war=部落战可开时间。默认关闭，由页面管理者按页开启。
+const MODULE_KEYS = new Set(["league", "war"]);
 // 自定义页面：主界面之外可无限新增页面（不设数量上限），每页可设为「公开」或「仅站点所有者」。
 // 页内可选开启“数据填报表”，用于外人报名、填报表、记录游玩状态等。
 const MAX_PAGE_TITLE = 60;
@@ -288,7 +292,7 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', texts TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', texts TEXT NOT NULL DEFAULT '{}', timezone TEXT NOT NULL DEFAULT '', modules TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者：由站点所有者创建、可登入，但权限受限于被分配的页面与操作。
@@ -324,6 +328,10 @@ async function ensureSchema(db) {
     "ALTER TABLE custom_pages ADD COLUMN font_scale TEXT NOT NULL DEFAULT ''",
     // 本页文案（0012）：各页可自定义术语 / 文字（键 -> 文本）；未覆盖的键回落全站与默认文案。
     "ALTER TABLE custom_pages ADD COLUMN texts TEXT NOT NULL DEFAULT '{}'",
+    // 本页时区（0013）：留空表示跟随站点时区，管理员可把本页设为自己国家地区时间。
+    "ALTER TABLE custom_pages ADD COLUMN timezone TEXT NOT NULL DEFAULT ''",
+    // 本页功能模块（0013）：联赛报名倒计时 / 部落战可开时间，默认关闭。
+    "ALTER TABLE custom_pages ADD COLUMN modules TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
     "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)"
@@ -1328,6 +1336,35 @@ function sanitizePageItemData(fields, input, ranks = [], thOptions = []) {
   return data;
 }
 
+// 校验并归一化 IANA 时区名（如 Asia/Kuala_Lumpur）。非法值一律回落为空字符串，
+// 表示「跟随上层（页面回落站点、站点回落默认马来西亚）」。
+function sanitizeTimezone(value) {
+  const tz = String(value == null ? "" : value).trim().slice(0, MAX_TIMEZONE);
+  if (!tz) return "";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
+  } catch (error) {
+    return "";
+  }
+}
+
+// 解析页面功能模块开关：只保留已知键，值为布尔；未开启的键不写入（节省存储）。
+function parseModules(value) {
+  let parsed = null;
+  if (typeof value === "string" && value) {
+    try { parsed = JSON.parse(value); } catch (error) { parsed = null; }
+  } else if (value && typeof value === "object") {
+    parsed = value;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const out = {};
+  for (const key of MODULE_KEYS) {
+    if (parsed[key]) out[key] = true;
+  }
+  return out;
+}
+
 // 本页文案：键 -> 文本。用于让页面管理者本页自定义术语与文字
 // （例如把页面里的「部落」改成「galgame记录」）。键名与全站文案一致；
 // 空值表示不覆盖该键，回落到全站文案或元素自带默认文案。
@@ -1371,7 +1408,11 @@ function normalizePageInput(body, existing) {
   const fontScale = FONT_SCALE_VALUES.has(fontScaleRaw) ? fontScaleRaw : "";
   // 本页文案：未传则回落到原值；整包替换。
   const texts = body.texts != null ? parsePageTexts(body.texts) : parsePageTexts(base.texts);
-  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale, texts };
+  // 本页时区：留空表示跟随站点时区；非同站点的管理者可把本页设为自己国家地区的时间。
+  const timezone = sanitizeTimezone(body.timezone != null ? body.timezone : base.timezone);
+  // 本页功能模块开关：联盟报名倒计时 / 部落战可开时间，默认关闭，由页面管理者按页开启。
+  const modules = body.modules != null ? parseModules(body.modules) : parseModules(base.modules);
+  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale, texts, timezone, modules };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -1524,6 +1565,10 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       fontScale: locked ? "" : String(page.font_scale || ""),
       // 本页文案：管理者可为本页自定义术语 / 文字（键 -> 文本）。锁定页不返回。
       texts: locked ? {} : parsePageTexts(page.texts),
+      // 本页时区（留空 = 跟随站点，默认马来西亚）：锁定页不返回，避免泄露页面自定义。
+      timezone: locked ? "" : String(page.timezone || ""),
+      // 本页功能模块开关（联赛倒计时 / 部落战可开时间）：锁定页不返回。
+      modules: locked ? {} : parseModules(page.modules),
       canSubmit,
       canDelete: canManageItems,
       canEditItems: canManageItems,
@@ -1586,7 +1631,7 @@ async function buildState(db, request) {
   }
   const canSeeOwners = !!token || !!(manager && managerPermissionsOf(manager).includes("manage_clans"));
   const [settings, clanRows, entryRows] = await Promise.all([
-    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId', 'selfServeEnabled')"),
+    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId', 'selfServeEnabled', 'siteTimezone', 'mainModules')"),
     all(db, "SELECT * FROM clans WHERE page_id = ? ORDER BY sort ASC", MAIN_PAGE_ID),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
@@ -1616,7 +1661,11 @@ async function buildState(db, request) {
       mainContent: setting.mainContent || "",
       fontFamily: setting.fontFamily || "",
       fontScale: setting.fontScale || "1",
-      texts: parseTexts(setting.texts)
+      texts: parseTexts(setting.texts),
+      // 站点默认时区（留空 = 默认马来西亚）：主界面与未单独设时区的页面都跟随时区。
+      timezone: setting.siteTimezone || "",
+      // 主界面功能模块开关（联赛倒计时 / 部落战可开时间）。
+      mainModules: parseModules(setting.mainModules)
     },
     // 自助建页开关（缺省视为开启）：站点所有者可一键关闭，访客端据此隐藏入口。
     selfServeEnabled: setting.selfServeEnabled !== "0",
@@ -2201,12 +2250,12 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
           pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions),
-          page.fontFamily, page.fontScale, JSON.stringify(page.texts), Date.now()
+          page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules), Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅站点所有者"}）`, "站点所有者", ADMIN_LOG_TOKEN),
         revStatement(db)
@@ -2256,11 +2305,11 @@ async function handle(request, env) {
     await batch(db, [
       stmt(
         db,
-        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, created_at) " +
-          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?)",
         id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
         page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
-        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, JSON.stringify(page.texts), now
+        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules), now
       ),
       stmt(
         db,
@@ -2524,10 +2573,10 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ?, texts = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ?, texts = ?, timezone = ?, modules = ? WHERE id = ?",
           next.title, next.subtitle, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
           JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions),
-          next.fontFamily, next.fontScale, JSON.stringify(next.texts), pageId
+          next.fontFamily, next.fontScale, JSON.stringify(next.texts), next.timezone, JSON.stringify(next.modules), pageId
         ),
         stmt(
           db,
@@ -3002,6 +3051,16 @@ async function handle(request, env) {
       }
       updates.push(["texts", JSON.stringify(clean)]);
       labels.push("文案");
+    }
+    // 站点默认时区：留空表示默认马来西亚（Asia/Kuala_Lumpur）。主界面与未单独设时区的页面都跟随它。
+    if (Object.prototype.hasOwnProperty.call(body, "timezone")) {
+      updates.push(["siteTimezone", sanitizeTimezone(body.timezone)]);
+      labels.push("站点时区");
+    }
+    // 主界面功能模块开关（联赛倒计时 / 部落战可开时间）：站点所有者可为主界面开启。
+    if (Object.prototype.hasOwnProperty.call(body, "mainModules")) {
+      updates.push(["mainModules", JSON.stringify(parseModules(body.mainModules))]);
+      labels.push("主界面功能模块");
     }
     if (!updates.length) return json({ error: "没有需要更新的内容" }, 400);
     const statements = updates.map(([key, value]) =>
