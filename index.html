@@ -197,11 +197,8 @@
         .tp-dot { width: .6rem; height: .6rem; border-radius: 9999px; box-shadow: 0 0 0 2px var(--panel-brd); }
         .tp-close { width: 1.9rem; height: 1.9rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); background: var(--chip-bg); border: 1px solid var(--panel-brd); cursor: pointer; }
         .tp-close:hover { color: var(--ink); background: var(--panel-strong); }
-        /* 主题 / 特效选择条 */
+        /* 特效选择条 */
         .tp-themes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
-        .tp-themes-label { font-size: .72rem; font-weight: 800; color: var(--ink-2); margin-right: .1rem; }
-        /* daisyUI 主题网格：可滚动，避免一次铺满整个面板 */
-        .tp-theme-grid { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .6rem; max-height: 9.5rem; overflow-y: auto; }
         .theme-chip {
             font-size: .72rem; font-weight: 700; color: var(--ink); cursor: pointer; white-space: nowrap;
             padding: .28rem .6rem; border-radius: 9999px;
@@ -305,19 +302,14 @@
         }
         /* 角色气泡在两种档位都持续漂浮：只用 transform（GPU 合成），开销低，不是卡顿主因。 */
     </style>
-    <!-- 尽早套用主题与特效档位，避免刷新闪屏：主题为 daisyUI（默认跟随系统），特效默认「流畅」 -->
+    <!-- 尽早套用浅/深色与特效档位，避免刷新闪屏：配色跟随系统，特效默认「流畅」 -->
     <script>
     (function () {
         var el = document.documentElement;
         try {
             var fx = localStorage.getItem('coc-fx');
             el.dataset.fx = fx === 'full' ? 'full' : 'lite';
-            var choice = localStorage.getItem('coc-theme') || 'auto';
-            var t = choice;
-            if (choice === 'auto') {
-                t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-            }
-            el.dataset.theme = t;
+            el.dataset.theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
         } catch (e) {
             el.dataset.theme = 'light';
             el.dataset.fx = 'lite';
@@ -371,12 +363,9 @@
             </div>
             <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
             <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
-            <div class="tp-themes" id="theme-picker">
-                <span class="tp-themes-label">主题</span>
-                <button type="button" class="theme-chip" id="fx-toggle" onclick="toggleFx()" title="切换背景动效：流畅（省电）/ 全开（海浪、气泡等）">特效：流畅</button>
+            <div class="tp-themes">
+                <button type="button" class="theme-chip" id="fx-toggle" onclick="toggleFx()" title="切换背景动效：流畅（省电）/ 全开（照片推移、气泡等）">特效：流畅</button>
             </div>
-            <!-- daisyUI 35+ 主题：由 JS 按列表渲染成可选胶囊，可滚动 -->
-            <div class="tp-theme-grid" id="theme-grid"></div>
         </div>
     </header>
 
@@ -1793,50 +1782,13 @@
             }, 4500);
         }
 
-        // ===== 主题：接入 daisyUI 官方 35+ 主题（改 html[data-theme] 即整体换肤）=====
-        // 「自动」跟随系统浅/深色；其余为 daisyUI 内置主题名（见 styles/daisyui-themes.css）。
-        const THEME_KEY = 'coc-theme';
+        // ===== 配色：只跟随系统浅/深色（不在页面里提供换肤，配色变量见 styles/daisyui-themes.css）=====
         const FX_KEY = 'coc-fx';
-        const THEME_IDS = ['light', 'dark', 'cupcake', 'bumblebee', 'emerald', 'corporate', 'synthwave',
-            'retro', 'cyberpunk', 'valentine', 'halloween', 'garden', 'forest', 'aqua', 'lofi', 'pastel',
-            'fantasy', 'wireframe', 'black', 'luxury', 'dracula', 'cmyk', 'autumn', 'business', 'acid',
-            'lemonade', 'night', 'coffee', 'winter', 'dim', 'nord', 'sunset', 'caramellatte', 'abyss', 'silk'];
-        const THEME_LABELS = {
-            light: '浅色', dark: '深色', night: '夜晚', black: '纯黑', dim: '暗调', business: '商务',
-            corporate: '企业', winter: '冬雪', nord: '北欧', lofi: 'Lo-Fi', retro: '复古', silk: '丝绸',
-            autumn: '秋日', lemonade: '柠檬', acid: '酸橙', aqua: '水色', cupcake: '纸杯蛋糕', cmyk: 'CMYK',
-            cyberpunk: '赛博朋克', dracula: '德古拉', fantasy: '奇幻', forest: '森林', garden: '花园',
-            halloween: '万圣节', luxury: '奢华', pastel: '马卡龙', synthwave: '合成波', sunset: '日落',
-            valentine: '情人节', wireframe: '线框', coffee: '咖啡', bumblebee: '大黄蜂', emerald: '翡翠',
-            caramellatte: '焦糖拿铁', abyss: '深海'
-        };
         function systemTheme() {
             return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
         }
-        function readThemeChoice() {
-            try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch (e) { return 'auto'; }
-        }
-        function applyTheme(choice) {
-            document.documentElement.dataset.theme = choice === 'auto' ? systemTheme() : choice;
-        }
-        function syncThemeChips(choice) {
-            document.querySelectorAll('#theme-grid .theme-chip').forEach(b => {
-                b.classList.toggle('theme-chip-active', b.getAttribute('data-theme-choice') === choice);
-            });
-        }
-        function setTheme(choice) {
-            try { localStorage.setItem(THEME_KEY, choice); } catch (e) { /* 隐私模式忽略 */ }
-            applyTheme(choice);
-            syncThemeChips(choice);
-        }
-        // 渲染 daisyUI 主题选择胶囊（「自动」+ 35 套内置主题）。
-        function renderThemeGrid() {
-            const grid = document.getElementById('theme-grid');
-            if (!grid) return;
-            grid.innerHTML = ['auto'].concat(THEME_IDS).map(id => {
-                const label = id === 'auto' ? '自动' : (THEME_LABELS[id] || id);
-                return `<button type="button" class="theme-chip" data-theme-choice="${id}" title="${id}" onclick="setTheme('${id}')">${label}</button>`;
-            }).join('');
+        function applyTheme() {
+            document.documentElement.dataset.theme = systemTheme();
         }
 
         // ===== 特效档位：默认「流畅」（省电、关掉高开销动效），可切「全开」=====
@@ -1895,12 +1847,9 @@
             img.src = url;
         }
 
-        // 初始化：套用记忆/自动主题与特效档位；「自动」跟随系统外观变化。
+        // 初始化：套用系统浅/深色与特效档位；系统外观变化时跟随。
         function initTheme() {
-            const choice = readThemeChoice();
-            renderThemeGrid();
-            applyTheme(choice);
-            syncThemeChips(choice);
+            applyTheme();
             const fx = readFx();
             applyFx(fx);
             syncFxChip(fx);
@@ -1911,7 +1860,7 @@
             setInterval(initScene, 30 * 60 * 1000);
             if (window.matchMedia) {
                 const mq = window.matchMedia('(prefers-color-scheme: dark)');
-                const onChange = () => { if (readThemeChoice() === 'auto') applyTheme('auto'); };
+                const onChange = () => applyTheme();
                 if (mq.addEventListener) mq.addEventListener('change', onChange);
                 else if (mq.addListener) mq.addListener(onChange);
             }
