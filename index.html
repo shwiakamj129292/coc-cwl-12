@@ -59,118 +59,49 @@
             border-color: rgba(255, 255, 255, .8);
         }
 
-        /* ===== 全站「海边海浪」背景：颜色随时间变化，还原真实海边 =====
-           主题：day（白天，默认）/ dawn（凌晨）/ sunrise（日出）/ dusk（傍晚）/ night（夜晚）。
-           所有颜色都是 CSS 变量，切换 html[data-theme] 即可整体换色；默认白天色调偏柔和，不刺眼。 */
-        :root, html[data-theme="day"] {
-            /* 天空：天顶蓝 → 越接近地平线越浅；海面：近岸浅蓝 → 远处深海蓝。
-               sky1-4 组成天空，sea1/sea2 组成海面，中间就是一条地平线。 */
-            --sky1: #4fa3d4; --sky2: #79bde0; --sky3: #a9d7ec; --sky4: #e4f3fb;
-            --sea1: #74bdd2; --sea2: #2f739d;
-            --sun-glow: rgba(255, 252, 226, .55);
-            --horizon-line: rgba(255, 255, 255, .6);
+        /* ===== 全站主题：接入 daisyUI 官方 35+ 主题（MIT，变量见 styles/daisyui-themes.css） =====
+           daisyUI 只定义 --color-* 等调色变量，用 html[data-theme] 切换；
+           下面把这些变量适配成本站既有的「界面 + 海景」变量，于是任意一套主题都能整体换肤。
+           海景改为轻量的主题色渐变，默认只保留静态天空/海面/太阳，动效由「特效」开关控制。 */
+        :root {
+            /* —— 界面（面板 / 按钮 / 文字）：由当前 daisyUI 主题推导 —— */
+            --page-bg: var(--color-base-200, #cfe6f3);
+            --panel: color-mix(in oklab, var(--color-base-100, #ffffff) 72%, transparent);
+            --panel-strong: color-mix(in oklab, var(--color-base-100, #ffffff) 90%, transparent);
+            --panel-soft: color-mix(in oklab, var(--color-base-100, #ffffff) 50%, transparent);
+            --panel-brd: color-mix(in oklab, var(--color-base-content, #0b3a58) 16%, transparent);
+            --line: color-mix(in oklab, var(--color-base-content, #0b3a58) 22%, transparent);
+            --ink: var(--color-base-content, #0b3a58);
+            --ink-2: color-mix(in oklab, var(--color-base-content, #0b3a58) 74%, transparent);
+            --ink-3: color-mix(in oklab, var(--color-base-content, #0b3a58) 55%, transparent);
+            --shadow: color-mix(in oklab, var(--color-neutral, #0b3a58) 38%, transparent);
+            --accent: var(--color-primary, #0284c7);
+            --accent-soft: color-mix(in oklab, var(--color-primary, #0284c7) 46%, transparent);
+            --on-accent: var(--color-primary-content, #eafcff);
+            --chip-bg: color-mix(in oklab, var(--color-base-100, #ffffff) 78%, transparent);
+            --mask: color-mix(in oklab, var(--color-neutral, #0b3a58) 48%, transparent);
+
+            /* —— 海景（轻量静态版）：天空 / 海面由主题色推导，仍保留「海边」观感 —— */
             --horizon: 58%;
-            /* 太阳 / 云 / 海面反光：让画面像「画出来的海边」，而不是纯色块 */
-            --sun-x: 70%; --sun-y: 37%; --sun-op: .95;
-            --sun-color: #fffdec; --sun-halo: rgba(255, 250, 214, .6);
-            --cloud-op: .72; --glitter-op: .5;
-            --wave-op: .8; --stars: 0;
-            --page-bg: #bfdced;
-            /* —— 界面（面板 / 按钮 / 文字）跟随主题 —— 白天：浅玻璃 + 深海字 */
-            --panel: rgba(255, 255, 255, .66);
-            --panel-strong: rgba(255, 255, 255, .9);
-            --panel-soft: rgba(255, 255, 255, .5);
-            --panel-brd: rgba(255, 255, 255, .9);
-            --line: rgba(56, 130, 172, .3);
-            --ink: #0b3a58; --ink-2: #376f92; --ink-3: #5b8aa8;
-            --shadow: rgba(9, 64, 96, .28);
-            --accent: #0284c7; --accent-soft: rgba(56, 189, 248, .45);
-            --chip-bg: rgba(255, 255, 255, .72); --mask: rgba(9, 64, 96, .32); --on-accent: #eafcff;
-        }
-        html[data-theme="dawn"] {
-            --sky1: #1b2545; --sky2: #2d3a66; --sky3: #585380; --sky4: #b5859a;
-            --sea1: #3a4270; --sea2: #131c3a;
-            --sun-glow: rgba(255, 194, 170, .4);
-            --horizon-line: rgba(255, 206, 186, .48);
-            --sun-x: 70%; --sun-y: 56%; --sun-op: 0;
-            --sun-color: #ffcbb0; --sun-halo: rgba(255, 190, 160, .5);
-            --cloud-op: .3; --glitter-op: .5;
-            --wave-op: .5; --stars: .85;
-            --page-bg: #3d4672;
-            --panel: rgba(40, 48, 84, .55);
-            --panel-strong: rgba(40, 48, 84, .82);
-            --panel-soft: rgba(255, 255, 255, .08);
-            --panel-brd: rgba(255, 255, 255, .2);
-            --line: rgba(255, 255, 255, .18);
-            --ink: #eaeffc; --ink-2: #bcc6e8; --ink-3: #9aa6cc;
-            --shadow: rgba(0, 0, 0, .45);
-            --accent: #9fc4ff; --accent-soft: rgba(159, 196, 255, .45);
-            --chip-bg: rgba(255, 255, 255, .12); --mask: rgba(10, 14, 30, .5); --on-accent: #16224a;
-        }
-        html[data-theme="sunrise"] {
-            --sky1: #6d90c6; --sky2: #a6c2e4; --sky3: #f2cba5; --sky4: #ffdca4;
-            --sea1: #e2a877; --sea2: #a56a4d;
-            --sun-glow: rgba(255, 206, 136, .7);
-            --horizon-line: rgba(255, 226, 178, .78);
-            --sun-x: 72%; --sun-y: 52%; --sun-op: 1;
-            --sun-color: #ffd98a; --sun-halo: rgba(255, 186, 104, .85);
-            --cloud-op: .55; --glitter-op: .75;
-            --wave-op: .8; --stars: 0;
-            --page-bg: #dcc0ab;
-            --panel: rgba(255, 250, 244, .66);
-            --panel-strong: rgba(255, 250, 244, .88);
-            --panel-soft: rgba(255, 255, 255, .5);
-            --panel-brd: rgba(255, 255, 255, .85);
-            --line: rgba(160, 110, 80, .3);
-            --ink: #4a2c25; --ink-2: #8a5a4c; --ink-3: #a8766a;
-            --shadow: rgba(120, 70, 50, .3);
-            --accent: #d1604f; --accent-soft: rgba(209, 96, 79, .4);
-            --chip-bg: rgba(255, 250, 244, .7); --mask: rgba(90, 45, 25, .32); --on-accent: #fff5f0;
-        }
-        html[data-theme="dusk"] {
-            --sky1: #3b467b; --sky2: #6f6796; --sky3: #bd839d; --sky4: #ffb278;
-            --sea1: #ab7891; --sea2: #554370;
-            --sun-glow: rgba(255, 176, 118, .58);
-            --horizon-line: rgba(255, 196, 150, .68);
-            --sun-x: 67%; --sun-y: 53%; --sun-op: 1;
-            --sun-color: #ffa45f; --sun-halo: rgba(255, 138, 78, .82);
-            --cloud-op: .5; --glitter-op: .75;
-            --wave-op: .68; --stars: .35;
-            --page-bg: #8a6c88;
-            --panel: rgba(52, 44, 78, .55);
-            --panel-strong: rgba(52, 44, 78, .8);
-            --panel-soft: rgba(255, 255, 255, .08);
-            --panel-brd: rgba(255, 255, 255, .22);
-            --line: rgba(255, 255, 255, .2);
-            --ink: #f6e9f4; --ink-2: #d2bcd8; --ink-3: #b6a0c2;
-            --shadow: rgba(0, 0, 0, .45);
-            --accent: #ff9fc4; --accent-soft: rgba(255, 159, 196, .45);
-            --chip-bg: rgba(255, 255, 255, .12); --mask: rgba(20, 12, 30, .45); --on-accent: #3a2130;
-        }
-        html[data-theme="night"] {
-            --sky1: #081026; --sky2: #122040; --sky3: #223a66; --sky4: #3a5a8c;
-            --sea1: #1b3055; --sea2: #060d1e;
-            --sun-glow: rgba(190, 216, 255, .24);
-            --horizon-line: rgba(178, 208, 255, .42);
-            --sun-x: 30%; --sun-y: 40%; --sun-op: 0;
-            --sun-color: #dbe8ff; --sun-halo: rgba(180, 208, 255, .3);
-            --cloud-op: .16; --glitter-op: .25;
-            --wave-op: .38; --stars: 1;
-            --page-bg: #16264e;
-            --panel: rgba(20, 30, 56, .6);
-            --panel-strong: rgba(20, 30, 56, .84);
-            --panel-soft: rgba(255, 255, 255, .07);
-            --panel-brd: rgba(255, 255, 255, .16);
-            --line: rgba(255, 255, 255, .16);
-            --ink: #e4edff; --ink-2: #aebfe0; --ink-3: #8b9cc4;
-            --shadow: rgba(0, 0, 0, .5);
-            --accent: #86b4ff; --accent-soft: rgba(134, 180, 255, .45);
-            --chip-bg: rgba(255, 255, 255, .1); --mask: rgba(4, 8, 20, .55); --on-accent: #0b1730;
+            --sky1: color-mix(in oklab, var(--color-primary, #0284c7) 38%, var(--color-base-200, #e4f3fb));
+            --sky2: color-mix(in oklab, var(--color-primary, #0284c7) 22%, var(--color-base-200, #e4f3fb));
+            --sky3: color-mix(in oklab, var(--color-base-200, #e4f3fb) 62%, var(--color-base-100, #ffffff));
+            --sky4: var(--color-base-100, #ffffff);
+            --sea1: color-mix(in oklab, var(--color-primary, #0284c7) 40%, var(--color-base-300, #d1e7f3));
+            --sea2: color-mix(in oklab, var(--color-base-300, #d1e7f3) 74%, var(--color-base-content, #0b3a58));
+            /* 太阳 / 地平线光晕 / 反光：跟随主题强调色，换肤后依旧成套 */
+            --sun-x: 72%; --sun-y: 40%; --sun-op: .92;
+            --sun-color: var(--color-accent, #ffd98a);
+            --sun-halo: color-mix(in oklab, var(--color-accent, #ffd98a) 60%, transparent);
+            --sun-glow: color-mix(in oklab, var(--color-accent, #ffd98a) 32%, transparent);
+            --horizon-line: color-mix(in oklab, var(--color-base-100, #ffffff) 66%, transparent);
+            /* 重特效层（云 / 反光 / 海浪 / 星空）默认在「流畅」模式下隐藏，仅「全开」时显示 */
+            --cloud-op: .5; --glitter-op: .5; --wave-op: .7; --stars: 0;
         }
         .ocean-scene {
             position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
             /* 上半天空（越靠地平线越浅）+ 下半海面（越远越深），中间一条地平线 —— 站在海边看出去的感觉。
-               地平线附近再叠一层太阳光晕，不同时段颜色（橙／白／冷蓝）不一样。 */
+               地平线附近再叠一层太阳光晕，颜色跟随当前主题（由 :root 里的适配层从 daisyUI 主题色推导）。 */
             background:
                 radial-gradient(56% 36% at 50% var(--horizon, 58%), var(--sun-glow, rgba(255, 255, 255, 0)), rgba(255, 255, 255, 0) 72%),
                 linear-gradient(180deg,
@@ -334,9 +265,11 @@
         .tp-dot { width: .6rem; height: .6rem; border-radius: 9999px; box-shadow: 0 0 0 2px var(--panel-brd); }
         .tp-close { width: 1.9rem; height: 1.9rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); background: var(--chip-bg); border: 1px solid var(--panel-brd); cursor: pointer; }
         .tp-close:hover { color: var(--ink); background: var(--panel-strong); }
-        /* 时段主题选择：自动 / 凌晨 / 日出 / 白天 / 傍晚 / 夜晚 */
+        /* 主题 / 特效选择条 */
         .tp-themes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
         .tp-themes-label { font-size: .72rem; font-weight: 800; color: var(--ink-2); margin-right: .1rem; }
+        /* daisyUI 主题网格：可滚动，避免一次铺满整个面板 */
+        .tp-theme-grid { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .6rem; max-height: 9.5rem; overflow-y: auto; }
         .theme-chip {
             font-size: .72rem; font-weight: 700; color: var(--ink); cursor: pointer; white-space: nowrap;
             padding: .28rem .6rem; border-radius: 9999px;
@@ -368,8 +301,8 @@
         .text-slate-400 { color: var(--ink-2) !important; }
         .text-slate-500 { color: var(--ink-3) !important; }
         .text-slate-600 { color: var(--ink-3) !important; }
-        /* text-slate-900 用在亮色按钮上（如蓝色主按钮），保持深色以保证对比度 */
-        .text-slate-900, .text-slate-950 { color: #06304a !important; }
+        /* text-slate-900 用在主题色按钮上，取该主题的「强调色前景」保证对比度 */
+        .text-slate-900, .text-slate-950 { color: var(--on-accent) !important; }
         /* 白字：普通白字改为主题字色（浅色主题为深海色、深色主题为浅色）；彩色按钮上的白字保持白色 */
         .text-white, .hover\:text-white:hover { color: var(--ink) !important; }
         .text-white[class*="bg-rose-"], .text-white[class*="bg-emerald-"], .text-white[class*="bg-teal-"],
@@ -383,13 +316,9 @@
         input, select, textarea { color: var(--ink) !important; caret-color: var(--accent); }
         input::placeholder, textarea::placeholder { color: var(--ink-3) !important; }
 
-        /* 主色（原金色 amber）→ 海面亮蓝 */
-        .bg-amber-500 { background-color: #38bdf8 !important; }
-        .bg-amber-400 { background-color: #7dd3fc !important; }
-        .bg-amber-600 { background-color: #0ea5e9 !important; }
-        .bg-amber-700 { background-color: #0284c7 !important; }
-        .hover\:bg-amber-400:hover { background-color: #7dd3fc !important; }
-        .hover\:bg-amber-500:hover { background-color: #0ea5e9 !important; }
+        /* 主色（原金色 amber）→ 跟随当前主题强调色（daisyUI --color-primary） */
+        .bg-amber-500, .bg-amber-400, .bg-amber-600, .bg-amber-700 { background-color: var(--accent) !important; }
+        .hover\:bg-amber-400:hover, .hover\:bg-amber-500:hover { background-color: var(--accent) !important; }
         .text-amber-500, .text-amber-400, .text-amber-300, .text-amber-200 { color: var(--accent) !important; }
         .focus\:border-amber-500:focus { border-color: var(--accent) !important; }
         .border-amber-500\/30, .border-amber-500\/40, .border-amber-500\/50, .border-amber-700\/60 { border-color: var(--accent-soft) !important; }
@@ -418,27 +347,60 @@
         .text-cyan-200 { color: #0e7490 !important; }
         .bg-cyan-950\/30 { background-color: rgba(207, 250, 254, .72) !important; }
         .border-cyan-700\/60 { border-color: rgba(6, 182, 212, .4) !important; }
+
+        /* ===== 性能：默认「流畅」模式（html[data-fx="lite"]），关掉高开销特效；「全开」才启用 ===== */
+        /* 低开销装饰层默认隐藏：云 / 海面反光 / 滚动海浪 / 星空 / 月亮 / 胶片颗粒 / 上升气泡。 */
+        html[data-fx="lite"] .ocean-clouds,
+        html[data-fx="lite"] .ocean-glitter,
+        html[data-fx="lite"] .ocean-grain,
+        html[data-fx="lite"] .ocean-wave,
+        html[data-fx="lite"] .ocean-stars,
+        html[data-fx="lite"] .ocean-moon,
+        html[data-fx="lite"] .sea-bubble { display: none !important; }
+        /* 毛玻璃 backdrop-filter 是卡顿主因：流畅模式下全部关闭，只保留半透明底色。 */
+        html[data-fx="lite"] .ocean-header,
+        html[data-fx="lite"] #topbar-panel,
+        html[data-fx="lite"] .bub-btn,
+        html[data-fx="lite"] .role-bubble-core,
+        html[data-fx="lite"] .backdrop-blur-sm,
+        html[data-fx="lite"] .bg-slate-900\/95, html[data-fx="lite"] .bg-slate-900\/80,
+        html[data-fx="lite"] .bg-slate-800\/90, html[data-fx="lite"] .bg-slate-800\/80,
+        html[data-fx="lite"] .bg-slate-950\/70, html[data-fx="lite"] .bg-slate-700\/70,
+        html[data-fx="lite"] .bg-slate-600, html[data-fx="lite"] .bg-slate-700,
+        html[data-fx="lite"] .bg-slate-800, html[data-fx="lite"] .bg-slate-800\/70,
+        html[data-fx="lite"] .bg-slate-800\/60, html[data-fx="lite"] .bg-slate-900,
+        html[data-fx="lite"] .bg-slate-900\/70, html[data-fx="lite"] .bg-slate-900\/60,
+        html[data-fx="lite"] .bg-slate-900\/50, html[data-fx="lite"] .bg-slate-900\/40,
+        html[data-fx="lite"] .bg-slate-950 {
+            backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+        }
+        /* 角色气泡在流畅模式下静止：保留点击导航，去掉持续漂浮动画。 */
+        html[data-fx="lite"] .role-bubble,
+        html[data-fx="lite"] .role-bubble-bob { animation: none !important; }
     </style>
-    <!-- 尽早套用主题，避免刷新时先闪一下白天、再跳到对应时段 -->
+    <!-- 尽早套用主题与特效档位，避免刷新闪屏：主题为 daisyUI（默认跟随系统），特效默认「流畅」 -->
     <script>
     (function () {
+        var el = document.documentElement;
         try {
+            var fx = localStorage.getItem('coc-fx');
+            el.dataset.fx = fx === 'full' ? 'full' : 'lite';
             var choice = localStorage.getItem('coc-theme') || 'auto';
             var t = choice;
             if (choice === 'auto') {
-                var h = new Date().getHours();
-                t = (h >= 5 && h < 7) ? 'dawn' : (h >= 7 && h < 9) ? 'sunrise'
-                    : (h >= 9 && h < 16) ? 'day' : (h >= 16 && h < 19) ? 'dusk' : 'night';
+                t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
             }
-            document.documentElement.dataset.theme = t;
+            el.dataset.theme = t;
         } catch (e) {
-            document.documentElement.dataset.theme = 'day';
+            el.dataset.theme = 'light';
+            el.dataset.fx = 'lite';
         }
     })();
     </script>
 </head>
 <body class="min-h-screen pb-12">
-    <!-- 全站「海边海浪」背景（海面渐变 + 星空 + 月亮 + 滚动海浪，上升气泡由 JS 生成） -->
+    <!-- 全站「海边」背景：静态天空/海面/太阳/地平线跟随主题；星空、月亮、滚动海浪与上升气泡等
+         仅在「特效：全开」时显示（默认「流畅」模式隐藏，降低卡顿）。 -->
     <div class="ocean-scene" aria-hidden="true">
         <div class="ocean-stars"></div>
         <div class="ocean-moon"></div>
@@ -489,14 +451,11 @@
             <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
             <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
             <div class="tp-themes" id="theme-picker">
-                <span class="tp-themes-label">海边时段</span>
-                <button type="button" class="theme-chip" data-theme-choice="auto" onclick="setTheme('auto')">自动</button>
-                <button type="button" class="theme-chip" data-theme-choice="dawn" onclick="setTheme('dawn')">凌晨</button>
-                <button type="button" class="theme-chip" data-theme-choice="sunrise" onclick="setTheme('sunrise')">日出</button>
-                <button type="button" class="theme-chip" data-theme-choice="day" onclick="setTheme('day')">白天</button>
-                <button type="button" class="theme-chip" data-theme-choice="dusk" onclick="setTheme('dusk')">傍晚</button>
-                <button type="button" class="theme-chip" data-theme-choice="night" onclick="setTheme('night')">夜晚</button>
+                <span class="tp-themes-label">主题</span>
+                <button type="button" class="theme-chip" id="fx-toggle" onclick="toggleFx()" title="切换背景动效：流畅（省电）/ 全开（海浪、气泡等）">特效：流畅</button>
             </div>
+            <!-- daisyUI 35+ 主题：由 JS 按列表渲染成可选胶囊，可滚动 -->
+            <div class="tp-theme-grid" id="theme-grid"></div>
         </div>
     </header>
 
@@ -1895,11 +1854,11 @@
             if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
             closeRolePanel();
         });
-        // 让气泡在屏幕上「飘来飘去」：定时把某个气泡挪到一个新的随机位置（带过渡动画），
+        // 让气泡在屏幕上「飘来飘去」：仅「特效：全开」时启用，避免流畅模式下持续重排。
         // 速度贴近背景上升的泡泡（约 5~10s 走完一段），自然不拖沓。
         let roleDriftTimer = null;
         function startRoleDrift() {
-            if (roleDriftTimer) return;
+            if (roleDriftTimer || readFx() !== 'full') return;
             roleDriftTimer = setInterval(() => {
                 if (document.hidden) return;
                 const box = document.getElementById('floating-bubbles');
@@ -1912,53 +1871,101 @@
                 el.style.top = p.top;
             }, 4500);
         }
+        function stopRoleDrift() {
+            if (roleDriftTimer) { clearInterval(roleDriftTimer); roleDriftTimer = null; }
+        }
 
-        // ===== 海边时段主题：按真实时间自动切换，用户也可手动选择 =====
-        // day（白天）/ dawn（凌晨）/ sunrise（日出）/ dusk（傍晚）/ night（夜晚）。
+        // ===== 主题：接入 daisyUI 官方 35+ 主题（改 html[data-theme] 即整体换肤）=====
+        // 「自动」跟随系统浅/深色；其余为 daisyUI 内置主题名（见 styles/daisyui-themes.css）。
         const THEME_KEY = 'coc-theme';
-        const THEME_IDS = ['dawn', 'sunrise', 'day', 'dusk', 'night'];
-        // 按当前小时推断所处时段（与 <head> 里的早套用逻辑保持一致）。
-        function autoThemeByHour() {
-            const h = new Date().getHours();
-            if (h >= 5 && h < 7) return 'dawn';
-            if (h >= 7 && h < 9) return 'sunrise';
-            if (h >= 9 && h < 16) return 'day';
-            if (h >= 16 && h < 19) return 'dusk';
-            return 'night';
+        const FX_KEY = 'coc-fx';
+        const THEME_IDS = ['light', 'dark', 'cupcake', 'bumblebee', 'emerald', 'corporate', 'synthwave',
+            'retro', 'cyberpunk', 'valentine', 'halloween', 'garden', 'forest', 'aqua', 'lofi', 'pastel',
+            'fantasy', 'wireframe', 'black', 'luxury', 'dracula', 'cmyk', 'autumn', 'business', 'acid',
+            'lemonade', 'night', 'coffee', 'winter', 'dim', 'nord', 'sunset', 'caramellatte', 'abyss', 'silk'];
+        const THEME_LABELS = {
+            light: '浅色', dark: '深色', night: '夜晚', black: '纯黑', dim: '暗调', business: '商务',
+            corporate: '企业', winter: '冬雪', nord: '北欧', lofi: 'Lo-Fi', retro: '复古', silk: '丝绸',
+            autumn: '秋日', lemonade: '柠檬', acid: '酸橙', aqua: '水色', cupcake: '纸杯蛋糕', cmyk: 'CMYK',
+            cyberpunk: '赛博朋克', dracula: '德古拉', fantasy: '奇幻', forest: '森林', garden: '花园',
+            halloween: '万圣节', luxury: '奢华', pastel: '马卡龙', synthwave: '合成波', sunset: '日落',
+            valentine: '情人节', wireframe: '线框', coffee: '咖啡', bumblebee: '大黄蜂', emerald: '翡翠',
+            caramellatte: '焦糖拿铁', abyss: '深海'
+        };
+        function systemTheme() {
+            return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
         }
         function readThemeChoice() {
             try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch (e) { return 'auto'; }
         }
-        function applyTheme(theme) {
-            const t = THEME_IDS.indexOf(theme) >= 0 ? theme : autoThemeByHour();
-            document.documentElement.dataset.theme = t;
+        function applyTheme(choice) {
+            document.documentElement.dataset.theme = choice === 'auto' ? systemTheme() : choice;
         }
         function syncThemeChips(choice) {
-            const box = document.getElementById('theme-picker');
-            if (!box) return;
-            box.querySelectorAll('.theme-chip').forEach(b => {
+            document.querySelectorAll('#theme-grid .theme-chip').forEach(b => {
                 b.classList.toggle('theme-chip-active', b.getAttribute('data-theme-choice') === choice);
             });
         }
         function setTheme(choice) {
             try { localStorage.setItem(THEME_KEY, choice); } catch (e) { /* 隐私模式忽略 */ }
-            applyTheme(choice === 'auto' ? autoThemeByHour() : choice);
+            applyTheme(choice);
             syncThemeChips(choice);
         }
-        // 初始化：套用记忆/自动主题，并选中对应按钮；自动模式每 10 分钟跟随时间刷新。
+        // 渲染 daisyUI 主题选择胶囊（「自动」+ 35 套内置主题）。
+        function renderThemeGrid() {
+            const grid = document.getElementById('theme-grid');
+            if (!grid) return;
+            grid.innerHTML = ['auto'].concat(THEME_IDS).map(id => {
+                const label = id === 'auto' ? '自动' : (THEME_LABELS[id] || id);
+                return `<button type="button" class="theme-chip" data-theme-choice="${id}" title="${id}" onclick="setTheme('${id}')">${label}</button>`;
+            }).join('');
+        }
+
+        // ===== 特效档位：默认「流畅」（省电、关掉高开销动效），可切「全开」=====
+        function readFx() {
+            try { return localStorage.getItem(FX_KEY) === 'full' ? 'full' : 'lite'; } catch (e) { return 'lite'; }
+        }
+        function applyFx(fx) {
+            document.documentElement.dataset.fx = fx === 'full' ? 'full' : 'lite';
+        }
+        function syncFxChip(fx) {
+            const b = document.getElementById('fx-toggle');
+            if (!b) return;
+            b.textContent = fx === 'full' ? '特效：全开' : '特效：流畅';
+            b.classList.toggle('theme-chip-active', fx === 'full');
+        }
+        function setFx(fx) {
+            fx = fx === 'full' ? 'full' : 'lite';
+            try { localStorage.setItem(FX_KEY, fx); } catch (e) { /* 隐私模式忽略 */ }
+            applyFx(fx);
+            syncFxChip(fx);
+            if (fx === 'full') { spawnSeaBubbles(); startRoleDrift(); }
+            else { stopRoleDrift(); }
+        }
+        function toggleFx() { setFx(readFx() === 'full' ? 'lite' : 'full'); }
+
+        // 初始化：套用记忆/自动主题与特效档位；「自动」跟随系统外观变化。
         function initTheme() {
             const choice = readThemeChoice();
-            applyTheme(choice === 'auto' ? autoThemeByHour() : choice);
+            renderThemeGrid();
+            applyTheme(choice);
             syncThemeChips(choice);
-            setInterval(() => {
-                if (readThemeChoice() !== 'auto') return;
-                applyTheme(autoThemeByHour());
-            }, 10 * 60 * 1000);
+            const fx = readFx();
+            applyFx(fx);
+            syncFxChip(fx);
+            if (fx === 'full') { spawnSeaBubbles(); startRoleDrift(); }
+            if (window.matchMedia) {
+                const mq = window.matchMedia('(prefers-color-scheme: dark)');
+                const onChange = () => { if (readThemeChoice() === 'auto') applyTheme('auto'); };
+                if (mq.addEventListener) mq.addEventListener('change', onChange);
+                else if (mq.addListener) mq.addListener(onChange);
+            }
         }
-        // 背景上升气泡：给「海浪」背景加一点二次元泡泡感
+        // 背景上升气泡：仅「特效：全开」时生成，且只生成一次。
         function spawnSeaBubbles() {
             const scene = document.querySelector('.ocean-scene');
-            if (!scene) return;
+            if (!scene || scene.dataset.bubbled) return;
+            scene.dataset.bubbled = '1';
             for (let i = 0; i < 20; i++) {
                 const b = document.createElement('span');
                 b.className = 'sea-bubble';
@@ -4141,8 +4148,6 @@
 
         window.onload = async function() {
             initTheme();
-            spawnSeaBubbles();
-            startRoleDrift();
             renderSystemMeta();
             renderManagerPanel();
             renderClans();
