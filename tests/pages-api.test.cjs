@@ -1594,7 +1594,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
 test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
   const { onRequest } = await import(workerUrl);
   // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
-  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
   const created = await readJson(await runApi(onRequest, env, "/api/pages", {
@@ -1796,4 +1796,226 @@ test("page access password: locks content, unlocks with token, owner/admin bypas
     headers: { authorization: `Bearer ${otherLogin.managerToken}`, "content-type": "application/json" },
     body: JSON.stringify({ pagePasswordEnabled: true, pagePassword: "nope" })
   })).status, 403, "未绑定该页面的管理者无权设置其密码");
+});
+
+test("main page: admin customizes label/content and default landing page", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "main-page-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ title: "报名大厅", access: "public", formEnabled: true, fields: [{ label: "昵称", type: "text" }] })
+  }));
+
+  // 默认首页指向不存在的页面 → 拒绝。
+  assert.equal((await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ defaultPageId: "no-such-page" })
+  })).status, 400);
+
+  assert.equal((await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ mainLabel: "首页", mainContent: "欢迎来到报名大厅", defaultPageId: page.id })
+  })).status, 200);
+
+  const state = await readJson(await runApi(onRequest, env, "/api/state?full=1"));
+  assert.equal(state.meta.mainLabel, "首页");
+  assert.equal(state.meta.mainContent, "欢迎来到报名大厅");
+  assert.equal(state.defaultPageId, page.id);
+
+  // 主页面名称超长会被截断到 16 字（MAX_NAV_LABEL）。
+  await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ mainLabel: "这是一个非常非常长的主页面名称超过限制" })
+  });
+  const state2 = await readJson(await runApi(onRequest, env, "/api/state?full=1"));
+  assert.equal(state2.meta.mainLabel.length, 16);
+});
+
+test("page ranks: manager can add ranks for own page and edit page records", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "page-ranks-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title: "我的队伍", access: "public", formEnabled: true,
+      fields: [{ label: "昵称", type: "text" }],
+      ranks: [{ label: "传奇", color: "amber" }]
+    })
+  }));
+
+  // 管理员创建时即可带段位，并被标记为可管理段位 / 可改记录。
+  let adminView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
+  const ap = adminView.pages.find(p => p.id === page.id);
+  assert.equal(ap.ranks.length, 1);
+  assert.equal(ap.canManageRanks, true);
+  assert.equal(ap.canEditItems, true);
+
+  // 绑定该页面且拥有「增删改页面数据」权限的管理者可新增段位。
+  const created = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "段管", password: "mgr-pass-rank", pageIds: [page.id], permissions: ["view", "manage_items"] })
+  }));
+  assert.ok(created.id);
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "段管", password: "mgr-pass-rank" })
+  }));
+  const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+
+  const saved = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/ranks`, {
+    method: "PUT",
+    headers: managerHeaders,
+    body: JSON.stringify({ rankOptions: [{ label: "传奇", color: "amber" }, { label: "大师", color: "sky" }] })
+  }));
+  assert.equal(saved.ranks.length, 2, "管理者可为自己的页面新增段位");
+
+  // 访客按页面的段位库提交一条带 __rank 的记录。
+  const device = (await readJson(await runApi(onRequest, env, "/api/device", { method: "POST" }))).deviceToken;
+  const item = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/items`, {
+    method: "POST",
+    headers: { "x-device-token": device, "content-type": "application/json" },
+    body: JSON.stringify({ data: { f0: "小明", __rank: "大师" } })
+  }));
+  assert.match(item.id, /^pi_/);
+
+  // 管理者可修改该记录。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/items/${item.id}`, {
+    method: "PUT",
+    headers: managerHeaders,
+    body: JSON.stringify({ data: { f0: "小明改", __rank: "传奇" } })
+  })).status, 200);
+
+  let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  let vp = view.pages.find(p => p.id === page.id);
+  assert.equal(vp.items[0].data.f0, "小明改");
+  assert.equal(vp.items[0].data.__rank, "传奇");
+
+  // 不在段位库内的取值会被清洗为空。
+  const bad = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/items`, {
+    method: "POST",
+    headers: { "x-device-token": device, "content-type": "application/json" },
+    body: JSON.stringify({ data: { f0: "小红", __rank: "不存在的段位" } })
+  }));
+  view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  vp = view.pages.find(p => p.id === page.id);
+  assert.equal(vp.items.find(i => i.id === bad.id).data.__rank, "");
+
+  // 未绑定该页面的管理者无权修改其段位。
+  const other = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "外管", password: "mgr-pass-out", pageIds: [], permissions: ["view", "manage_items"] })
+  }));
+  assert.ok(other.id);
+  const otherLogin = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "外管", password: "mgr-pass-out" })
+  }));
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/ranks`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${otherLogin.managerToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ rankOptions: [{ label: "X" }] })
+  })).status, 403);
+});
+
+test("page th options: manager can add 20本 for own page and records keep __th", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "page-th-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title: "本数页", access: "public", formEnabled: true,
+      fields: [{ label: "昵称", type: "text" }],
+      thOptions: ["19本", "18本"]
+    })
+  }));
+
+  // 管理员创建时即可带本数，并被标记为可管理本数。
+  let adminView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
+  const ap = adminView.pages.find(p => p.id === page.id);
+  assert.deepEqual(ap.thOptions, ["19本", "18本"]);
+  assert.equal(ap.canManageTh, true);
+
+  // 绑定该页面且拥有「增删改页面数据」权限的管理者可新增「20本」。
+  const created = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "本管", password: "mgr-pass-th", pageIds: [page.id], permissions: ["view", "manage_items"] })
+  }));
+  assert.ok(created.id);
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "本管", password: "mgr-pass-th" })
+  }));
+  const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+
+  const saved = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/th-options`, {
+    method: "PUT",
+    headers: managerHeaders,
+    body: JSON.stringify({ thOptions: ["20本", "19本", "18本"] })
+  }));
+  assert.deepEqual(saved.thOptions, ["20本", "19本", "18本"], "管理者可为自己的页面新增 20本");
+
+  // 访客按页面的本数库提交一条带 __th 的记录。
+  const device = (await readJson(await runApi(onRequest, env, "/api/device", { method: "POST" }))).deviceToken;
+  const item = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/items`, {
+    method: "POST",
+    headers: { "x-device-token": device, "content-type": "application/json" },
+    body: JSON.stringify({ data: { f0: "小明", __th: "20本" } })
+  }));
+  assert.match(item.id, /^pi_/);
+
+  // 管理者可修改该记录的本数（含不在库内的取值会被清空）。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/items/${item.id}`, {
+    method: "PUT",
+    headers: managerHeaders,
+    body: JSON.stringify({ data: { f0: "小明改", __th: "19本" } })
+  })).status, 200);
+
+  let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  let vp = view.pages.find(p => p.id === page.id);
+  assert.equal(vp.items[0].data.__th, "19本");
+
+  const bad = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/items`, {
+    method: "POST",
+    headers: { "x-device-token": device, "content-type": "application/json" },
+    body: JSON.stringify({ data: { f0: "小红", __th: "999本" } })
+  }));
+  view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  vp = view.pages.find(p => p.id === page.id);
+  assert.equal(vp.items.find(i => i.id === bad.id).data.__th, "");
+
+  // 未绑定该页面的管理者无权修改其本数选项。
+  const other = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "外本管", password: "mgr-pass-out-th", pageIds: [], permissions: ["view", "manage_items"] })
+  }));
+  assert.ok(other.id);
+  const otherLogin = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "外本管", password: "mgr-pass-out-th" })
+  }));
+  assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/th-options`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${otherLogin.managerToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ thOptions: ["1本"] })
+  })).status, 403);
 });
