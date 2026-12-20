@@ -751,6 +751,17 @@
         </div>
     </div>
 
+    <!-- 报名数据绑定查看（本页范围）：管理者 / 管理员查看本页报名归属的身份码 -->
+    <div id="page-bindings-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[72] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 id="page-bindings-title" class="font-bold text-base text-amber-400"><i class="fa-solid fa-user-shield"></i> 报名数据绑定</h3>
+                <button type="button" onclick="closePageBindingsModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="page-bindings-body" class="space-y-3"></div>
+        </div>
+    </div>
+
     <!-- 主页面设置（管理员）：主页面名称 + 正文 + 默认首页 -->
     <div id="main-page-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[75] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
@@ -853,6 +864,8 @@
         let managerPerms = [];
         let managerPages = [];
         let currentFilter = 'all';
+        // 每个自定义页面各自一份段位筛选状态（互不影响）。
+        let pageFilters = {};
         let rev = -1;
         let isFetching = false;
         let storageAlerts = [];
@@ -1139,6 +1152,8 @@
             applyHeaderTitle();
             document.getElementById('system-sub-title').textContent = systemMeta.subTitle;
             document.getElementById('my-user-token-display').textContent = deviceToken || '获取中...';
+            const pageTok = document.getElementById('page-my-token');
+            if (pageTok) pageTok.textContent = deviceToken || '获取中...';
             applyFontSettings();
             const editBtn = document.getElementById('edit-title-btn');
             if (editBtn) {
@@ -2748,6 +2763,8 @@
             const submitCard = renderPageSubmitForm(page);
             const showRecords = page.formEnabled || (page.items || []).length || page.canEditItems;
             const recordsCard = showRecords ? renderPageRecords(page) : '';
+            // 本页筛选栏：按本页段位筛选部落 + 统计 + 我的专属认证符号（与主页面功能区对齐，各页独立）。
+            const filterBar = renderPageFilterBar(page);
             // 本页部落报名（含报名名单）：只属于本页，绝不涉及主页面或其他页面。
             const clansSection = `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
@@ -2760,13 +2777,69 @@
                     ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
                     ${toolbar}
                 </div>
+                ${filterBar}
                 ${clansSection}
                 ${submitCard}
                 ${recordsCard}
             `;
             renderClanList(document.getElementById('page-clans-container'), page.clans || [], {
-                pageId: page.id, manage: !!page.canManageClans
+                pageId: page.id, manage: !!page.canManageClans, filter: pageFilters[page.id] || 'all'
             });
+            renderPageStats(page);
+        }
+
+        // 本页筛选栏：段位筛选（用本页独立段位库）+ 统计 + 我的专属认证符号。
+        function renderPageFilterBar(page) {
+            const ranks = page.ranks || [];
+            const items = [{ value: 'all', label: '全部' }].concat(ranks.map(r => ({ value: r.value, label: r.label })));
+            const list = page.clans || [];
+            const cur = pageFilters[page.id] || 'all';
+            const countOf = (val) => val === 'all' ? list.length : list.filter(c => c.category === val).length;
+            const btns = items.map(item => {
+                const active = cur === item.value;
+                const cls = active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-700 text-slate-300 hover:bg-slate-600';
+                return `<button onclick="filterPageClan('${escapeQuotes(page.id)}', '${escapeQuotes(item.value)}')" class="px-3 py-1 rounded-full text-xs transition ${cls}">${escapeHtml(item.label)} (${countOf(item.value)})</button>`;
+            }).join('');
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-4 shadow space-y-3">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div>
+                            <h2 class="text-sm font-semibold text-slate-300 flex items-center gap-2"><i class="fa-solid fa-filter text-amber-400"></i>按段位筛选部落：</h2>
+                            <div class="flex flex-wrap gap-2 mt-2">${btns}</div>
+                        </div>
+                        <div class="w-full md:w-auto flex flex-col items-end gap-1.5">
+                            <span id="page-total-stats" class="text-xs bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700 text-amber-400 font-mono"></span>
+                            <button onclick="manualRefresh()" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded transition" title="立即从云端刷新"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
+                        </div>
+                    </div>
+                    <div class="text-[11px] text-slate-300 bg-slate-900/70 px-3 py-2 rounded-lg border border-slate-700/70 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-fingerprint text-emerald-400"></i>
+                            <span>我的专属认证符号：<strong id="page-my-token" class="font-mono text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-500/30">${escapeHtml(deviceToken || '获取中...')}</strong></span>
+                            <button onclick="copyMyToken()" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded border border-slate-600" title="复制认证码（可用于换手机找回权限）">复制</button>
+                        </div>
+                        <span class="text-slate-400">你报名的所有大小号均自动绑定此符号，仅你本人与管理员可修改</span>
+                    </div>
+                </div>`;
+        }
+
+        // 本页统计（正选 / 替补）：仅统计本页部落，口径与主页面一致。
+        function renderPageStats(page) {
+            const el = document.getElementById('page-total-stats');
+            if (!el) return;
+            let totalSigned = 0, totalSubs = 0, totalCap = 0;
+            (page.clans || []).forEach(clan => {
+                totalSigned += (clan.players || []).length;
+                totalSubs += (clan.subs || []).length;
+                totalCap += clan.capacity;
+            });
+            el.innerHTML = `正选：${totalSigned}/${totalCap} | 替补：${totalSubs} 人`;
+        }
+
+        // 切换本页段位筛选并重绘本页。
+        function filterPageClan(pageId, value) {
+            pageFilters[pageId] = value || 'all';
+            renderCustomPage();
         }
 
         // 页面内顶部工具栏（上移）：把段位 / 本数 / 记录 / 已提交 / 访问密码等本页管理功能
@@ -2782,6 +2855,8 @@
             if (page.canManageClans) btns.push(mk(`openCreateClanModal('${id}')`, 'fa-circle-plus', '新增部落'));
             if (page.canManageClans) btns.push(mk(`openImportModal('${id}')`, 'fa-file-import', '微信群导入'));
             if (page.canManageClans) btns.push(mk(`openExportModal('${id}')`, 'fa-copy', '生成简报'));
+            // 报名数据绑定查看：被分配到本页的管理者/管理员可查看本页报名归属的身份码。
+            if (page.canViewOwners) btns.push(mk(`openPageBindingsModal('${id}')`, 'fa-user-shield', '报名绑定'));
             if (page.canEditItems) btns.push(mk('scrollToPageRecords()', 'fa-pen-to-square', '记录管理'));
             if ((page.items || []).length || page.canEditItems || page.canViewOwners) {
                 btns.push(mk('scrollToPageRecords()', 'fa-list-check', '已提交记录'));
@@ -2795,6 +2870,60 @@
         function scrollToPageRecords() {
             const el = document.getElementById('page-records-section');
             if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        // 报名数据绑定查看（本页范围）：只列出本页部落里每条报名归属的身份码，
+        // 管理者仅能看到自己页面绑定的人报名了本页哪些部落，不涉及其他页面。
+        function openPageBindingsModal(pageId) {
+            const page = customPages.find(p => p.id === pageId);
+            if (!page || !page.canViewOwners) return;
+            const label = (tok) => {
+                if (tok === '#SYS_PRESET') return '系统预置名单（未认领）';
+                if (!tok || tok === '#UNKNOWN') return '归属未知';
+                return tok;
+            };
+            const map = new Map();
+            (page.clans || []).forEach(clan => {
+                const add = (entry, role) => {
+                    const tok = entry.ownerToken || '#UNKNOWN';
+                    if (!map.has(tok)) map.set(tok, []);
+                    map.get(tok).push({ clanName: clan.name, role, text: entry.text });
+                };
+                (clan.players || []).forEach(e => add(e, 'main'));
+                (clan.subs || []).forEach(e => add(e, 'sub'));
+            });
+            const rows = [...map.entries()].sort((a, b) => b[1].length - a[1].length);
+            const total = rows.reduce((s, r) => s + r[1].length, 0);
+            document.getElementById('page-bindings-title').innerHTML =
+                `<i class="fa-solid fa-user-shield"></i> 报名数据绑定 · ${escapeHtml(page.title)}`;
+            const body = document.getElementById('page-bindings-body');
+            if (!rows.length) {
+                body.innerHTML = `<div class="text-center text-xs text-slate-500 py-6">本页暂无报名数据。</div>`;
+            } else {
+                body.innerHTML = `
+                    <div class="text-[11px] text-slate-400">共 <strong class="text-emerald-400">${rows.length}</strong> 个身份码 / ${total} 条报名（仅本页）</div>
+                    <div class="space-y-3">
+                        ${rows.map(([tok, list]) => `
+                            <div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-mono text-xs text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-500/30 break-all">${escapeHtml(label(tok))}</span>
+                                    <span class="text-[10px] text-slate-400 shrink-0">${list.length} 条</span>
+                                </div>
+                                <div class="space-y-1">
+                                    ${list.map(it => `
+                                        <div class="flex items-center gap-2 text-xs text-slate-200">
+                                            <span class="text-[10px] ${it.role === 'main' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-sky-500/20 text-sky-300 border-sky-500/30'} border px-1.5 py-0.5 rounded shrink-0">${it.role === 'main' ? '正选' : '替补'}</span>
+                                            <span class="text-slate-400 shrink-0">${escapeHtml(it.clanName)}</span>
+                                            <span class="min-w-0 flex-1 truncate">${escapeHtml(it.text)}</span>
+                                        </div>`).join('')}
+                                </div>
+                            </div>`).join('')}
+                    </div>`;
+            }
+            document.getElementById('page-bindings-modal').classList.remove('hidden');
+        }
+        function closePageBindingsModal() {
+            document.getElementById('page-bindings-modal').classList.add('hidden');
         }
 
         // 本页「填写并提交」表单：字段来自本页配置；段位 / 本数为本页独立选项库。
