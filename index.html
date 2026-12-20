@@ -7,7 +7,8 @@
     <link href="/assets/app.css" rel="stylesheet">
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet">
     <style>
-        body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
+        html { background-color: #052a40; }
+        body { background: transparent; color: #e9f7ff; font-family: system-ui, -apple-system, sans-serif; }
         .hidden { display: none !important; }
         /* 全站文案编辑：进入编辑模式后，可编辑文字会被虚线框标出，点击即可修改 */
         body.text-edit-mode [data-t],
@@ -55,9 +56,118 @@
             background: linear-gradient(180deg, rgba(244, 63, 94, .5), rgba(159, 18, 57, .38));
             border-color: rgba(253, 164, 175, .5);
         }
+
+        /* ===== 全站「海边海浪」背景：海面渐变 + 三层滚动海浪 + 上升气泡 ===== */
+        .ocean-scene {
+            position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+            background: linear-gradient(180deg, #06283e 0%, #0a4668 28%, #0e6b93 56%, #1491b5 80%, #23b7d7 100%);
+        }
+        .ocean-scene::before {
+            content: ""; position: absolute; top: -12%; left: 50%; width: 130%; height: 62%;
+            transform: translateX(-50%);
+            background: radial-gradient(50% 60% at 50% 0%, rgba(186, 230, 253, .38), rgba(186, 230, 253, 0) 72%);
+        }
+        .ocean-wave {
+            position: absolute; left: 0; right: 0; bottom: 0; height: 46vh; min-height: 260px;
+            background-repeat: repeat-x; background-size: 1200px 100%; background-position-x: 0;
+            animation: oceanWave linear infinite;
+        }
+        .ocean-wave.w1 { animation-duration: 22s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.10' d='M0,70 C150,30 300,110 450,70 C600,30 750,110 900,70 C1050,30 1200,110 1200,70 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
+        .ocean-wave.w2 { animation-duration: 13s; animation-direction: reverse; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.16' d='M0,100 C150,60 300,140 450,100 C600,60 750,140 900,100 C1050,60 1200,140 1200,100 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
+        .ocean-wave.w3 { animation-duration: 8s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.24' d='M0,130 C150,90 300,170 450,130 C600,90 750,170 900,130 C1050,90 1200,170 1200,130 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
+        @keyframes oceanWave { from { background-position-x: 0; } to { background-position-x: -1200px; } }
+        .sea-bubble {
+            position: absolute; bottom: -40px; border-radius: 50%;
+            background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .95), rgba(186, 230, 253, .30) 45%, rgba(56, 189, 248, .10) 72%);
+            border: 1px solid rgba(224, 242, 254, .5);
+            box-shadow: inset -2px -3px 6px rgba(14, 165, 233, .45), 0 0 8px rgba(186, 230, 253, .45);
+            animation-name: bubbleRise; animation-timing-function: linear; animation-iteration-count: infinite;
+            opacity: 0;
+        }
+        @keyframes bubbleRise {
+            0% { transform: translateY(0) scale(.6); opacity: 0; }
+            12% { opacity: .85; }
+            88% { opacity: .7; }
+            100% { transform: translateY(-104vh) scale(1.05); opacity: 0; }
+        }
+
+        /* ===== 顶栏：透明毛玻璃海面 ===== */
+        .ocean-header {
+            position: sticky; top: 0; z-index: 50;
+            background: linear-gradient(180deg, rgba(6, 40, 62, .78), rgba(6, 40, 62, .30));
+            border-bottom: 1px solid rgba(125, 211, 252, .25);
+            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+        }
+        /* 气泡触发按钮：透明海水泡泡，内含一簇小气泡 */
+        .topbar-bubble {
+            display: inline-flex; align-items: center; gap: .4rem;
+            padding: .4rem .85rem; border-radius: 9999px;
+            color: #eaf7ff; font-size: .8rem; font-weight: 600; cursor: pointer;
+            background: radial-gradient(120% 140% at 30% 20%, rgba(186, 230, 253, .5), rgba(56, 189, 248, .18) 55%, rgba(8, 47, 73, .28) 100%);
+            border: 1px solid rgba(186, 230, 253, .55);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 6px 20px rgba(14, 165, 233, .35);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+        }
+        .topbar-bubble:hover { transform: translateY(-1px); border-color: rgba(224, 242, 254, .85); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 10px 26px rgba(14, 165, 233, .5); }
+        .topbar-bubble.is-open { border-color: rgba(224, 242, 254, .95); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 10px 26px rgba(14, 165, 233, .55); }
+        .topbar-bubble svg { display: block; }
+        #topbar-bubble-caret { transition: transform .18s ease; }
+        /* 展开面板：点开气泡后显示原导航栏全部功能按钮 */
+        #topbar-panel {
+            margin-top: .55rem; padding: .7rem; border-radius: 1.25rem;
+            background: linear-gradient(180deg, rgba(8, 48, 74, .78), rgba(6, 34, 54, .62));
+            border: 1px solid rgba(125, 211, 252, .28);
+            box-shadow: 0 18px 40px rgba(2, 20, 36, .5), inset 0 1px 0 rgba(255, 255, 255, .16);
+            backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            animation: panelDrop .22s ease;
+        }
+        @keyframes panelDrop { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+        /* ===== 全站主题：深色 slate 面板 → 半透明深海玻璃；文字 → 海沫色 ===== */
+        .bg-slate-600, .bg-slate-700, .bg-slate-800, .bg-slate-900,
+        .bg-slate-700\/70,
+        .bg-slate-800\/90, .bg-slate-800\/80, .bg-slate-800\/70, .bg-slate-800\/60,
+        .bg-slate-900\/95, .bg-slate-900\/80, .bg-slate-900\/70, .bg-slate-900\/60, .bg-slate-900\/50, .bg-slate-900\/40 {
+            background-color: rgba(8, 47, 73, .55) !important;
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        }
+        .bg-slate-950\/80, .bg-slate-950\/70 { background-color: rgba(3, 24, 38, .72) !important; }
+        .hover\:bg-slate-600:hover, .hover\:bg-slate-700:hover, .hover\:bg-slate-500:hover { background-color: rgba(14, 116, 144, .6) !important; }
+        .border-slate-500\/40, .border-slate-600, .border-slate-600\/50, .border-slate-700, .border-slate-700\/80, .border-slate-700\/70, .border-slate-700\/60, .border-slate-700\/50, .border-slate-700\/40, .border-slate-800 { border-color: rgba(125, 211, 252, .22) !important; }
+        .text-slate-100, .text-slate-200 { color: #e9f7ff !important; }
+        .text-slate-300 { color: #cfeafb !important; }
+        .text-slate-400 { color: #a5cee5 !important; }
+        .text-slate-500 { color: #86b5d0 !important; }
+        .text-slate-600 { color: #71a4c1 !important; }
+        .text-slate-900, .text-slate-950 { color: #052b40 !important; }
+
+        /* 主色（原金色 amber）→ 海面亮蓝 */
+        .bg-amber-500 { background-color: #2bb4e6 !important; }
+        .bg-amber-400 { background-color: #5fcdf3 !important; }
+        .bg-amber-600 { background-color: #1f9bc9 !important; }
+        .bg-amber-700 { background-color: #1a83ac !important; }
+        .hover\:bg-amber-400:hover { background-color: #5fcdf3 !important; }
+        .hover\:bg-amber-500:hover { background-color: #1f9bc9 !important; }
+        .text-amber-300 { color: #a7e3fb !important; }
+        .text-amber-400 { color: #7ed4f6 !important; }
+        .text-amber-500 { color: #3fc0ea !important; }
+        .focus\:border-amber-500:focus { border-color: #38bdf8 !important; }
+        /* 成功色 emerald → 海水青绿 */
+        .bg-emerald-500 { background-color: #2dd4bf !important; }
+        .bg-emerald-600 { background-color: #14b8a6 !important; }
+        .bg-emerald-700 { background-color: #0f9e91 !important; }
+        .hover\:bg-emerald-400:hover, .hover\:bg-emerald-500:hover { background-color: #2dd4bf !important; }
+        .text-emerald-300, .text-emerald-400 { color: #7fe9d8 !important; }
     </style>
 </head>
 <body class="min-h-screen pb-12">
+    <!-- 全站「海边海浪」背景（海面渐变 + 滚动海浪，上升气泡由 JS 生成） -->
+    <div class="ocean-scene" aria-hidden="true">
+        <span class="ocean-wave w1"></span>
+        <span class="ocean-wave w2"></span>
+        <span class="ocean-wave w3"></span>
+    </div>
     <!-- Tailwind 安全白名单：保证运行期动态生成的段位配色类名也能被编译 -->
     <div class="hidden" aria-hidden="true">
         bg-rose-500/20 text-rose-300 border-rose-500/40
@@ -71,12 +181,12 @@
         bg-pink-500/20 text-pink-300 border-pink-500/40
         bg-slate-500/20 text-slate-300 border-slate-500/40
     </div>
-    <!-- Header：深色底改为近乎透明的玻璃（毛玻璃模糊），让泡泡按钮的海水蓝透出来 -->
-    <header class="backdrop-blur-md bg-slate-950/10 border-b border-white/10 sticky top-0 z-50">
-        <div class="max-w-4xl mx-auto px-4 py-3 space-y-2">
+    <!-- Header：透明毛玻璃海面；右侧气泡按钮，点开显示原导航栏全部功能键 -->
+    <header class="ocean-header">
+        <div class="max-w-4xl mx-auto px-4 py-3">
             <div class="flex flex-wrap justify-between items-center gap-2">
                 <div class="flex items-center space-x-2">
-                    <i class="fa-solid fa-shield-halved text-amber-500 text-2xl"></i>
+                    <i class="fa-solid fa-water text-sky-300 text-2xl"></i>
                     <div>
                         <div class="flex items-center gap-2">
                             <h1 id="system-main-title" class="font-bold text-lg text-white">COC 12月联赛统一报名</h1>
@@ -87,11 +197,31 @@
                         <p id="system-sub-title" class="text-xs text-slate-400">微信群专属防刷屏多部落同步报名系统</p>
                     </div>
                 </div>
-                <!-- 右侧主干动作：生成群简报 + 退出登录 / 管理员登录（始终可见） -->
-                <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
+                <!-- 气泡按钮：点开显示之前的完整导航栏（全部功能按钮） -->
+                <button id="topbar-bubble" onclick="toggleTopbar(event)" class="topbar-bubble" title="功能菜单" aria-expanded="false">
+                    <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">
+                        <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.95">
+                            <circle cx="11" cy="12" r="6"></circle>
+                            <circle cx="21.5" cy="9" r="4"></circle>
+                            <circle cx="20" cy="20" r="5.5"></circle>
+                            <circle cx="9.5" cy="23" r="3.4"></circle>
+                            <circle cx="26.5" cy="16.5" r="2.6"></circle>
+                        </g>
+                        <g fill="currentColor" opacity="0.4">
+                            <circle cx="8.5" cy="9.5" r="1.5"></circle>
+                            <circle cx="19" cy="18" r="1.3"></circle>
+                            <circle cx="24" cy="13.5" r="0.9"></circle>
+                        </g>
+                    </svg>
+                    <span>功能菜单</span>
+                    <i class="fa-solid fa-chevron-down text-[10px] opacity-80" id="topbar-bubble-caret"></i>
+                </button>
             </div>
-            <!-- 全部功能按钮：页面切换 + 各身份的管理工具，全部平铺可见，不再折叠 -->
-            <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2"></div>
+            <!-- 展开面板：保持原导航栏的全部功能按钮 -->
+            <div id="topbar-panel" class="hidden">
+                <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
+                <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
+            </div>
         </div>
     </header>
 
@@ -1396,6 +1526,45 @@
             toolbar.innerHTML = btns.join('');
             const teBtn = document.getElementById('text-edit-toggle-btn');
             if (teBtn) teBtn.classList.toggle('bub-btn-active', textEditMode);
+        }
+
+        // ===== 顶栏气泡菜单：默认收起，点气泡展开/收起原来的完整导航栏 =====
+        let topbarOpen = false;
+        function toggleTopbar(e) {
+            if (e && e.stopPropagation) e.stopPropagation();
+            setTopbarOpen(!topbarOpen);
+        }
+        function setTopbarOpen(open) {
+            topbarOpen = !!open;
+            const panel = document.getElementById('topbar-panel');
+            const btn = document.getElementById('topbar-bubble');
+            const caret = document.getElementById('topbar-bubble-caret');
+            if (panel) panel.classList.toggle('hidden', !topbarOpen);
+            if (btn) { btn.classList.toggle('is-open', topbarOpen); btn.setAttribute('aria-expanded', String(topbarOpen)); }
+            if (caret) caret.style.transform = topbarOpen ? 'rotate(180deg)' : '';
+        }
+        // 点面板外任意处收起（用 composedPath 判断来源，避免内容重绘后误判）
+        document.addEventListener('click', function (e) {
+            if (!topbarOpen) return;
+            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+            if (path.some(el => el && (el.id === 'topbar-bubble' || el.id === 'topbar-panel'))) return;
+            setTopbarOpen(false);
+        });
+        // 背景上升气泡：给「海浪」背景加一点二次元泡泡感
+        function spawnSeaBubbles() {
+            const scene = document.querySelector('.ocean-scene');
+            if (!scene) return;
+            for (let i = 0; i < 16; i++) {
+                const b = document.createElement('span');
+                b.className = 'sea-bubble';
+                const size = 6 + Math.random() * 16;
+                b.style.left = (Math.random() * 100).toFixed(1) + '%';
+                b.style.width = size.toFixed(1) + 'px';
+                b.style.height = size.toFixed(1) + 'px';
+                b.style.animationDuration = (10 + Math.random() * 14).toFixed(1) + 's';
+                b.style.animationDelay = (-Math.random() * 22).toFixed(1) + 's';
+                scene.appendChild(b);
+            }
         }
 
         function openManagerLoginModal() {
@@ -3566,6 +3735,7 @@
         }
 
         window.onload = async function() {
+            spawnSeaBubbles();
             renderSystemMeta();
             renderManagerPanel();
             renderClans();
