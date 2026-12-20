@@ -1,8 +1,14 @@
 # COC CWL 报名系统
 
-> **线上地址：<https://coc-cwl.arn09.workers.dev/>**（这是可以分享给群友的真实链接；GitHub 仓库页 / GitHub Pages 都不是。）
+> **线上地址（这两个都是可以分享给群友的真实链接；GitHub 仓库页 / GitHub Pages 都不是。）**
+>
+> - **国内友好入口（推荐，群友在国内优先发这个）：<https://coccwlarn09.de5.net/>**
+> - **全球默认入口：<https://coc-cwl.arn09.workers.dev/>**
+>
+> 两个入口指向**同一个 Worker、同一份 D1 数据**，页面与报名数据完全一致，可随意切换、互相访问。
+> 之所以有两个，是因为 `*.workers.dev` 这个域名在国内经常被 DNS 污染 / 间歇性打不开；给 Worker 再绑一个自定义域名后走 Cloudflare 普通边缘节点，国内可达性好很多。**向国内群友分享时给自定义域名，海外用户给 `workers.dev` 均可。**
 
-使用 Cloudflare Workers Static Assets + Worker Modules + D1。页面和报名 API 共用一个 `workers.dev` 链接；D1 在服务端持久保存报名数据，不需要付费持久磁盘。Tailwind CSS 与 Font Awesome 在构建时打包为本站静态资源，不依赖第三方 CDN。
+使用 Cloudflare Workers Static Assets + Worker Modules + D1。页面和报名 API 共用一个入口（自定义域名或默认的 `workers.dev` 都行）；D1 在服务端持久保存报名数据，不需要付费持久磁盘。Tailwind CSS 与 Font Awesome 在构建时打包为本站静态资源，不依赖第三方 CDN。
 
 ## 用途：不止联赛报名，任何「记录 / 收集 / 报名」都能用
 
@@ -36,6 +42,7 @@
 5. D1 绑定由 `wrangler.jsonc` 的 `d1_databases` 统一声明（绑定名 `DB`、数据库名 `coc-cwl-signup`）。部署前请把其中的 `database_id` 改成第 1 步新建数据库显示的 ID；`npx wrangler deploy` 会自动带上该绑定，**无需**在 Dashboard 的 **Settings → Bindings** 再手动添加。
 6. 在 **Settings → Variables and Secrets** 添加 Secret `ADMIN_PASSWORD`，设置强站点所有者密码。该 Secret 优先于数据库中的旧密码哈希，配置后即可用它登录站点所有者。代码不再包含默认站点所有者密码；务必在分享网站前配置此 Secret。若使用 Secret，改密需在 Cloudflare 控制台更新 Secret。首次初始化若不设置 `ADMIN_PASSWORD`，必须先设置一次性 `ADMIN_SETUP_TOKEN` Secret；没有它时公开初始化接口会拒绝设置密码。
 7. 打开 Cloudflare 提供的 `https://<项目名>.<子域名>.workers.dev`，这是分享给群友的报名链接。
+8. **（可选，但国内强烈建议）** 给同一个 Worker 再绑一个**自定义域名**：Workers & Pages → 选中该 Worker → **Settings → Domains & Routes → Add → Custom Domain**，填入你自己的域名并按其提示完成 CNAME。绑定后，同一个站点就有两个入口（`workers.dev` + 你的域名），**数据互通、无需改代码**；向国内群友分享时优先给自定义域名（`*.workers.dev` 在国内常被污染 / 打不开）。
 
 不要重复执行迁移；`0001_init.sql` 含初始化数据，重复执行会因主键重复而报错。
 
