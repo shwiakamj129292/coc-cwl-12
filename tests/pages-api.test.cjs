@@ -1656,6 +1656,20 @@ test("self-serve: anyone can create a page and gets its page-scoped manager acco
   });
   assert.equal(edited.status, 200, "页面管理者应能修改自己页面的设置");
 
+  // 页面管理者可把本页设为「隐藏」：访客不再可见，但管理者本人登录后仍可见。
+  const hide = await runApi(onRequest, env, `/api/pages/${created.pageId}`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ title: "我的游玩记录（改名）", access: "admin" })
+  });
+  assert.equal(hide.status, 200, "页面管理者应能把本页设为隐藏");
+  const afterHide = await readJson(await runApi(onRequest, env, "/api/pages"));
+  assert.ok(!afterHide.pages.some(p => p.id === created.pageId), "隐藏后访客不应再看到该页");
+  const mgrView = await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { authorization: `Bearer ${login.managerToken}` }
+  }));
+  assert.ok(mgrView.pages.some(p => p.id === created.pageId), "管理者登录后仍应看到自己隐藏的页");
+
   // 管理员一键关闭自助建页后，接口应拒绝继续创建。
   const adminHeaders = await adminHeadersFor(onRequest, env);
   await runApi(onRequest, env, "/api/settings", {
