@@ -120,20 +120,6 @@
         }
         /* 「全开」档位：照片缓慢推移 / 缩放（Ken Burns），纯 transform，GPU 合成，开销低。 */
         @keyframes sceneKenBurns { from { transform: scale(1.05) translate3d(0, 0, 0); } to { transform: scale(1.14) translate3d(-1.6%, -1.2%, 0); } }
-        .sea-bubble {
-            position: absolute; bottom: -40px; border-radius: 50%;
-            background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .99), rgba(255, 255, 255, .55) 46%, rgba(150, 220, 245, .3) 100%);
-            border: 1px solid rgba(255, 255, 255, .92);
-            box-shadow: inset -2px -3px 6px rgba(120, 190, 225, .3), 0 0 12px rgba(255, 255, 255, .75);
-            animation-name: bubbleRise; animation-timing-function: linear; animation-iteration-count: infinite;
-            opacity: 0;
-        }
-        @keyframes bubbleRise {
-            0% { transform: translateY(0) scale(.6); opacity: 0; }
-            12% { opacity: .85; }
-            88% { opacity: .7; }
-            100% { transform: translateY(-104vh) scale(1.05); opacity: 0; }
-        }
 
         /* ===== 顶栏：毛玻璃海面（跟随主题） ===== */
         .ocean-header {
@@ -144,40 +130,40 @@
             backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
 
-        /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，在屏幕上飘来飘去 ===== */
+        /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，贴在右侧一列轻轻上下浮动 ===== */
         #floating-bubbles { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
-        .role-bubble { position: fixed; animation: floatDrift var(--dur, 18s) ease-in-out infinite alternate; }
+        .role-bubble { position: fixed; animation: floatDrift var(--dur, 16s) ease-in-out infinite alternate; }
         @keyframes floatDrift {
             from { transform: translate3d(0, 0, 0); }
-            to { transform: translate3d(var(--dx, 60px), var(--dy, -60px), 0); }
+            to { transform: translate3d(var(--dx, 0px), var(--dy, -12px), 0); }
         }
-        .role-bubble-bob { display: flex; flex-direction: column; align-items: center; gap: .22rem; pointer-events: auto; animation: floatBob 5s ease-in-out infinite; }
-        @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+        .role-bubble-bob { display: flex; flex-direction: column; align-items: center; gap: .22rem; pointer-events: auto; animation: floatBob 6.5s ease-in-out infinite; }
+        @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
-            width: 38px; height: 38px; border-radius: 50%;
-            /* 不管白天黑夜都是「透亮的水泡」：中心一大团白色高光 + 蓝／青／绿薄薄一层色，
-               再配一圈自发光，所以放到夜里也不会变黑黢黢。 */
+            width: 40px; height: 40px; border-radius: 50%;
+            /* 「透亮水泡」：用当前配色的强调色上色 + 一层玻璃高光，浅色/深色主题下都协调，
+               夜里也不会黑黢黢。 */
             background: radial-gradient(circle at 33% 26%,
-                rgba(255, 255, 255, .99) 0%,
-                rgba(255, 255, 255, .72) 20%,
-                var(--b1, rgba(200, 240, 255, .55)) 54%,
-                var(--b2, rgba(140, 205, 240, .34)) 100%);
-            border: 1.5px solid rgba(255, 255, 255, .88);
-            box-shadow: 0 0 13px rgba(255, 255, 255, .5), inset 0 0 10px rgba(255, 255, 255, .6), inset -3px -5px 9px rgba(40, 110, 150, .14), 0 4px 13px var(--shadow);
+                color-mix(in oklab, #fff 94%, transparent) 0%,
+                color-mix(in oklab, #fff 52%, transparent) 20%,
+                color-mix(in oklab, var(--b1, rgba(200, 240, 255, .55)) 68%, var(--panel-strong)) 56%,
+                color-mix(in oklab, var(--b2, rgba(140, 205, 240, .34)) 76%, var(--panel-strong)) 100%);
+            border: 1.5px solid color-mix(in oklab, #fff 58%, var(--accent));
+            box-shadow: 0 0 12px color-mix(in oklab, var(--accent) 42%, transparent), inset 0 0 10px color-mix(in oklab, #fff 60%, transparent), 0 4px 12px var(--shadow);
             backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
-            transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+            transition: transform .18s ease, box-shadow .18s ease;
         }
-        /* 高光点：模仿真实 / 二次元水泡顶部那一点反光 */
+        /* 高光点：模仿真实水泡顶部那一点反光 */
         .role-bubble-core::after {
-            content: ""; position: absolute; top: 18%; left: 24%;
+            content: ""; position: absolute; top: 17%; left: 24%;
             width: 30%; height: 24%; border-radius: 50%;
-            background: rgba(255, 255, 255, .95);
+            background: color-mix(in oklab, #fff 92%, transparent);
             filter: blur(.4px);
         }
-        .role-bubble-core:hover { transform: scale(1.12); box-shadow: 0 0 18px rgba(255, 255, 255, .7), inset 0 0 10px rgba(255, 255, 255, .8), 0 7px 18px var(--shadow); }
-        .role-bubble-core:active { transform: scale(.94); }
-        .role-bubble-core.is-open { box-shadow: 0 0 0 3px rgba(255, 255, 255, .8), 0 0 18px rgba(255, 255, 255, .65), 0 7px 18px var(--shadow); }
+        .role-bubble-core:hover { transform: scale(1.1); box-shadow: 0 0 17px color-mix(in oklab, var(--accent) 62%, transparent), inset 0 0 10px color-mix(in oklab, #fff 78%, transparent), 0 7px 16px var(--shadow); }
+        .role-bubble-core:active { transform: scale(.95); }
+        .role-bubble-core.is-open { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 55%, #fff), 0 0 16px color-mix(in oklab, var(--accent) 60%, transparent), 0 7px 16px var(--shadow); }
 
         /* ===== 气泡点开后的功能面板：从「联赛报名」标题正下方展开的玻璃卡片 ===== */
         #topbar-panel {
@@ -278,9 +264,8 @@
         .border-cyan-700\/60 { border-color: rgba(6, 182, 212, .4) !important; }
 
         /* ===== 性能：默认「流畅」模式（html[data-fx="lite"]），关掉高开销特效；「全开」才启用 ===== */
-        /* 低开销装饰层默认隐藏：胶片颗粒 / 上升气泡。海景照片始终显示（静态，几乎不耗电）。 */
-        html[data-fx="lite"] .ocean-grain,
-        html[data-fx="lite"] .sea-bubble { display: none !important; }
+        /* 低开销装饰层默认隐藏：胶片颗粒。海景照片始终显示（静态，几乎不耗电）。 */
+        html[data-fx="lite"] .ocean-grain { display: none !important; }
         /* 「全开」档位：照片缓慢推移 / 缩放（Ken Burns），纯 transform，GPU 合成，开销低。 */
         html[data-fx="full"] .ocean-photo { animation: sceneKenBurns 46s ease-in-out infinite alternate; will-change: transform; }
         /* 毛玻璃 backdrop-filter 是卡顿主因：流畅模式下全部关闭，只保留半透明底色。 */
@@ -364,7 +349,7 @@
             <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
             <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
             <div class="tp-themes">
-                <button type="button" class="theme-chip" id="fx-toggle" onclick="toggleFx()" title="切换背景动效：流畅（省电）/ 全开（照片推移、气泡等）">特效：流畅</button>
+                <button type="button" class="theme-chip" id="fx-toggle" onclick="toggleFx()" title="切换背景动效：流畅（省电）/ 全开（海景照片缓慢推移、胶片颗粒）">特效：流畅</button>
             </div>
         </div>
     </header>
@@ -1695,7 +1680,8 @@
             { id: 'admin',   label: '管理员', b1: 'rgba(176, 216, 255, .62)', b2: 'rgba(108, 176, 250, .46)', dot: '#6aa8f5', tip: '管理员功能菜单' }
         ];
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
-        const roleBubblePos = {};    // 记忆每个气泡的漂浮参数，重绘时不会乱跳
+        // 气泡固定贴在屏幕右侧一列，按角色自上而下排布（避开顶部标题栏与底部面板）。
+        const ROLE_SLOTS = { visitor: '30vh', manager: '44vh', admin: '58vh' };
 
         function visibleRoles() {
             return ROLE_DEFS.filter(r =>
@@ -1704,27 +1690,22 @@
                 (r.id === 'admin' && isAdmin));
         }
         function roleDef(id) { return ROLE_DEFS.find(r => r.id === id) || ROLE_DEFS[0]; }
-        // 随机漂浮位置：避开顶部标题栏与底部面板区域。
-        function randomBubblePos() {
-            return {
-                left: (6 + Math.random() * 78).toFixed(2) + '%',
-                top: (22 + Math.random() * 42).toFixed(2) + 'vh',
-                dx: (Math.random() * 260 - 130).toFixed(0),
-                dy: (Math.random() * 220 - 110).toFixed(0),
-                dur: (9 + Math.random() * 7).toFixed(1)
-            };
-        }
         // 渲染屏幕上的浮动角色气泡（静态容器 + 事件委托，重绘不影响点击）。
+        // 只做「轻微上下浮动」（纯 transform，开销极低），不再满屏乱跳。
         function renderRoleBubbles() {
             const box = document.getElementById('floating-bubbles');
             if (!box) return;
             const roles = visibleRoles();
             if (activeRole && !roles.some(r => r.id === activeRole)) { activeRole = null; }
-            box.innerHTML = roles.map(r => {
-                const pos = roleBubblePos[r.id] || (roleBubblePos[r.id] = randomBubblePos());
+            box.innerHTML = roles.map((r, i) => {
+                const top = ROLE_SLOTS[r.id] || (30 + i * 14) + 'vh';
+                const dx = (i % 2 ? -1 : 1) * (5 + i * 2);   // 左右漂移幅度（很小）
+                const dy = -(9 + i * 3);                      // 向上漂移幅度
+                const dur = 14 + i * 3;                       // 一次漂移用时（越慢越柔和）
+                const delay = -(i * 4);                       // 错开相位，避免整齐划一
                 const open = activeRole === r.id ? ' is-open' : '';
-                return `<div class="role-bubble" style="left:${pos.left};top:${pos.top};--b1:${r.b1};--b2:${r.b2};--dx:${pos.dx}px;--dy:${pos.dy}px;--dur:${pos.dur}s">`
-                    + `<div class="role-bubble-bob">`
+                return `<div class="role-bubble" style="right:1.1rem;top:${top};--b1:${r.b1};--b2:${r.b2};--dx:${dx}px;--dy:${dy}px;--dur:${dur}s;animation-delay:${delay}s">`
+                    + `<div class="role-bubble-bob" style="animation-delay:${delay}s">`
                     + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="${r.tip}" aria-label="${r.tip}"></button>`
                     + `</div></div>`;
             }).join('');
@@ -1764,24 +1745,6 @@
             if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
             closeRolePanel();
         });
-        // 让气泡在屏幕上「飘来飘去」：两种档位都启用（每 4.5s 仅移动一个气泡，开销很小）。
-        // 速度贴近背景上升的泡泡（约 5~10s 走完一段），自然不拖沓。
-        let roleDriftTimer = null;
-        function startRoleDrift() {
-            if (roleDriftTimer) return;
-            roleDriftTimer = setInterval(() => {
-                if (document.hidden) return;
-                const box = document.getElementById('floating-bubbles');
-                const els = box ? box.querySelectorAll('.role-bubble') : [];
-                if (!els.length) return;
-                const el = els[Math.floor(Math.random() * els.length)];
-                const p = randomBubblePos();
-                el.style.transition = 'left 4s ease-in-out, top 4s ease-in-out';
-                el.style.left = p.left;
-                el.style.top = p.top;
-            }, 4500);
-        }
-
         // ===== 配色：只跟随系统浅/深色（不在页面里提供换肤，配色变量见 styles/daisyui-themes.css）=====
         const FX_KEY = 'coc-fx';
         function systemTheme() {
@@ -1809,8 +1772,6 @@
             try { localStorage.setItem(FX_KEY, fx); } catch (e) { /* 隐私模式忽略 */ }
             applyFx(fx);
             syncFxChip(fx);
-            if (fx === 'full') spawnSeaBubbles();
-            startRoleDrift(); // 角色气泡两种档位都持续漂浮
         }
         function toggleFx() { setFx(readFx() === 'full' ? 'lite' : 'full'); }
 
@@ -1853,8 +1814,6 @@
             const fx = readFx();
             applyFx(fx);
             syncFxChip(fx);
-            if (fx === 'full') spawnSeaBubbles();
-            startRoleDrift();
             initScene();
             // 每 30 分钟复查一次：跨过时段/季节边界时自动换图（如从黄昏进入夜晚）。
             setInterval(initScene, 30 * 60 * 1000);
@@ -1863,23 +1822,6 @@
                 const onChange = () => applyTheme();
                 if (mq.addEventListener) mq.addEventListener('change', onChange);
                 else if (mq.addListener) mq.addListener(onChange);
-            }
-        }
-        // 背景上升气泡：仅「特效：全开」时生成，且只生成一次。
-        function spawnSeaBubbles() {
-            const scene = document.querySelector('.ocean-scene');
-            if (!scene || scene.dataset.bubbled) return;
-            scene.dataset.bubbled = '1';
-            for (let i = 0; i < 20; i++) {
-                const b = document.createElement('span');
-                b.className = 'sea-bubble';
-                const size = 5 + Math.random() * 14;
-                b.style.left = (Math.random() * 100).toFixed(1) + '%';
-                b.style.width = size.toFixed(1) + 'px';
-                b.style.height = size.toFixed(1) + 'px';
-                b.style.animationDuration = (5 + Math.random() * 8).toFixed(1) + 's';
-                b.style.animationDelay = (-Math.random() * 13).toFixed(1) + 's';
-                scene.appendChild(b);
             }
         }
 
