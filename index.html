@@ -27,7 +27,6 @@
             background: var(--chip-bg);
             border: 1px solid var(--panel-brd);
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 3px 10px var(--shadow);
-            backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
             transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
         }
         .bub-btn:hover {
@@ -59,211 +58,106 @@
             border-color: rgba(255, 255, 255, .8);
         }
 
-        /* ===== 全站「海边海浪」背景：颜色随时间变化，还原真实海边 =====
+        /* ===== 全站「真实海边」背景：直接铺一张海边风景照，按时段换图 =====
            主题：day（白天，默认）/ dawn（凌晨）/ sunrise（日出）/ dusk（傍晚）/ night（夜晚）。
-           所有颜色都是 CSS 变量，切换 html[data-theme] 即可整体换色；默认白天色调偏柔和，不刺眼。 */
+           每套主题用 --scene-img 指定背景照片、--scrim 叠一层薄雾保证 UI 可读，
+           其余 --panel/--ink/--accent 等界面变量随主题联动。照片一律 1920px 宽，避免拖慢首屏。 */
         :root, html[data-theme="day"] {
-            /* 天空：天顶蓝 → 越接近地平线越浅；海面：近岸浅蓝 → 远处深海蓝。
-               sky1-4 组成天空，sea1/sea2 组成海面，中间就是一条地平线。 */
-            --sky1: #4fa3d4; --sky2: #79bde0; --sky3: #a9d7ec; --sky4: #e4f3fb;
-            --sea1: #74bdd2; --sea2: #2f739d;
-            --sun-glow: rgba(255, 252, 226, .55);
-            --horizon-line: rgba(255, 255, 255, .6);
-            --horizon: 58%;
-            /* 太阳 / 云 / 海面反光：让画面像「画出来的海边」，而不是纯色块 */
-            --sun-x: 70%; --sun-y: 37%; --sun-op: .95;
-            --sun-color: #fffdec; --sun-halo: rgba(255, 250, 214, .6);
-            --cloud-op: .72; --glitter-op: .5;
-            --wave-op: .8; --stars: 0;
-            --page-bg: #bfdced;
+            --scene-img: url('/assets/themes/day.jpg');
+            --scrim: rgba(240, 250, 255, .06);
+            --page-bg: #7fb6d6;
             /* —— 界面（面板 / 按钮 / 文字）跟随主题 —— 白天：浅玻璃 + 深海字 */
-            --panel: rgba(255, 255, 255, .66);
-            --panel-strong: rgba(255, 255, 255, .9);
-            --panel-soft: rgba(255, 255, 255, .5);
-            --panel-brd: rgba(255, 255, 255, .9);
+            --panel: rgba(255, 255, 255, .82);
+            --panel-strong: rgba(255, 255, 255, .94);
+            --panel-soft: rgba(255, 255, 255, .55);
+            --panel-brd: rgba(255, 255, 255, .95);
             --line: rgba(56, 130, 172, .3);
             --ink: #0b3a58; --ink-2: #376f92; --ink-3: #5b8aa8;
-            --shadow: rgba(9, 64, 96, .28);
+            --shadow: rgba(9, 64, 96, .3);
             --accent: #0284c7; --accent-soft: rgba(56, 189, 248, .45);
-            --chip-bg: rgba(255, 255, 255, .72); --mask: rgba(9, 64, 96, .32); --on-accent: #eafcff;
+            --chip-bg: rgba(255, 255, 255, .8); --mask: rgba(9, 64, 96, .42); --on-accent: #eafcff;
         }
         html[data-theme="dawn"] {
-            --sky1: #1b2545; --sky2: #2d3a66; --sky3: #585380; --sky4: #b5859a;
-            --sea1: #3a4270; --sea2: #131c3a;
-            --sun-glow: rgba(255, 194, 170, .4);
-            --horizon-line: rgba(255, 206, 186, .48);
-            --sun-x: 70%; --sun-y: 56%; --sun-op: 0;
-            --sun-color: #ffcbb0; --sun-halo: rgba(255, 190, 160, .5);
-            --cloud-op: .3; --glitter-op: .5;
-            --wave-op: .5; --stars: .85;
-            --page-bg: #3d4672;
-            --panel: rgba(40, 48, 84, .55);
-            --panel-strong: rgba(40, 48, 84, .82);
-            --panel-soft: rgba(255, 255, 255, .08);
-            --panel-brd: rgba(255, 255, 255, .2);
+            --scene-img: url('/assets/themes/dawn.jpg');
+            --scrim: rgba(10, 18, 40, .3);
+            --page-bg: #22305c;
+            --panel: rgba(26, 34, 62, .78);
+            --panel-strong: rgba(26, 34, 62, .92);
+            --panel-soft: rgba(255, 255, 255, .1);
+            --panel-brd: rgba(255, 255, 255, .22);
             --line: rgba(255, 255, 255, .18);
             --ink: #eaeffc; --ink-2: #bcc6e8; --ink-3: #9aa6cc;
             --shadow: rgba(0, 0, 0, .45);
             --accent: #9fc4ff; --accent-soft: rgba(159, 196, 255, .45);
-            --chip-bg: rgba(255, 255, 255, .12); --mask: rgba(10, 14, 30, .5); --on-accent: #16224a;
+            --chip-bg: rgba(255, 255, 255, .14); --mask: rgba(6, 10, 26, .55); --on-accent: #16224a;
         }
         html[data-theme="sunrise"] {
-            --sky1: #6d90c6; --sky2: #a6c2e4; --sky3: #f2cba5; --sky4: #ffdca4;
-            --sea1: #e2a877; --sea2: #a56a4d;
-            --sun-glow: rgba(255, 206, 136, .7);
-            --horizon-line: rgba(255, 226, 178, .78);
-            --sun-x: 72%; --sun-y: 52%; --sun-op: 1;
-            --sun-color: #ffd98a; --sun-halo: rgba(255, 186, 104, .85);
-            --cloud-op: .55; --glitter-op: .75;
-            --wave-op: .8; --stars: 0;
-            --page-bg: #dcc0ab;
-            --panel: rgba(255, 250, 244, .66);
-            --panel-strong: rgba(255, 250, 244, .88);
-            --panel-soft: rgba(255, 255, 255, .5);
-            --panel-brd: rgba(255, 255, 255, .85);
+            --scene-img: url('/assets/themes/sunrise.jpg');
+            --scrim: rgba(255, 240, 220, .06);
+            --page-bg: #d9a878;
+            --panel: rgba(255, 250, 244, .82);
+            --panel-strong: rgba(255, 250, 244, .93);
+            --panel-soft: rgba(255, 255, 255, .55);
+            --panel-brd: rgba(255, 255, 255, .9);
             --line: rgba(160, 110, 80, .3);
             --ink: #4a2c25; --ink-2: #8a5a4c; --ink-3: #a8766a;
             --shadow: rgba(120, 70, 50, .3);
             --accent: #d1604f; --accent-soft: rgba(209, 96, 79, .4);
-            --chip-bg: rgba(255, 250, 244, .7); --mask: rgba(90, 45, 25, .32); --on-accent: #fff5f0;
+            --chip-bg: rgba(255, 250, 244, .82); --mask: rgba(90, 45, 25, .42); --on-accent: #fff5f0;
         }
         html[data-theme="dusk"] {
-            --sky1: #3b467b; --sky2: #6f6796; --sky3: #bd839d; --sky4: #ffb278;
-            --sea1: #ab7891; --sea2: #554370;
-            --sun-glow: rgba(255, 176, 118, .58);
-            --horizon-line: rgba(255, 196, 150, .68);
-            --sun-x: 67%; --sun-y: 53%; --sun-op: 1;
-            --sun-color: #ffa45f; --sun-halo: rgba(255, 138, 78, .82);
-            --cloud-op: .5; --glitter-op: .75;
-            --wave-op: .68; --stars: .35;
-            --page-bg: #8a6c88;
-            --panel: rgba(52, 44, 78, .55);
-            --panel-strong: rgba(52, 44, 78, .8);
-            --panel-soft: rgba(255, 255, 255, .08);
-            --panel-brd: rgba(255, 255, 255, .22);
+            --scene-img: url('/assets/themes/dusk.jpg');
+            --scrim: rgba(30, 16, 34, .3);
+            --page-bg: #6b4f74;
+            --panel: rgba(44, 32, 60, .76);
+            --panel-strong: rgba(44, 32, 60, .92);
+            --panel-soft: rgba(255, 255, 255, .1);
+            --panel-brd: rgba(255, 255, 255, .24);
             --line: rgba(255, 255, 255, .2);
             --ink: #f6e9f4; --ink-2: #d2bcd8; --ink-3: #b6a0c2;
             --shadow: rgba(0, 0, 0, .45);
             --accent: #ff9fc4; --accent-soft: rgba(255, 159, 196, .45);
-            --chip-bg: rgba(255, 255, 255, .12); --mask: rgba(20, 12, 30, .45); --on-accent: #3a2130;
+            --chip-bg: rgba(255, 255, 255, .14); --mask: rgba(20, 12, 30, .5); --on-accent: #3a2130;
         }
         html[data-theme="night"] {
-            --sky1: #081026; --sky2: #122040; --sky3: #223a66; --sky4: #3a5a8c;
-            --sea1: #1b3055; --sea2: #060d1e;
-            --sun-glow: rgba(190, 216, 255, .24);
-            --horizon-line: rgba(178, 208, 255, .42);
-            --sun-x: 30%; --sun-y: 40%; --sun-op: 0;
-            --sun-color: #dbe8ff; --sun-halo: rgba(180, 208, 255, .3);
-            --cloud-op: .16; --glitter-op: .25;
-            --wave-op: .38; --stars: 1;
-            --page-bg: #16264e;
-            --panel: rgba(20, 30, 56, .6);
-            --panel-strong: rgba(20, 30, 56, .84);
-            --panel-soft: rgba(255, 255, 255, .07);
-            --panel-brd: rgba(255, 255, 255, .16);
+            --scene-img: url('/assets/themes/night.jpg');
+            --scrim: rgba(4, 10, 24, .44);
+            --page-bg: #0d1a33;
+            --panel: rgba(16, 26, 48, .78);
+            --panel-strong: rgba(16, 26, 48, .92);
+            --panel-soft: rgba(255, 255, 255, .09);
+            --panel-brd: rgba(255, 255, 255, .18);
             --line: rgba(255, 255, 255, .16);
             --ink: #e4edff; --ink-2: #aebfe0; --ink-3: #8b9cc4;
             --shadow: rgba(0, 0, 0, .5);
             --accent: #86b4ff; --accent-soft: rgba(134, 180, 255, .45);
-            --chip-bg: rgba(255, 255, 255, .1); --mask: rgba(4, 8, 20, .55); --on-accent: #0b1730;
+            --chip-bg: rgba(255, 255, 255, .12); --mask: rgba(4, 8, 20, .58); --on-accent: #0b1730;
         }
         .ocean-scene {
             position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
-            /* 上半天空（越靠地平线越浅）+ 下半海面（越远越深），中间一条地平线 —— 站在海边看出去的感觉。
-               地平线附近再叠一层太阳光晕，不同时段颜色（橙／白／冷蓝）不一样。 */
-            background:
-                radial-gradient(56% 36% at 50% var(--horizon, 58%), var(--sun-glow, rgba(255, 255, 255, 0)), rgba(255, 255, 255, 0) 72%),
-                linear-gradient(180deg,
-                    var(--sky1) 0%, var(--sky2) 26%, var(--sky3) 46%, var(--sky4) 58%,
-                    var(--sea1) 58.6%, var(--sea2) 100%);
-        }
-        /* 地平线：一条柔和发亮的光带，把天空和海面分开 */
-        .ocean-scene::before {
-            content: ""; position: absolute; left: 0; right: 0; top: var(--horizon, 58%);
-            height: 2px; margin-top: -1px;
-            background: linear-gradient(90deg, transparent, var(--horizon-line, rgba(255, 255, 255, .5)), transparent);
-            box-shadow: 0 0 16px 3px var(--horizon-line, rgba(255, 255, 255, .4));
-        }
-        /* 太阳：地平线上方一颗带光晕的日轮（凌晨 / 夜晚由 --sun-op 隐藏） */
-        .ocean-sun {
-            position: absolute; left: var(--sun-x, 70%); top: var(--sun-y, 40%);
-            width: 76px; height: 76px; border-radius: 50%; transform: translate(-50%, -50%);
-            background: radial-gradient(circle, var(--sun-color, #fffdec) 0%, var(--sun-color, #fffdec) 46%, rgba(255, 255, 255, 0) 72%);
-            box-shadow: 0 0 90px 30px var(--sun-halo, rgba(255, 250, 214, .55));
-            opacity: var(--sun-op, .95); transition: opacity 1.4s ease;
-        }
-        /* 云：几团被高斯模糊过的白，浮在天空；日出日落时会被天光染色 */
-        .ocean-clouds {
-            position: absolute; inset: 0; opacity: var(--cloud-op, .7); transition: opacity 1.4s ease;
-            filter: blur(15px);
-            background-image:
-                radial-gradient(23% 9% at 16% 17%, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(15% 7% at 29% 11%, rgba(255, 255, 255, .78), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(26% 10% at 74% 23%, rgba(255, 255, 255, .85), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(13% 6% at 87% 15%, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(20% 8% at 49% 6%, rgba(255, 255, 255, .6), rgba(255, 255, 255, 0) 72%);
-        }
-        /* 海面日照反光：从地平线往下的一条柔光带 */
-        .ocean-glitter {
-            position: absolute; left: var(--sun-x, 70%); top: var(--horizon, 58%);
-            width: 20%; height: 40vh; transform: translateX(-50%);
-            opacity: var(--glitter-op, .5); transition: opacity 1.4s ease;
-            background: linear-gradient(180deg, var(--sun-halo, rgba(255, 240, 200, .6)), rgba(255, 255, 255, 0) 90%);
-            filter: blur(7px);
-        }
-        /* 胶片颗粒：极细的噪点，让渐变有「画出来」的质感，不再像纯色卡 */
-        .ocean-grain {
-            position: absolute; inset: 0; opacity: .06; mix-blend-mode: overlay;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
-        }
-        /* 暗角：四角轻轻压暗，视线收到画面中间，更像摄影 / 绘画取景 */
-        .ocean-vignette {
-            position: absolute; inset: 0;
-            background: radial-gradient(125% 95% at 50% 42%, rgba(0, 0, 0, 0) 52%, rgba(10, 30, 50, .22) 100%);
-        }
-        /* 星空：仅凌晨 / 夜晚可见（由 --stars 控制透明度） */
-        .ocean-stars {
-            position: absolute; inset: 0; opacity: var(--stars, 0);
-            transition: opacity 1.4s ease;
+            /* 一张真实海边风景照铺满整屏（按时段换图），固定不动、等比裁切、居中。 */
+            background-image: var(--scene-img, url('/assets/themes/day.jpg'));
+            background-size: cover;
+            background-position: center;
             background-repeat: no-repeat;
-            background-image:
-                radial-gradient(1.6px 1.6px at 12% 18%, #fff, transparent),
-                radial-gradient(1.4px 1.4px at 28% 9%, #fff, transparent),
-                radial-gradient(1.2px 1.2px at 41% 22%, #fff, transparent),
-                radial-gradient(1.8px 1.8px at 57% 12%, #fff, transparent),
-                radial-gradient(1.3px 1.3px at 69% 26%, #fff, transparent),
-                radial-gradient(1.5px 1.5px at 82% 15%, #fff, transparent),
-                radial-gradient(1.2px 1.2px at 91% 30%, #fff, transparent),
-                radial-gradient(1.4px 1.4px at 6% 34%, #fff, transparent),
-                radial-gradient(1.3px 1.3px at 35% 40%, #fff, transparent),
-                radial-gradient(1.6px 1.6px at 63% 38%, #fff, transparent),
-                radial-gradient(1.2px 1.2px at 77% 45%, #fff, transparent),
-                radial-gradient(1.4px 1.4px at 50% 6%, #fff, transparent);
+            background-color: var(--page-bg, #7fb6d6);
         }
-        /* 月亮：夜间右上角一枚淡淡的光晕 */
-        .ocean-moon {
-            position: absolute; top: 8%; right: 12%; width: 58px; height: 58px; border-radius: 50%;
-            background: radial-gradient(circle at 38% 34%, #fff, #e7f0ff 60%, rgba(215, 232, 255, .2) 100%);
-            box-shadow: 0 0 38px 12px rgba(200, 224, 255, .32);
-            opacity: var(--stars, 0); transition: opacity 1.4s ease;
+        /* 一层极薄的雾气：把照片稍微压平，让上面的玻璃卡片 / 文字更清楚（比毛玻璃便宜得多）。 */
+        .ocean-scene::before {
+            content: ""; position: absolute; inset: 0;
+            background: var(--scrim, rgba(240, 250, 255, .06));
         }
-        .ocean-wave {
-            position: absolute; left: 0; right: 0; bottom: 0; height: 46vh; min-height: 260px;
-            background-repeat: repeat-x; background-size: 1200px 100%; background-position-x: 0;
-            opacity: var(--wave-op, .85); transition: opacity 1.4s ease;
-            animation: oceanWave linear infinite;
+        /* 暗角：四角轻轻压暗，视线收到画面中间，更像摄影取景。 */
+        .ocean-scene::after {
+            content: ""; position: absolute; inset: 0;
+            background: radial-gradient(130% 100% at 50% 42%, rgba(0, 0, 0, 0) 55%, rgba(8, 24, 42, .24) 100%);
         }
-        .ocean-wave.w1 { animation-duration: 22s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.30' d='M0,70 C150,30 300,110 450,70 C600,30 750,110 900,70 C1050,30 1200,110 1200,70 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
-        .ocean-wave.w2 { animation-duration: 13s; animation-direction: reverse; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.45' d='M0,100 C150,60 300,140 450,100 C600,60 750,140 900,100 C1050,60 1200,140 1200,100 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
-        .ocean-wave.w3 { animation-duration: 8s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.62' d='M0,130 C150,90 300,170 450,130 C600,90 750,170 900,130 C1050,90 1200,170 1200,130 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
-        @keyframes oceanWave { from { background-position-x: 0; } to { background-position-x: -1200px; } }
         .sea-bubble {
             position: absolute; bottom: -40px; border-radius: 50%;
-            background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .99), rgba(255, 255, 255, .55) 46%, rgba(150, 220, 245, .3) 100%);
-            border: 1px solid rgba(255, 255, 255, .92);
-            box-shadow: inset -2px -3px 6px rgba(120, 190, 225, .3), 0 0 12px rgba(255, 255, 255, .75);
+            background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .95), rgba(255, 255, 255, .4) 50%, rgba(150, 220, 245, .18) 100%);
+            border: 1px solid rgba(255, 255, 255, .82);
             animation-name: bubbleRise; animation-timing-function: linear; animation-iteration-count: infinite;
-            opacity: 0;
+            opacity: 0; will-change: transform, opacity;
         }
         @keyframes bubbleRise {
             0% { transform: translateY(0) scale(.6); opacity: 0; }
@@ -272,13 +166,12 @@
             100% { transform: translateY(-104vh) scale(1.05); opacity: 0; }
         }
 
-        /* ===== 顶栏：毛玻璃海面（跟随主题） ===== */
+        /* ===== 顶栏：一条跟随主题的半透明色带（不加毛玻璃，省性能） ===== */
         .ocean-header {
             position: sticky; top: 0; z-index: 50;
             background: var(--panel-strong);
             border-bottom: 1px solid var(--panel-brd);
             box-shadow: 0 6px 22px var(--shadow);
-            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
 
         /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，在屏幕上飘来飘去 ===== */
@@ -302,7 +195,6 @@
                 var(--b2, rgba(140, 205, 240, .34)) 100%);
             border: 1.5px solid rgba(255, 255, 255, .88);
             box-shadow: 0 0 13px rgba(255, 255, 255, .5), inset 0 0 10px rgba(255, 255, 255, .6), inset -3px -5px 9px rgba(40, 110, 150, .14), 0 4px 13px var(--shadow);
-            backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
             transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
         }
         /* 高光点：模仿真实 / 二次元水泡顶部那一点反光 */
@@ -325,7 +217,6 @@
             background: var(--panel-strong);
             border: 1px solid var(--panel-brd); border-top: none;
             box-shadow: 0 22px 55px var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .25);
-            backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
             animation: panelDrop .22s ease;
         }
         @keyframes panelDrop { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: translateY(0); } }
@@ -346,17 +237,16 @@
         .theme-chip:hover { transform: translateY(-1px); background: var(--panel-strong); box-shadow: 0 4px 12px var(--shadow); }
         .theme-chip-active { color: var(--on-accent); font-weight: 800; background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 12px var(--shadow); }
 
-        /* ===== 全站主题：深色 slate 面板 → 随海边时段变色的海面玻璃；文字 → 主题字色 ===== */
+        /* ===== 全站主题：深色 slate 面板 → 随海边时段变色的半透明卡片；文字 → 主题字色 =====
+           注意：这里刻意不加 backdrop-filter —— 它被套在页面上大量卡片上，是之前「太卡」的主因。 */
         .bg-slate-900\/95, .bg-slate-900\/80, .bg-slate-800\/90, .bg-slate-800\/80,
         .bg-slate-950\/70, .bg-slate-700\/70 {
             background-color: var(--panel-strong) !important;
-            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
         }
         .bg-slate-600, .bg-slate-700, .bg-slate-800, .bg-slate-800\/70, .bg-slate-800\/60,
         .bg-slate-900, .bg-slate-900\/70, .bg-slate-900\/60, .bg-slate-900\/50, .bg-slate-900\/40,
         .bg-slate-950 {
             background-color: var(--panel) !important;
-            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
         }
         /* 弹窗遮罩：随主题的薄雾 */
         .bg-slate-950\/80 { background-color: var(--mask) !important; }
@@ -438,19 +328,15 @@
     </script>
 </head>
 <body class="min-h-screen pb-12">
-    <!-- 全站「海边海浪」背景（海面渐变 + 星空 + 月亮 + 滚动海浪，上升气泡由 JS 生成） -->
-    <div class="ocean-scene" aria-hidden="true">
-        <div class="ocean-stars"></div>
-        <div class="ocean-moon"></div>
-        <div class="ocean-sun"></div>
-        <div class="ocean-clouds"></div>
-        <div class="ocean-glitter"></div>
-        <span class="ocean-wave w1"></span>
-        <span class="ocean-wave w2"></span>
-        <span class="ocean-wave w3"></span>
-        <div class="ocean-grain"></div>
-        <div class="ocean-vignette"></div>
-    </div>
+    <!-- 背景照片均来自 Wikimedia Commons（各许可下要求署名）：
+         day.jpg     Havelock Island, Sandy lagoon, Andaman Islands — Vyacheslav Argenberg (CC BY 4.0)
+         dawn.jpg    Sunrise at Mamaia with waning Moon — Alexandru Panoiu (CC BY 2.0)
+         sunrise.jpg Sunrise 2 — Kay Röllig (CC BY 3.0)
+         dusk.jpg    Sunset by the Sea — Susanne Nilsson (CC BY-SA 2.0)
+         night.jpg   Moonlight Florida United States Travel Photography — Giuseppe Milo (CC BY 3.0)
+         如替换素材请同步更新本注释。 -->
+    <!-- 全站「真实海边」照片背景：一张整屏风景照，按时段换图（照片来源见上方注释）。 -->
+    <div class="ocean-scene" aria-hidden="true"></div>
     <!-- Tailwind 安全白名单：保证运行期动态生成的段位配色类名也能被编译 -->
     <div class="hidden" aria-hidden="true">
         bg-rose-500/20 text-rose-300 border-rose-500/40
@@ -1955,11 +1841,11 @@
                 applyTheme(autoThemeByHour());
             }, 10 * 60 * 1000);
         }
-        // 背景上升气泡：给「海浪」背景加一点二次元泡泡感
+        // 背景上升气泡：给照片加一点二次元泡泡感（控制在 8 个，兼顾氛围与性能）
         function spawnSeaBubbles() {
             const scene = document.querySelector('.ocean-scene');
             if (!scene) return;
-            for (let i = 0; i < 20; i++) {
+            for (let i = 0; i < 8; i++) {
                 const b = document.createElement('span');
                 b.className = 'sea-bubble';
                 const size = 5 + Math.random() * 14;

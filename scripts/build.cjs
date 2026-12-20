@@ -19,6 +19,9 @@ fs.copyFileSync(
 );
 fs.cpSync(path.join(fontAwesome, "webfonts"), fontsDir, { recursive: true });
 
+// 静态素材（海边背景照片等）：连同目录一起复制进 dist，否则线上会 404
+fs.cpSync(path.join(root, "assets"), path.join(dist, "assets"), { recursive: true });
+
 execFileSync(process.execPath, [
   path.join(root, "node_modules", "tailwindcss", "lib", "cli.js"),
   "--input", path.join(root, "styles", "tailwind.css"),
