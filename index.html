@@ -61,8 +61,8 @@
 
         /* ===== 全站主题：接入 daisyUI 官方 35+ 主题（MIT，变量见 styles/daisyui-themes.css） =====
            daisyUI 只定义 --color-* 等调色变量，用 html[data-theme] 切换；
-           下面把这些变量适配成本站既有的「界面 + 海景」变量，于是任意一套主题都能整体换肤。
-           海景改为轻量的主题色渐变，默认只保留静态天空/海面/太阳，动效由「特效」开关控制。 */
+           下面把这些变量适配成本站既有的「界面 + 背景」变量，于是任意一套主题都能整体换肤。
+           背景改为按「季节 + 时段」自动切换的真实海景照片，主题色调以柔光叠层的形式叠加其上。 */
         :root {
             /* —— 界面（面板 / 按钮 / 文字）：由当前 daisyUI 主题推导 —— */
             --page-bg: var(--color-base-200, #cfe6f3);
@@ -81,68 +81,34 @@
             --chip-bg: color-mix(in oklab, var(--color-base-100, #ffffff) 78%, transparent);
             --mask: color-mix(in oklab, var(--color-neutral, #0b3a58) 48%, transparent);
 
-            /* —— 海景（轻量静态版）：天空 / 海面由主题色推导，仍保留「海边」观感 —— */
-            --horizon: 58%;
-            --sky1: color-mix(in oklab, var(--color-primary, #0284c7) 38%, var(--color-base-200, #e4f3fb));
-            --sky2: color-mix(in oklab, var(--color-primary, #0284c7) 22%, var(--color-base-200, #e4f3fb));
-            --sky3: color-mix(in oklab, var(--color-base-200, #e4f3fb) 62%, var(--color-base-100, #ffffff));
-            --sky4: var(--color-base-100, #ffffff);
-            --sea1: color-mix(in oklab, var(--color-primary, #0284c7) 40%, var(--color-base-300, #d1e7f3));
+            /* —— 背景：真实海景照片（JS 按「季节 + 时段」自动切换，素材见 styles/scenes/）——
+               照片之上叠一层随主题变化的柔和色调，保证与 35 套主题协调、顶底文字可读。 */
+            --scene-img: none;
+            --sky1: color-mix(in oklab, var(--color-primary, #0284c7) 34%, var(--color-base-200, #e4f3fb));
             --sea2: color-mix(in oklab, var(--color-base-300, #d1e7f3) 74%, var(--color-base-content, #0b3a58));
-            /* 太阳 / 地平线光晕 / 反光：跟随主题强调色，换肤后依旧成套 */
-            --sun-x: 72%; --sun-y: 40%; --sun-op: .92;
-            --sun-color: var(--color-accent, #ffd98a);
-            --sun-halo: color-mix(in oklab, var(--color-accent, #ffd98a) 60%, transparent);
-            --sun-glow: color-mix(in oklab, var(--color-accent, #ffd98a) 32%, transparent);
-            --horizon-line: color-mix(in oklab, var(--color-base-100, #ffffff) 66%, transparent);
-            /* 重特效层（云 / 反光 / 海浪 / 星空）默认在「流畅」模式下隐藏，仅「全开」时显示 */
-            --cloud-op: .5; --glitter-op: .5; --wave-op: .7; --stars: 0;
         }
         .ocean-scene {
             position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
-            /* 上半天空（越靠地平线越浅）+ 下半海面（越远越深），中间一条地平线 —— 站在海边看出去的感觉。
-               地平线附近再叠一层太阳光晕，颜色跟随当前主题（由 :root 里的适配层从 daisyUI 主题色推导）。 */
+            /* 兜底底色（照片加载前）：跟随主题的一条「天 → 海」渐变。 */
+            background: linear-gradient(180deg, var(--sky1, #bfe0f2) 0%, var(--sky1, #bfe0f2) 44%, var(--sea2, #12384f) 100%);
+        }
+        /* 真实海景照片层：JS 按「季节 + 时段」设置 --scene-img（素材见 styles/scenes/）。 */
+        .ocean-photo {
+            position: absolute; inset: 0;
+            background: center / cover no-repeat var(--scene-img, none);
+            transform: scale(1.03); opacity: 0; transition: opacity .8s ease;
+        }
+        .ocean-photo.is-loaded { opacity: 1; }
+        /* 主题色调叠层：用当前 daisyUI 主题底色给照片压一层柔光，
+           让 35 套主题都能与照片协调，并保证顶 / 底文字可读（中间尽量保留照片本色）。 */
+        .ocean-tint {
+            position: absolute; inset: 0;
             background:
-                radial-gradient(56% 36% at 50% var(--horizon, 58%), var(--sun-glow, rgba(255, 255, 255, 0)), rgba(255, 255, 255, 0) 72%),
-                linear-gradient(180deg,
-                    var(--sky1) 0%, var(--sky2) 26%, var(--sky3) 46%, var(--sky4) 58%,
-                    var(--sea1) 58.6%, var(--sea2) 100%);
+                linear-gradient(180deg, color-mix(in oklab, var(--color-base-200, #cfe6f3) 62%, transparent), transparent 32%),
+                linear-gradient(0deg, color-mix(in oklab, var(--color-base-300, #d1e7f3) 52%, transparent), transparent 46%);
         }
-        /* 地平线：一条柔和发亮的光带，把天空和海面分开 */
-        .ocean-scene::before {
-            content: ""; position: absolute; left: 0; right: 0; top: var(--horizon, 58%);
-            height: 2px; margin-top: -1px;
-            background: linear-gradient(90deg, transparent, var(--horizon-line, rgba(255, 255, 255, .5)), transparent);
-            box-shadow: 0 0 16px 3px var(--horizon-line, rgba(255, 255, 255, .4));
-        }
-        /* 太阳：地平线上方一颗带光晕的日轮（凌晨 / 夜晚由 --sun-op 隐藏） */
-        .ocean-sun {
-            position: absolute; left: var(--sun-x, 70%); top: var(--sun-y, 40%);
-            width: 76px; height: 76px; border-radius: 50%; transform: translate(-50%, -50%);
-            background: radial-gradient(circle, var(--sun-color, #fffdec) 0%, var(--sun-color, #fffdec) 46%, rgba(255, 255, 255, 0) 72%);
-            box-shadow: 0 0 90px 30px var(--sun-halo, rgba(255, 250, 214, .55));
-            opacity: var(--sun-op, .95); transition: opacity 1.4s ease;
-        }
-        /* 云：几团被高斯模糊过的白，浮在天空；日出日落时会被天光染色 */
-        .ocean-clouds {
-            position: absolute; inset: 0; opacity: var(--cloud-op, .7); transition: opacity 1.4s ease;
-            filter: blur(15px);
-            background-image:
-                radial-gradient(23% 9% at 16% 17%, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(15% 7% at 29% 11%, rgba(255, 255, 255, .78), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(26% 10% at 74% 23%, rgba(255, 255, 255, .85), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(13% 6% at 87% 15%, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 72%),
-                radial-gradient(20% 8% at 49% 6%, rgba(255, 255, 255, .6), rgba(255, 255, 255, 0) 72%);
-        }
-        /* 海面日照反光：从地平线往下的一条柔光带 */
-        .ocean-glitter {
-            position: absolute; left: var(--sun-x, 70%); top: var(--horizon, 58%);
-            width: 20%; height: 40vh; transform: translateX(-50%);
-            opacity: var(--glitter-op, .5); transition: opacity 1.4s ease;
-            background: linear-gradient(180deg, var(--sun-halo, rgba(255, 240, 200, .6)), rgba(255, 255, 255, 0) 90%);
-            filter: blur(7px);
-        }
-        /* 胶片颗粒：极细的噪点，让渐变有「画出来」的质感，不再像纯色卡 */
+        /* 太阳 / 云 / 海面反光等合成装饰层已移除：背景改用真实海景照片，避免与照片冲突、也更省电。 */
+        /* 胶片颗粒：极细的噪点，让照片更有「摄影」质感（「流畅」档位隐藏）。 */
         .ocean-grain {
             position: absolute; inset: 0; opacity: .06; mix-blend-mode: overlay;
             background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -152,42 +118,8 @@
             position: absolute; inset: 0;
             background: radial-gradient(125% 95% at 50% 42%, rgba(0, 0, 0, 0) 52%, rgba(10, 30, 50, .22) 100%);
         }
-        /* 星空：仅凌晨 / 夜晚可见（由 --stars 控制透明度） */
-        .ocean-stars {
-            position: absolute; inset: 0; opacity: var(--stars, 0);
-            transition: opacity 1.4s ease;
-            background-repeat: no-repeat;
-            background-image:
-                radial-gradient(1.6px 1.6px at 12% 18%, #fff, transparent),
-                radial-gradient(1.4px 1.4px at 28% 9%, #fff, transparent),
-                radial-gradient(1.2px 1.2px at 41% 22%, #fff, transparent),
-                radial-gradient(1.8px 1.8px at 57% 12%, #fff, transparent),
-                radial-gradient(1.3px 1.3px at 69% 26%, #fff, transparent),
-                radial-gradient(1.5px 1.5px at 82% 15%, #fff, transparent),
-                radial-gradient(1.2px 1.2px at 91% 30%, #fff, transparent),
-                radial-gradient(1.4px 1.4px at 6% 34%, #fff, transparent),
-                radial-gradient(1.3px 1.3px at 35% 40%, #fff, transparent),
-                radial-gradient(1.6px 1.6px at 63% 38%, #fff, transparent),
-                radial-gradient(1.2px 1.2px at 77% 45%, #fff, transparent),
-                radial-gradient(1.4px 1.4px at 50% 6%, #fff, transparent);
-        }
-        /* 月亮：夜间右上角一枚淡淡的光晕 */
-        .ocean-moon {
-            position: absolute; top: 8%; right: 12%; width: 58px; height: 58px; border-radius: 50%;
-            background: radial-gradient(circle at 38% 34%, #fff, #e7f0ff 60%, rgba(215, 232, 255, .2) 100%);
-            box-shadow: 0 0 38px 12px rgba(200, 224, 255, .32);
-            opacity: var(--stars, 0); transition: opacity 1.4s ease;
-        }
-        .ocean-wave {
-            position: absolute; left: 0; right: 0; bottom: 0; height: 46vh; min-height: 260px;
-            background-repeat: repeat-x; background-size: 1200px 100%; background-position-x: 0;
-            opacity: var(--wave-op, .85); transition: opacity 1.4s ease;
-            animation: oceanWave linear infinite;
-        }
-        .ocean-wave.w1 { animation-duration: 22s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.30' d='M0,70 C150,30 300,110 450,70 C600,30 750,110 900,70 C1050,30 1200,110 1200,70 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
-        .ocean-wave.w2 { animation-duration: 13s; animation-direction: reverse; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.45' d='M0,100 C150,60 300,140 450,100 C600,60 750,140 900,100 C1050,60 1200,140 1200,100 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
-        .ocean-wave.w3 { animation-duration: 8s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cpath fill='%23ffffff' fill-opacity='0.62' d='M0,130 C150,90 300,170 450,130 C600,90 750,170 900,130 C1050,90 1200,170 1200,130 L1200,200 L0,200 Z'/%3E%3C/svg%3E"); }
-        @keyframes oceanWave { from { background-position-x: 0; } to { background-position-x: -1200px; } }
+        /* 「全开」档位：照片缓慢推移 / 缩放（Ken Burns），纯 transform，GPU 合成，开销低。 */
+        @keyframes sceneKenBurns { from { transform: scale(1.05) translate3d(0, 0, 0); } to { transform: scale(1.14) translate3d(-1.6%, -1.2%, 0); } }
         .sea-bubble {
             position: absolute; bottom: -40px; border-radius: 50%;
             background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .99), rgba(255, 255, 255, .55) 46%, rgba(150, 220, 245, .3) 100%);
@@ -349,14 +281,11 @@
         .border-cyan-700\/60 { border-color: rgba(6, 182, 212, .4) !important; }
 
         /* ===== 性能：默认「流畅」模式（html[data-fx="lite"]），关掉高开销特效；「全开」才启用 ===== */
-        /* 低开销装饰层默认隐藏：云 / 海面反光 / 滚动海浪 / 星空 / 月亮 / 胶片颗粒 / 上升气泡。 */
-        html[data-fx="lite"] .ocean-clouds,
-        html[data-fx="lite"] .ocean-glitter,
+        /* 低开销装饰层默认隐藏：胶片颗粒 / 上升气泡。海景照片始终显示（静态，几乎不耗电）。 */
         html[data-fx="lite"] .ocean-grain,
-        html[data-fx="lite"] .ocean-wave,
-        html[data-fx="lite"] .ocean-stars,
-        html[data-fx="lite"] .ocean-moon,
         html[data-fx="lite"] .sea-bubble { display: none !important; }
+        /* 「全开」档位：照片缓慢推移 / 缩放（Ken Burns），纯 transform，GPU 合成，开销低。 */
+        html[data-fx="full"] .ocean-photo { animation: sceneKenBurns 46s ease-in-out infinite alternate; will-change: transform; }
         /* 毛玻璃 backdrop-filter 是卡顿主因：流畅模式下全部关闭，只保留半透明底色。 */
         html[data-fx="lite"] .ocean-header,
         html[data-fx="lite"] #topbar-panel,
@@ -374,9 +303,7 @@
         html[data-fx="lite"] .bg-slate-950 {
             backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
         }
-        /* 角色气泡在流畅模式下静止：保留点击导航，去掉持续漂浮动画。 */
-        html[data-fx="lite"] .role-bubble,
-        html[data-fx="lite"] .role-bubble-bob { animation: none !important; }
+        /* 角色气泡在两种档位都持续漂浮：只用 transform（GPU 合成），开销低，不是卡顿主因。 */
     </style>
     <!-- 尽早套用主题与特效档位，避免刷新闪屏：主题为 daisyUI（默认跟随系统），特效默认「流畅」 -->
     <script>
@@ -399,17 +326,11 @@
     </script>
 </head>
 <body class="min-h-screen pb-12">
-    <!-- 全站「海边」背景：静态天空/海面/太阳/地平线跟随主题；星空、月亮、滚动海浪与上升气泡等
-         仅在「特效：全开」时显示（默认「流畅」模式隐藏，降低卡顿）。 -->
+    <!-- 全站「海边」背景：真实海景照片（按「季节 + 时段」自动切换，见 initScene），
+         上面叠加一层跟随主题的柔光色调；胶片颗粒仅在「特效：全开」时显示。 -->
     <div class="ocean-scene" aria-hidden="true">
-        <div class="ocean-stars"></div>
-        <div class="ocean-moon"></div>
-        <div class="ocean-sun"></div>
-        <div class="ocean-clouds"></div>
-        <div class="ocean-glitter"></div>
-        <span class="ocean-wave w1"></span>
-        <span class="ocean-wave w2"></span>
-        <span class="ocean-wave w3"></span>
+        <div class="ocean-photo" id="ocean-photo"></div>
+        <div class="ocean-tint"></div>
         <div class="ocean-grain"></div>
         <div class="ocean-vignette"></div>
     </div>
@@ -1854,11 +1775,11 @@
             if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
             closeRolePanel();
         });
-        // 让气泡在屏幕上「飘来飘去」：仅「特效：全开」时启用，避免流畅模式下持续重排。
+        // 让气泡在屏幕上「飘来飘去」：两种档位都启用（每 4.5s 仅移动一个气泡，开销很小）。
         // 速度贴近背景上升的泡泡（约 5~10s 走完一段），自然不拖沓。
         let roleDriftTimer = null;
         function startRoleDrift() {
-            if (roleDriftTimer || readFx() !== 'full') return;
+            if (roleDriftTimer) return;
             roleDriftTimer = setInterval(() => {
                 if (document.hidden) return;
                 const box = document.getElementById('floating-bubbles');
@@ -1870,9 +1791,6 @@
                 el.style.left = p.left;
                 el.style.top = p.top;
             }, 4500);
-        }
-        function stopRoleDrift() {
-            if (roleDriftTimer) { clearInterval(roleDriftTimer); roleDriftTimer = null; }
         }
 
         // ===== 主题：接入 daisyUI 官方 35+ 主题（改 html[data-theme] 即整体换肤）=====
@@ -1939,10 +1857,43 @@
             try { localStorage.setItem(FX_KEY, fx); } catch (e) { /* 隐私模式忽略 */ }
             applyFx(fx);
             syncFxChip(fx);
-            if (fx === 'full') { spawnSeaBubbles(); startRoleDrift(); }
-            else { stopRoleDrift(); }
+            if (fx === 'full') spawnSeaBubbles();
+            startRoleDrift(); // 角色气泡两种档位都持续漂浮
         }
         function toggleFx() { setFx(readFx() === 'full' ? 'lite' : 'full'); }
+
+        // ===== 背景场景：按「当前月份判季节 + 当前钟点判时段」自动切换真实海景照片 =====
+        // 图片为本地托管的自由版权照片（见 styles/scenes/CREDITS.md），文件名 scene-{季节}-{时段}.jpg。
+        function currentSeason(d) {
+            const m = d.getMonth() + 1; // 1-12
+            if (m >= 3 && m <= 5) return 'spring';
+            if (m >= 6 && m <= 8) return 'summer';
+            if (m >= 9 && m <= 11) return 'autumn';
+            return 'winter';
+        }
+        function currentDaypart(d) {
+            const h = d.getHours();
+            if (h >= 5 && h < 9) return 'dawn';   // 清晨
+            if (h >= 9 && h < 17) return 'day';   // 白天
+            if (h >= 17 && h < 20) return 'dusk'; // 黄昏
+            return 'night';                        // 夜晚
+        }
+        function initScene() {
+            const photo = document.getElementById('ocean-photo');
+            if (!photo) return;
+            const now = new Date();
+            const url = '/scenes/scene-' + currentSeason(now) + '-' + currentDaypart(now) + '.jpg';
+            // 预加载后再淡入，避免切换瞬间露白；同时避免重复设置同一张图。
+            if (photo.dataset.scene === url) return;
+            const img = new Image();
+            img.onload = () => {
+                photo.style.setProperty('--scene-img', 'url(' + url + ')');
+                photo.dataset.scene = url;
+                photo.classList.add('is-loaded');
+            };
+            img.onerror = () => { /* 图缺失时保留主题柔光兜底，不打断页面 */ };
+            img.src = url;
+        }
 
         // 初始化：套用记忆/自动主题与特效档位；「自动」跟随系统外观变化。
         function initTheme() {
@@ -1953,7 +1904,11 @@
             const fx = readFx();
             applyFx(fx);
             syncFxChip(fx);
-            if (fx === 'full') { spawnSeaBubbles(); startRoleDrift(); }
+            if (fx === 'full') spawnSeaBubbles();
+            startRoleDrift();
+            initScene();
+            // 每 30 分钟复查一次：跨过时段/季节边界时自动换图（如从黄昏进入夜晚）。
+            setInterval(initScene, 30 * 60 * 1000);
             if (window.matchMedia) {
                 const mq = window.matchMedia('(prefers-color-scheme: dark)');
                 const onChange = () => { if (readThemeChoice() === 'auto') applyTheme('auto'); };
