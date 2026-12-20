@@ -2084,3 +2084,63 @@ test("page th options: manager can add 20本 for own page and records keep __th"
     body: JSON.stringify({ thOptions: ["1本"] })
   })).status, 403);
 });
+
+test("managers never receive pages they are not assigned to (hidden pages stay hidden)", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "page-visibility-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const createPage = async (title, access) => readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ title, access })
+  }));
+  const publicPage = await createPage("公开页", "public");
+  const ownHidden = await createPage("自己的隐藏页", "admin");
+  const otherHidden = await createPage("别人的隐藏页", "admin");
+  const thirdHidden = await createPage("第三个隐藏页", "admin");
+
+  const makeManager = async (name, pageIds) => {
+    await runApi(onRequest, env, "/api/admin/managers", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ name, password: "mgr-visibility-123", pageIds, permissions: ["view", "manage_items"] })
+    });
+    return readJson(await runApi(onRequest, env, "/api/manager/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: name, password: "mgr-visibility-123" })
+    }));
+  };
+
+  // 只绑定「公开页」的管理者：看不到任何隐藏页（名字与带锁标记都不下发）。
+  const onlyPublic = await makeManager("只看公开", [publicPage.id]);
+  let view = await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { authorization: `Bearer ${onlyPublic.managerToken}` }
+  }));
+  let ids = view.pages.map(p => p.id);
+  assert.deepEqual(ids, [publicPage.id]);
+  assert.equal(ids.includes(otherHidden.id), false);
+  assert.equal(ids.includes(thirdHidden.id), false);
+
+  // 绑定自己隐藏页的管理者：只看得到公开页 + 自己那一页，绝看不到其他隐藏页。
+  const own = await makeManager("看自己", [ownHidden.id]);
+  view = await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { authorization: `Bearer ${own.managerToken}` }
+  }));
+  ids = view.pages.map(p => p.id).sort();
+  assert.deepEqual(ids, [publicPage.id, ownHidden.id].sort());
+  assert.equal(ids.includes(otherHidden.id), false);
+  assert.equal(ids.includes(thirdHidden.id), false);
+
+  // 未绑定任何页面（但仍拥有查看权限）的管理者：只看得到公开页。
+  const none = await makeManager("未绑定", []);
+  view = await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { authorization: `Bearer ${none.managerToken}` }
+  }));
+  assert.deepEqual(view.pages.map(p => p.id), [publicPage.id]);
+
+  // 访客同样只看得到公开页。
+  const guest = await readJson(await runApi(onRequest, env, "/api/pages"));
+  assert.deepEqual(guest.pages.map(p => p.id), [publicPage.id]);
+});
