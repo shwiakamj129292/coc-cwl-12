@@ -21,9 +21,9 @@
 
 - **入口**：打开线上地址 → 点右下角「访客」气泡 → 功能菜单里的「创建我的页面」。
 - **你会得到**：一个独立页面 + 一个只属于该页面的管理者账号（用户名可自填，留空由系统生成；密码自己设置）。
-- **管理者能做什么（本页范围内）**：改本页标题 / 图标 / 正文、设本页访问密码、开启「数据填报表」并自定义字段（文本 / 多行 / 数字 / 下拉，拿来记录任何东西）、维护本页段位 / 本数 / 部落 / 报名、给本页换字体。等于把主界面的能力**简化后下放到自己这一页**。
-- **管理者的边界**：管理员**只能操作自己被分配到的那一页**，看不到也改不了别人的页面（服务端强制校验，越权请求一律拒绝）。最高管理员权限仍完整保留，可查看 / 管理全部页面、账号与开关。
-- **风控**：自助建页有 **IP 限流（默认每 IP 每天 3 个）**防刷；**页面数与管理者数均不设上限**（人数不限）；管理员可在「页面管理」里**一键关闭**自助建页。
+- **管理者能做什么（本页范围内）**：改本页标题 / 图标 / 正文、设本页访问密码、开启「数据填报表」并自定义字段（文本 / 多行 / 数字 / 下拉，拿来记录任何东西）、维护本页段位 / 本数 / 部落 / 报名、给本页换字体。等于把主界面的能力**简化后带到自己这一页**。
+- **各页面的边界**：每个页面彼此独立，只能管理自己那一页，看不到也改不了别人的页面（服务端强制校验，跨页请求一律拒绝）。
+- **风控**：自助建页有 **IP 限流（默认每 IP 每天 3 个）**防刷；**页面数与管理者数均不设上限**（人数不限）；站点所有者可在「页面管理」里**一键关闭**自助建页。
 
 > 部署时想改限流阈值，可调整 `functions/api/[[path]].js` 顶部的 `SELF_SERVE_RATE_LIMIT` / `SELF_SERVE_RATE_WINDOW_MS`。
 
@@ -34,7 +34,7 @@
 3. 进入 **Workers & Pages → Create application → Connect to Git**，选择本仓库和要部署的分支，使用 Workers Builds（不是 Pages）。
 4. 构建设置使用 `npm run build`，部署命令使用 `npx wrangler deploy`。预览构建也使用 `npm run build`；仓库中的 `wrangler.jsonc` 会提供 Worker 入口、静态资源和 D1 绑定配置，输出目录为 `dist`。
 5. D1 绑定由 `wrangler.jsonc` 的 `d1_databases` 统一声明（绑定名 `DB`、数据库名 `coc-cwl-signup`）。部署前请把其中的 `database_id` 改成第 1 步新建数据库显示的 ID；`npx wrangler deploy` 会自动带上该绑定，**无需**在 Dashboard 的 **Settings → Bindings** 再手动添加。
-6. 在 **Settings → Variables and Secrets** 添加 Secret `ADMIN_PASSWORD`，设置强管理员密码。该 Secret 优先于数据库中的旧密码哈希，配置后即可用它登录管理员。代码不再包含默认管理员密码；务必在分享网站前配置此 Secret。若使用 Secret，改密需在 Cloudflare 控制台更新 Secret。首次初始化若不设置 `ADMIN_PASSWORD`，必须先设置一次性 `ADMIN_SETUP_TOKEN` Secret；没有它时公开初始化接口会拒绝设置密码。
+6. 在 **Settings → Variables and Secrets** 添加 Secret `ADMIN_PASSWORD`，设置强站点所有者密码。该 Secret 优先于数据库中的旧密码哈希，配置后即可用它登录站点所有者。代码不再包含默认站点所有者密码；务必在分享网站前配置此 Secret。若使用 Secret，改密需在 Cloudflare 控制台更新 Secret。首次初始化若不设置 `ADMIN_PASSWORD`，必须先设置一次性 `ADMIN_SETUP_TOKEN` Secret；没有它时公开初始化接口会拒绝设置密码。
 7. 打开 Cloudflare 提供的 `https://<项目名>.<子域名>.workers.dev`，这是分享给群友的报名链接。
 
 不要重复执行迁移；`0001_init.sql` 含初始化数据，重复执行会因主键重复而报错。
@@ -43,19 +43,19 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 
 ## 存储容量检测与数据库迁移
 
-本版本新增了「存储容量」能力：管理员面板里会出现 **存储容量** 按钮，随时查看已用 / 服务器额度；
-面板会**逐表列出全部数据的占用**（报名记录、审计日志、历史归档、设备令牌、管理员会话、登录尝试、限流记录、部落配置、系统设置），
+本版本新增了「存储容量」能力：站点所有者面板里会出现 **存储容量** 按钮，随时查看已用 / 服务器额度；
+面板会**逐表列出全部数据的占用**（报名记录、审计日志、历史归档、设备令牌、站点所有者会话、登录尝试、限流记录、部落配置、系统设置），
 使用率超过 50% 时系统会**自动从最旧记录开始清理**（3 个月内的记录永不删除），并在面板里告知"删了多少条、最早删到什么时候"，
-同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒管理员。
-每次清理还会顺带删除**已过期的管理员会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
+同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒站点所有者。
+每次清理还会顺带删除**已过期的站点所有者会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
 
 首次部署新数据库时，按 `0001` ~ `0011` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
 
 1. [migrations/0002_storage_and_limits.sql](migrations/0002_storage_and_limits.sql)：创建 `device_tokens`（设备令牌签发登记）与 `rate_limits`（报名 / 取令牌的 IP 限速）并回填旧报名已绑定令牌。
-2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的管理员会话令牌。
-3. [migrations/0004_login_records.sql](migrations/0004_login_records.sql)：创建 `login_records`（管理员登录 + 访客访问记录，含设备令牌），供管理端「登入记录」查看。**未执行时登入记录会一直为空。**
+2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的站点所有者会话令牌。
+3. [migrations/0004_login_records.sql](migrations/0004_login_records.sql)：创建 `login_records`（站点所有者登录 + 访客访问记录，含设备令牌），供管理端「登入记录」查看。**未执行时登入记录会一直为空。**
 4. [migrations/0005_custom_pages.sql](migrations/0005_custom_pages.sql)：创建 `custom_pages`（自定义页面）与 `page_items`（页面内填报数据）。
-5. [migrations/0006_managers.sql](migrations/0006_managers.sql)：创建 `managers`（管理者/次级管理员）与 `manager_sessions`（管理者会话）。
+5. [migrations/0006_managers.sql](migrations/0006_managers.sql)：创建 `managers`（管理者）与 `manager_sessions`（管理者会话）。
 6. [migrations/0007_page_password_and_ban.sql](migrations/0007_page_password_and_ban.sql)：为 `custom_pages` 增加页面访问密码字段、为 `managers` 增加封禁字段（依赖 `0005`、`0006`）。
 7. [migrations/0008_page_ranks.sql](migrations/0008_page_ranks.sql) / [0009_page_th_options.sql](migrations/0009_page_th_options.sql) / [0010_page_clans.sql](migrations/0010_page_clans.sql)：让每个自定义页面拥有独立的段位 / 本数 / 部落。
 8. [migrations/0011_page_custom_font.sql](migrations/0011_page_custom_font.sql)：为 `custom_pages` 增加本页字体字段（`font_family` / `font_scale`），供「自助建页」后管理者自定义本页字体。
@@ -81,7 +81,7 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0011_page_cust
 每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**未执行 `0002` 时，令牌登记与 IP 限流会降级放行**，因此不要把代码中的限流视为已生效，直到确认迁移完成。
 
 定时清理依赖 `wrangler.jsonc` 中的 Cron Triggers（默认每 6 小时一次），`npx wrangler deploy` 会自动生效。
-容量额度默认取服务器（Cloudflare D1）给你的 500 MB，可在管理员面板「存储容量」里改成你实际拿到的额度，
+容量额度默认取服务器（Cloudflare D1）给你的 500 MB，可在站点所有者面板「存储容量」里改成你实际拿到的额度，
 或用 Secret / 变量 `STORAGE_LIMIT_BYTES` 覆盖（单位：字节）。
 
 
@@ -104,21 +104,21 @@ Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不
 ## 重要
 
 - GitHub 仓库页和 GitHub Pages 不是报名链接；必须使用 Cloudflare Worker 部署后生成的 `workers.dev` 地址。
-- Cloudflare 账号需要授权 GitHub 仓库，并由你创建 D1 数据库、设置管理员密码；这些账号凭证不能由代码代替。
-- 不要把管理员密码写入仓库或公开发给群友。
+- Cloudflare 账号需要授权 GitHub 仓库，并由你创建 D1 数据库、设置站点所有者密码；这些账号凭证不能由代码代替。
+- 不要把站点所有者密码写入仓库或公开发给群友。
 
 ## 安全须知（公开仓库务必阅读）
 
 本项目代码与说明是公开的，任何已提交到 Git 历史的内容都可被下载。为防止攻击，请遵守：
 
-1. **绝不提交数据库文件、`.env` 或任何密钥。** `.gitignore` 和 `.dockerignore` 会排除常见环境变量文件、SQLite 数据库和备份；若历史中曾提交 `data/app.db`（可能含管理员密码哈希与会话令牌），必须：
-   - 在管理员面板或 Cloudflare 控制台**更换管理员密码**（旧哈希已泄露，弱密码可被离线破解）；
+1. **绝不提交数据库文件、`.env` 或任何密钥。** `.gitignore` 和 `.dockerignore` 会排除常见环境变量文件、SQLite 数据库和备份；若历史中曾提交 `data/app.db`（可能含站点所有者密码哈希与会话令牌），必须：
+   - 在站点所有者面板或 Cloudflare 控制台**更换站点所有者密码**（旧哈希已泄露，弱密码可被离线破解）；
    - 让所有旧会话失效：直接在数据库执行 `DELETE FROM sessions`；
    - 重写所有分支历史，并联系 GitHub Support 清除关闭 PR 的缓存视图和引用。仅重写分支**不能**清除 GitHub 的 PR 引用。
-2. **管理员密码请用 12 位以上、随机、不重复的强密码。** 免费版 Workers 单请求 CPU 预算有限，PBKDF2 迭代被限制为 10000 次；
+2. **站点所有者密码请用 12 位以上、随机、不重复的强密码。** 免费版 Workers 单请求 CPU 预算有限，PBKDF2 迭代被限制为 10000 次；
    对付费版可在 Cloudflare 设置变量 `PASSWORD_HASH_ITERATIONS` 调高（最高 1000000）。
 3. **不要设置 `ADMIN_PASSWORD` 之外还保留默认口令。** 代码不内置默认密码；首次初始化需要一次性 `ADMIN_SETUP_TOKEN`，用后即焚。
-4. **接口现状**：管理员接口用 Bearer 会话令牌鉴权（非 Cookie，天然免疫 CSRF）；写操作有 IP 级限速；
+4. **接口现状**：站点所有者接口用 Bearer 会话令牌鉴权（非 Cookie，天然免疫 CSRF）；写操作有 IP 级限速；
    设备令牌由服务端签发登记，伪造令牌无法认领/篡改报名；所有 SQL 均使用参数绑定（无注入）。
    这些机制在**未执行 `0002` 迁移**时会降级放行，因此请务必按上文完成迁移。
 
@@ -126,8 +126,8 @@ Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不
 
 已静态审查当前 Worker / Node 后端、前端页面和部署配置；线上部署状态另需在 Cloudflare 控制台核实：
 
-- **代码审查未确认常见可直接利用漏洞**：SQL 使用参数绑定；管理员接口用 Bearer 会话令牌（非 Cookie）；
-  报名修改 / 退赛校验设备令牌归属（无越权）；前端所有动态内容经 `escapeHtml` 转义（无存储型 XSS）；错误响应不回传内部细节（无信息泄露）。
+- **代码审查未确认常见可直接利用漏洞**：SQL 使用参数绑定；站点所有者接口用 Bearer 会话令牌（非 Cookie）；
+  报名修改 / 退赛校验设备令牌归属（无跨页）；前端所有动态内容经 `escapeHtml` 转义（无存储型 XSS）；错误响应不回传内部细节（无信息泄露）。
 - **分支历史已重写**：当前远端分支已移除数据库文件、旧默认口令和 `.trae-html-share-packages/`。但是 GitHub 仍可通过关闭 PR 的 `refs/pull/*/head` 访问旧提交；PR #10–17、#19–42 涉及旧数据库或源码压缩包。必须由 GitHub Support 清理 PR 缓存视图与引用后，才能宣称 GitHub 上的泄漏历史已彻底清除。
 - **本轮加固**：全站响应新增 `Strict-Transport-Security`（HSTS）；Docker 改为以非 root 的 `node` 用户运行，`/data` 归属该用户；
   Compose 增加 `no-new-privileges:true`。
@@ -140,4 +140,4 @@ Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不
 4. `wrangler.jsonc` 中的 `database_id` 随仓库公开（仅 ID，凭它无法访问数据）。
 5. 生产必须启用 HTTPS（`workers.dev` 自带；自建 Docker 请前置反向代理配置 TLS），否则密码与令牌会明文传输。
 6. 公开报名接口会返回昵称、大本营等级和部落信息；只录入允许公开展示的数据。
-7. 管理员密码轮换后应主动清空 `sessions`，使旧 Bearer 会话失效。
+7. 站点所有者密码轮换后应主动清空 `sessions`，使旧 Bearer 会话失效。

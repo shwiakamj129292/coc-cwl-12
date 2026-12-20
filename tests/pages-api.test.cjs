@@ -300,7 +300,7 @@ test("system preset entries are admin-only and admin session tokens are redacted
   const storedLog = env.DB.prepare("SELECT token FROM logs ORDER BY id DESC LIMIT 1").first();
   assert.equal(storedLog.token, "#ADMIN");
   env.DB.prepare(
-    "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', 'test', 'legacy log', '管理员', ?)"
+    "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', 'test', 'legacy log', '站点所有者', ?)"
   ).bind(Date.now(), login.adminToken).run();
   const logsResponse = await readJson(await runApi(onRequest, env, "/api/logs", {
     headers: { authorization: `Bearer ${login.adminToken}` }
@@ -315,7 +315,7 @@ test("admin log redaction migration scrubs previously stored session tokens", ()
   db.prepare("INSERT INTO sessions(token, created_at, expires_at) VALUES(?, ?, ?)")
     .bind(oldSession, Date.now(), Date.now() + 60_000).run();
   db.prepare(
-    "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', 'test', 'old admin action', '管理员', ?)"
+    "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', 'test', 'old admin action', '站点所有者', ?)"
   ).bind(Date.now(), oldSession).run();
 
   const migration = fs.readFileSync(
@@ -1087,7 +1087,7 @@ test("admin can customize the global font and it is exposed in state meta", asyn
   }));
   const adminHeaders = { authorization: `Bearer ${login.adminToken}`, "content-type": "application/json" };
 
-  // 非管理员不能改字体。
+  // 非站点所有者不能改字体。
   let response = await runApi(onRequest, env, "/api/settings", {
     method: "PUT",
     headers: { "content-type": "application/json" },
@@ -1136,7 +1136,7 @@ test("admin can override site-wide texts and they are exposed in state meta", as
   }));
   const adminHeaders = { authorization: `Bearer ${login.adminToken}`, "content-type": "application/json" };
 
-  // 非管理员不能改文案。
+  // 非站点所有者不能改文案。
   let response = await runApi(onRequest, env, "/api/settings", {
     method: "PUT",
     headers: { "content-type": "application/json" },
@@ -1177,7 +1177,7 @@ test("admin can add and delete custom clans with an unlimited main capacity", as
   }));
   const adminHeaders = { authorization: `Bearer ${login.adminToken}`, "content-type": "application/json" };
 
-  // 非管理员不能新增。
+  // 非站点所有者不能新增。
   let response = await runApi(onRequest, env, "/api/clans", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1255,7 +1255,7 @@ test("login records capture admin logins and visitor access for admins", async (
   }));
   const adminHeaders = { authorization: `Bearer ${login.adminToken}` };
 
-  // 非管理员访问被拒。
+  // 非站点所有者访问被拒。
   let response = await runApi(onRequest, env, "/api/admin/login-records");
   assert.equal(response.status, 403);
 
@@ -1326,12 +1326,12 @@ test("Worker self-creates login_records when the 0004 migration was not run", as
     headers: { authorization: `Bearer ${login.adminToken}` }
   }));
 
-  assert.ok(data.summary.adminSuccess >= 1, "自动补建的表应记录管理员登录");
+  assert.ok(data.summary.adminSuccess >= 1, "自动补建的表应记录站点所有者登录");
   assert.ok(data.summary.visitorTotal >= 1, "自动补建的表应记录访客访问");
   assert.ok(data.records.some(rec => rec.token === token), "登入记录应带设备令牌");
 });
 
-// ===== 自定义页面（主界面之外可无限新增页面，每页可设公开 / 仅管理员）=====
+// ===== 自定义页面（主界面之外可无限新增页面，每页可设公开 / 仅站点所有者）=====
 
 async function adminHeadersFor(onRequest, env, password = env.ADMIN_PASSWORD) {
   const login = await readJson(await runApi(onRequest, env, "/api/admin/login", {
@@ -1385,7 +1385,7 @@ test("custom pages: admin manages pages and visitors only see public ones", asyn
   const publicPageId = (await readJson(response)).id;
   assert.match(publicPageId, /^page_/);
 
-  // 创建仅管理员页。
+  // 创建仅站点所有者页。
   response = await runApi(onRequest, env, "/api/pages", {
     method: "POST",
     headers: adminHeaders,
@@ -1413,7 +1413,7 @@ test("custom pages: admin manages pages and visitors only see public ones", asyn
   assert.deepEqual(guestPages[0].fields[1].options, ["冠军", "大师"]);
   assert.equal(guestPages[0].canSubmit, true);
 
-  // 管理员看得到全部页面。
+  // 站点所有者看得到全部页面。
   const adminPages = (await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: adminHeaders
   }))).pages;
@@ -1430,7 +1430,7 @@ test("custom pages: admin manages pages and visitors only see public ones", asyn
     method: "DELETE", headers: guestHeaders
   })).status, 403);
 
-  // 管理员把公开页改为仅管理员后，访客不再可见。
+  // 站点所有者把公开页改为仅站点所有者后，访客不再可见。
   response = await runApi(onRequest, env, `/api/pages/${publicPageId}`, {
     method: "PUT",
     headers: adminHeaders,
@@ -1439,8 +1439,8 @@ test("custom pages: admin manages pages and visitors only see public ones", asyn
   assert.equal(response.status, 200);
   assert.equal((await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: guestHeaders
-  }))).pages.length, 0, "改为仅管理员后访客不可见");
-  // 管理员改回公开，标题保留。
+  }))).pages.length, 0, "改为仅站点所有者后访客不可见");
+  // 站点所有者改回公开，标题保留。
   await runApi(onRequest, env, `/api/pages/${publicPageId}`, {
     method: "PUT", headers: adminHeaders, body: JSON.stringify({ access: "public" })
   });
@@ -1449,7 +1449,7 @@ test("custom pages: admin manages pages and visitors only see public ones", asyn
   }))).pages.find(page => page.id === publicPageId);
   assert.equal(restored.title, "联赛报名登记");
 
-  // 管理员删除页面。
+  // 站点所有者删除页面。
   response = await runApi(onRequest, env, `/api/pages/${adminPageId}`, {
     method: "DELETE", headers: adminHeaders
   });
@@ -1532,7 +1532,7 @@ test("page form items honor submit access, device ownership and validation", asy
   assert.equal(Object.hasOwn(otherView.items[0], "ownerToken"), false);
   assert.equal(Object.hasOwn(otherView.items[0], "mine"), false);
 
-  // 管理员可见全部并带归属。
+  // 站点所有者可见全部并带归属。
   const adminView = (await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: adminHeaders
   }))).pages.find(page => page.id === pageId);
@@ -1569,7 +1569,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
     method: "POST"
   }))).deviceToken;
 
-  // 仅管理员页：访客填报被拒。
+  // 仅站点所有者页：访客填报被拒。
   let response = await runApi(onRequest, env, `/api/pages/${pageId}/items`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-device-token": token },
@@ -1577,15 +1577,15 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
   });
   assert.equal(response.status, 403);
 
-  // 管理员可填报。
+  // 站点所有者可填报。
   response = await runApi(onRequest, env, `/api/pages/${pageId}/items`, {
     method: "POST",
     headers: adminHeaders,
-    body: JSON.stringify({ data: { f0: "管理员记录：今日满星" } })
+    body: JSON.stringify({ data: { f0: "站点所有者记录：今日满星" } })
   });
   assert.equal(response.status, 200);
 
-  // 仅管理员页对访客完全不可见。
+  // 仅站点所有者页对访客完全不可见。
   assert.equal((await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: { "x-device-token": token }
   }))).pages.length, 0);
@@ -1670,7 +1670,7 @@ test("self-serve: anyone can create a page and gets its page-scoped manager acco
   }));
   assert.ok(mgrView.pages.some(p => p.id === created.pageId), "管理者登录后仍应看到自己隐藏的页");
 
-  // 管理员一键关闭自助建页后，接口应拒绝继续创建。
+  // 站点所有者一键关闭自助建页后，接口应拒绝继续创建。
   const adminHeaders = await adminHeadersFor(onRequest, env);
   await runApi(onRequest, env, "/api/settings", {
     method: "PUT",
@@ -1705,7 +1705,7 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
 
   let list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
   assert.equal(list.managers.length, 1);
-  assert.equal(list.managers[0].password, "mgr-pass-123", "管理员可查看管理者密码");
+  assert.equal(list.managers[0].password, "mgr-pass-123", "站点所有者可查看管理者密码");
   assert.equal(list.managers[0].disabled, false);
 
   const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
@@ -1718,10 +1718,10 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   assert.equal(Object.hasOwn(login.manager, "tag"), false, "管理者自己看不到特别标签");
   const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
 
-  // 管理者不能越权访问管理员接口。
+  // 管理者不能跨页访问站点所有者接口。
   assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: managerHeaders })).status, 403);
 
-  // 管理者可代他人报名（其归属为特别标签，管理员可见其打码后的标签）。
+  // 管理者可代他人报名（其归属为特别标签，站点所有者可见其打码后的标签）。
   const item = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/items`, {
     method: "POST",
     headers: managerHeaders,
@@ -1790,7 +1790,7 @@ test("page access password: locks content, unlocks with token, owner/admin bypas
   assert.equal(vp.content, "");
   assert.deepEqual(vp.fields, []);
 
-  // 管理员不受限。
+  // 站点所有者不受限。
   const adminView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
   const ap = adminView.pages.find(p => p.id === page.id);
   assert.equal(ap.locked, false);
@@ -1917,7 +1917,7 @@ test("page ranks: manager can add ranks for own page and edit page records", asy
     })
   }));
 
-  // 管理员创建时即可带段位，并被标记为可管理段位 / 可改记录。
+  // 站点所有者创建时即可带段位，并被标记为可管理段位 / 可改记录。
   let adminView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
   const ap = adminView.pages.find(p => p.id === page.id);
   assert.equal(ap.ranks.length, 1);
@@ -2010,7 +2010,7 @@ test("page th options: manager can add 20本 for own page and records keep __th"
     })
   }));
 
-  // 管理员创建时即可带本数，并被标记为可管理本数。
+  // 站点所有者创建时即可带本数，并被标记为可管理本数。
   let adminView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
   const ap = adminView.pages.find(p => p.id === page.id);
   assert.deepEqual(ap.thOptions, ["19本", "18本"]);

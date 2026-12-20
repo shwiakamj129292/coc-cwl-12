@@ -5,11 +5,11 @@
  * 启动：node server.js   或   npm start
  * 环境变量：
  *   PORT             监听端口，默认 3000
- *   ADMIN_PASSWORD   可选的管理员密码；首次初始化建议设置强密码
+ *   ADMIN_PASSWORD   可选的站点所有者密码；首次初始化建议设置强密码
  *   DB_FILE          SQLite 数据文件路径，默认 ./data/app.db
  *
  * 安全模型：
- *   - 管理员：POST /api/admin/login 用密码换取 30 天有效的会话令牌（Bearer）
+ *   - 站点所有者：POST /api/admin/login 用密码换取 30 天有效的会话令牌（Bearer）
  *   - 普通用户：服务端签发随机设备令牌（浏览器 localStorage 保存），
  *     报名记录归属该令牌；修改/退赛时服务端校验归属，杜绝伪造他
  *   - 所有写操作在服务端校验权限，公开频道伪造事件的问题被彻底解决
@@ -30,19 +30,19 @@ const ADMIN_SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
 const ROOT = __dirname;
 const MAX_BODY = 64 * 1024; // 64KB
 const MAX_SUBS_PER_CLAN = 30;
-// 正选人数不再写死 15/30：管理员可自定义，最高允许到该值（等同于「不设上限」）。
+// 正选人数不再写死 15/30：站点所有者可自定义，最高允许到该值（等同于「不设上限」）。
 const MAX_CLAN_CAPACITY = 999999;
 const ADMIN_LOG_TOKEN = '#ADMIN';
 // 登入记录保留 180 天，超出后由维护任务清理，避免该表无界增长。
 const LOGIN_RECORD_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const LOGIN_RECORD_MAX_ROWS = 1000;
 const FONT_SCALE_VALUES = new Set(['0.9', '1', '1.1', '1.25', '1.5']);
-// 全站文案自定义：管理员可改写页面上任意文字（键值对），让站点可被改造成任意用途。
+// 全站文案自定义：站点所有者可改写页面上任意文字（键值对），让站点可被改造成任意用途。
 // 限制条目数与单条长度，避免被写入超大数据。
 const MAX_TEXT_ENTRIES = 400;
 const MAX_TEXT_VALUE = 500;
 // 微信批量导入写入的报名归属该标记：没有任何设备令牌能认领，
-// 因此只能由管理员维护（与系统预置名单一致）。
+// 因此只能由站点所有者维护（与系统预置名单一致）。
 const IMPORT_OWNER_TOKEN = '#SYS_PRESET';
 const ALLOWED_TH = new Set(['', '19本', '18本', '17本', '16本', '15本及以下']);
 
@@ -166,7 +166,7 @@ function addLog(type, clan, details, operator, token) {
     .run(Date.now(), type, clan, details, operator || '群友', token || '未知签名');
 }
 
-// 记录一次登入事件（管理员登录成功/失败，或访客访问本站）。
+// 记录一次登入事件（站点所有者登录成功/失败，或访客访问本站）。
 // token 记录设备令牌，用于把「谁登入」与「谁报名 / 改了什么」绑定起来。
 // fail-open：表不存在或写入异常时静默跳过，不影响正常登录/报名。
 function recordLoginRecord(req, kind, success, detail, token = '') {
@@ -213,7 +213,7 @@ function initAdminPassword() {
   if (envPw) {
     setSetting('adminPwd', hashPassword(envPw));
   } else if (!getSetting('adminPwd')) {
-    console.warn('[警告] 尚未设置管理员密码。请通过 ADMIN_PASSWORD 初始化；系统不再提供默认密码。');
+    console.warn('[警告] 尚未设置站点所有者密码。请通过 ADMIN_PASSWORD 初始化；系统不再提供默认密码。');
   }
 }
 
@@ -601,7 +601,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 每次打开页面都会调用：把「设备令牌 → 身份」与访问行为记入登入记录，
-    // 让管理员能看到谁在什么时候访问、对应哪个设备令牌（旧实现只记录首次领取令牌）。
+    // 让站点所有者能看到谁在什么时候访问、对应哪个设备令牌（旧实现只记录首次领取令牌）。
     if (p === '/api/visit' && method === 'POST') {
       if (ipRateLimited('visit', requestIp(req), 60, 10 * 60 * 1000)) {
         return sendJson(res, 429, { ok: false, error: '请求过于频繁，请稍后再试' });
@@ -610,7 +610,7 @@ const server = http.createServer(async (req, res) => {
       const candidate = getDeviceToken(req);
       const device = candidate && isValidDeviceToken(candidate) ? candidate : '';
       const detail = admin
-        ? `管理员会话访问本站${device ? `（设备 ${device}）` : ''}`
+        ? `站点所有者会话访问本站${device ? `（设备 ${device}）` : ''}`
         : device
           ? `访客访问本站（设备 ${device}）`
           : '访客访问本站（未携带设备令牌）';
@@ -630,7 +630,7 @@ const server = http.createServer(async (req, res) => {
       }
       const token = crypto.randomBytes(24).toString('hex');
       db.prepare('INSERT INTO sessions(token, created_at, expires_at) VALUES(?,?,?)').run(token, Date.now(), Date.now() + ADMIN_SESSION_MS);
-      recordLoginRecord(req, 'admin', 1, '管理员登录成功');
+      recordLoginRecord(req, 'admin', 1, '站点所有者登录成功');
       return sendJson(res, 200, { adminToken: token, expiresAt: Date.now() + ADMIN_SESSION_MS });
     }
     if (p === '/api/admin/check' && method === 'GET') {
@@ -678,7 +678,7 @@ const server = http.createServer(async (req, res) => {
           if (cnt >= clan.capacity) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'full', message: '正选名额已满，请改报替补' }); }
         } else {
           const cnt = db.prepare("SELECT COUNT(*) AS n FROM entries WHERE clan_id = ? AND role = 'sub'").get(clan.id).n;
-          if (cnt >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系管理员' }); }
+          if (cnt >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系本页管理者' }); }
         }
         db.prepare('INSERT INTO entries(id, clan_id, role, name, owner_token, created_at) VALUES(?,?,?,?,?,?)').run(entryId, clan.id, role, text, actor, now);
         db.exec('COMMIT');
@@ -704,7 +704,7 @@ const server = http.createServer(async (req, res) => {
 
       if (isMove) {
         if (method !== 'POST') return sendJson(res, 405, { error: 'method' });
-        if (!adminToken) return sendJson(res, 403, { error: '需要管理员权限' });
+        if (!adminToken) return sendJson(res, 403, { error: '没有操作权限' });
         const body = await readBody(req);
         const toSub = body.direction === 'toSub';
         db.exec('BEGIN IMMEDIATE');
@@ -713,7 +713,7 @@ const server = http.createServer(async (req, res) => {
           if (!current) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: '报名不存在' }); }
           if (toSub && current.role !== 'sub') {
             const count = db.prepare("SELECT COUNT(*) AS n FROM entries WHERE clan_id = ? AND role = 'sub'").get(entry.clan_id).n;
-            if (count >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系管理员' }); }
+            if (count >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系本页管理者' }); }
           }
           if (!toSub && current.role !== 'main') {
             const count = db.prepare("SELECT COUNT(*) AS n FROM entries WHERE clan_id = ? AND role = 'main'").get(entry.clan_id).n;
@@ -725,7 +725,7 @@ const server = http.createServer(async (req, res) => {
           db.exec('ROLLBACK');
           throw e;
         }
-        addLog('EDIT', clan.name, `${toSub ? '转为替补' : '升为正选'}：${entry.name}`, '管理员', ADMIN_LOG_TOKEN);
+        addLog('EDIT', clan.name, `${toSub ? '转为替补' : '升为正选'}：${entry.name}`, '站点所有者', ADMIN_LOG_TOKEN);
         bumpRev();
         return sendJson(res, 200, { ok: true });
       }
@@ -740,23 +740,23 @@ const server = http.createServer(async (req, res) => {
         if (!name) return sendJson(res, 400, { error: '昵称不能为空' });
         const newText = (body.th && th) ? `${name} ${th}` : name;
         db.prepare('UPDATE entries SET name = ?, owner_token = ? WHERE id = ?').run(newText, entry.owner_token, entryId);
-        addLog('EDIT', clan.name, `修改报名：${entry.name} ➔ ${newText}`, adminToken ? '管理员' : name, adminToken ? ADMIN_LOG_TOKEN : device);
+        addLog('EDIT', clan.name, `修改报名：${entry.name} ➔ ${newText}`, adminToken ? '站点所有者' : name, adminToken ? ADMIN_LOG_TOKEN : device);
         bumpRev();
         return sendJson(res, 200, { ok: true });
       }
       if (method === 'DELETE') {
         db.prepare('DELETE FROM entries WHERE id = ?').run(entryId);
-        // 保留该报名本人的设备码：即使管理员替他退赛，设备码与历史记录也留在日志中。
-        addLog('REMOVE', clan.name, `移除/退赛：${entry.name}${adminToken ? '（管理员操作）' : ''}，原设备码：${entry.owner_token}`, adminToken ? '管理员' : entry.name, entry.owner_token || (adminToken ? ADMIN_LOG_TOKEN : device));
+        // 保留该报名本人的设备码：即使站点所有者替他退赛，设备码与历史记录也留在日志中。
+        addLog('REMOVE', clan.name, `移除/退赛：${entry.name}${adminToken ? '（站点所有者操作）' : ''}，原设备码：${entry.owner_token}`, adminToken ? '站点所有者' : entry.name, entry.owner_token || (adminToken ? ADMIN_LOG_TOKEN : device));
         bumpRev();
         return sendJson(res, 200, { ok: true });
       }
       return sendJson(res, 405, { error: 'method' });
     }
 
-    // ---------- 管理员：日志 / 归档 / 标题 / 段位 / 部落 / 清档 ----------
+    // ---------- 站点所有者：日志 / 归档 / 标题 / 段位 / 部落 / 清档 ----------
     const token = getAdminToken(req);
-    if (!token) return sendJson(res, 403, { error: '需要管理员权限' });
+    if (!token) return sendJson(res, 403, { error: '没有操作权限' });
 
     if (p === '/api/logs' && method === 'GET') {
       const rows = db.prepare('SELECT * FROM logs ORDER BY id DESC').all();
@@ -846,7 +846,7 @@ const server = http.createServer(async (req, res) => {
         labels.push('文案');
       }
       if (!labels.length) return sendJson(res, 400, { error: '没有需要更新的内容' });
-      addLog('EDIT', '全局设置', `更新全局设置（${labels.join('、')}）`, '管理员', ADMIN_LOG_TOKEN);
+      addLog('EDIT', '全局设置', `更新全局设置（${labels.join('、')}）`, '站点所有者', ADMIN_LOG_TOKEN);
       bumpRev();
       return sendJson(res, 200, { ok: true });
     }
@@ -864,7 +864,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (!clean.length) return sendJson(res, 400, { error: '至少保留一个段位' });
       setSetting('rankOptions', JSON.stringify(clean));
-      addLog('EDIT', '全局设置', `更新段位库（共 ${clean.length} 个段位）`, '管理员', ADMIN_LOG_TOKEN);
+      addLog('EDIT', '全局设置', `更新段位库（共 ${clean.length} 个段位）`, '站点所有者', ADMIN_LOG_TOKEN);
       bumpRev();
       return sendJson(res, 200, { ok: true });
     }
@@ -883,7 +883,7 @@ const server = http.createServer(async (req, res) => {
       const id = 'clan_' + crypto.randomBytes(8).toString('hex');
       db.prepare('INSERT INTO clans(id, sort, name, tag, rank, category, capacity, time, requirement) VALUES(?,?,?,?,?,?,?,?,?)')
         .run(id, next, name, tag, rank, category, capacity, time, requirement);
-      addLog('ADD', name, '管理员新增了部落', '管理员', ADMIN_LOG_TOKEN);
+      addLog('ADD', name, '站点所有者新增了部落', '站点所有者', ADMIN_LOG_TOKEN);
       bumpRev();
       return sendJson(res, 200, { ok: true, id });
     }
@@ -900,7 +900,7 @@ const server = http.createServer(async (req, res) => {
         db.prepare('DELETE FROM clans WHERE id = ?').run(clanId);
         db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); throw e; }
-      addLog('REMOVE', clan.name, `管理员删除了部落（同时移除 ${entryCount} 条报名记录）`, '管理员', ADMIN_LOG_TOKEN);
+      addLog('REMOVE', clan.name, `站点所有者删除了部落（同时移除 ${entryCount} 条报名记录）`, '站点所有者', ADMIN_LOG_TOKEN);
       bumpRev();
       return sendJson(res, 200, { ok: true, removedEntries: entryCount });
     }
@@ -922,7 +922,7 @@ const server = http.createServer(async (req, res) => {
       if (capacity < mainCount) return sendJson(res, 409, { error: `正选上限不能小于当前已报名人数（${mainCount}）` });
       db.prepare('UPDATE clans SET name=?, tag=?, rank=?, category=?, capacity=?, time=?, requirement=? WHERE id=?')
         .run(name, tag, rank, category, capacity, time, requirement, clanId);
-      addLog('EDIT', name, '管理员更新了部落信息', '管理员', ADMIN_LOG_TOKEN);
+      addLog('EDIT', name, '站点所有者更新了部落信息', '站点所有者', ADMIN_LOG_TOKEN);
       bumpRev();
       return sendJson(res, 200, { ok: true });
     }
@@ -941,7 +941,7 @@ const server = http.createServer(async (req, res) => {
           .run('e_' + crypto.randomBytes(8).toString('hex'), clanId, role, text, IMPORT_OWNER_TOKEN, now);
       const logImport = (clanName, details) =>
         db.prepare('INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?,?,?,?,?,?)')
-          .run(now, 'ADD', clanName, details, '管理员', ADMIN_LOG_TOKEN);
+          .run(now, 'ADD', clanName, details, '站点所有者', ADMIN_LOG_TOKEN);
       let added = 0;
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -990,7 +990,7 @@ const server = http.createServer(async (req, res) => {
           .run(period, Date.now(), JSON.stringify({ meta: state.meta, clans: state.clans }));
       }
       db.prepare('DELETE FROM entries').run();
-      addLog('REMOVE', '全部部落', '管理员清空了所有报名名单（已自动归档）', '管理员', ADMIN_LOG_TOKEN);
+      addLog('REMOVE', '全部部落', '站点所有者清空了所有报名名单（已自动归档）', '站点所有者', ADMIN_LOG_TOKEN);
       bumpRev();
       return sendJson(res, 200, { ok: true, archived: hasData });
     }
