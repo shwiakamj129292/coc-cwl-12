@@ -255,6 +255,49 @@
         .theme-chip:hover { transform: translateY(-1px); background: var(--panel-strong); box-shadow: 0 4px 12px var(--shadow); }
         .theme-chip-active { color: var(--on-accent); font-weight: 800; background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 12px var(--shadow); }
 
+        /* ===== 顶部正中间：每秒跳动的实时时钟 =====
+           颜色全部取自主题变量，任意主题 / 时段下都自然融入界面。 */
+        .live-clock {
+            display: inline-flex; align-items: center; gap: .4rem;
+            padding: .32rem .72rem; border-radius: 9999px; cursor: pointer;
+            font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums;
+            color: var(--ink); background: var(--chip-bg);
+            border: 1px solid var(--panel-brd);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 4px 12px var(--shadow);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
+            white-space: nowrap;
+        }
+        .live-clock:hover { border-color: var(--accent); transform: translateY(-1px); background: var(--panel-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 20px var(--shadow); }
+        .live-clock .clock-dot {
+            width: .46rem; height: .46rem; border-radius: 9999px; background: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-soft); animation: clockPulse 1s ease-in-out infinite;
+        }
+        @keyframes clockPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .5; transform: scale(.78); } }
+        .live-clock .clock-time { letter-spacing: .05em; }
+        .live-clock .clock-tz { font-size: .62rem; font-weight: 700; opacity: .75; }
+        .live-clock .clock-date { font-size: .62rem; font-weight: 600; opacity: .65; }
+
+        /* ===== 气泡面板里的功能模块（联赛报名倒计时 / 部落战可开时间） ===== */
+        .tp-modules { display: flex; flex-direction: column; gap: .6rem; margin-top: .95rem; }
+        .tp-modules:empty { display: none; margin: 0; }
+        .mod-card {
+            border-radius: 1rem; padding: .7rem .85rem;
+            background: var(--chip-bg); border: 1px solid var(--panel-brd);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25);
+        }
+        .mod-card .mod-head { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; font-size: .78rem; font-weight: 800; color: var(--ink); }
+        .mod-card .mod-head > i { color: var(--accent); }
+        .mod-card .mod-badge {
+            margin-left: auto; font-size: .66rem; font-weight: 800; padding: .1rem .5rem;
+            border-radius: 9999px; border: 1px solid var(--panel-brd);
+            background: var(--accent-soft); color: var(--ink);
+        }
+        .mod-card.mod-warn .mod-badge { background: rgba(244, 63, 94, .18); border-color: rgba(244, 63, 94, .45); color: #fb7185; }
+        .mod-card .mod-body { margin-top: .4rem; font-size: .74rem; color: var(--ink-2); line-height: 1.6; }
+        .mod-card .mod-time { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--accent); }
+        .mod-card .mod-sub { display: block; margin-top: .2rem; font-size: .68rem; color: var(--ink-3); }
+
         /* ===== 「只看背景」沉浸模式：隐藏所有界面，只留海景背景与右上角一个退出按钮 ===== */
         body.ui-immersive .ocean-header,
         body.ui-immersive #floating-bubbles,
@@ -450,17 +493,26 @@
     <!-- Header：明亮毛玻璃海面（仅标题区）。功能导航改为屏幕上的浮动角色气泡。 -->
     <header class="ocean-header">
         <div class="max-w-4xl mx-auto px-4 py-3">
-            <div class="flex items-center space-x-2">
-                <i class="fa-solid fa-water text-sky-300 text-2xl"></i>
-                <div>
-                    <div class="flex items-center gap-2">
-                        <h1 id="system-main-title" class="font-bold text-lg text-white hidden"></h1>
-                        <button id="edit-title-btn" onclick="openEditTitleModal()" class="hidden text-xs bg-slate-700 hover:bg-slate-600 text-amber-400 px-2 py-0.5 rounded border border-slate-600" title="修改联赛标题">
-                            <i class="fa-solid fa-pen"></i>
-                        </button>
+            <!-- 三栏栅格：左=标题，中=每秒跳动的实时时钟（自适应主题），右留白使时钟居中。 -->
+            <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div class="flex items-center space-x-2 min-w-0">
+                    <i class="fa-solid fa-water text-sky-300 text-2xl shrink-0"></i>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <h1 id="system-main-title" class="font-bold text-lg text-white hidden truncate"></h1>
+                            <button id="edit-title-btn" onclick="openEditTitleModal()" class="hidden text-xs bg-slate-700 hover:bg-slate-600 text-amber-400 px-2 py-0.5 rounded border border-slate-600" title="修改联赛标题">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                        </div>
+                        <p id="system-sub-title" class="text-xs text-slate-400 hidden truncate"></p>
                     </div>
-                    <p id="system-sub-title" class="text-xs text-slate-400 hidden"></p>
                 </div>
+                <div class="flex justify-center">
+                    <button id="live-clock" type="button" class="live-clock" onclick="openTimezoneModal('personal')" title="点击设置我看到的时区">
+                        <span class="clock-dot"></span><span class="clock-time">--:--:--</span>
+                    </button>
+                </div>
+                <div></div>
             </div>
         </div>
         <!-- 气泡点开后的功能面板：从标题正下方展开，包含全部功能按钮与「外观」手动切换。 -->
@@ -471,6 +523,8 @@
             </div>
             <div id="topbar-actions" class="tp-row"></div>
             <div id="topbar-toolbar" class="tp-groups"></div>
+            <!-- 功能模块显示区（联赛报名倒计时 / 部落战可开时间）：由气泡里的开关控制，每秒刷新。 -->
+            <div id="topbar-modules" class="tp-modules"></div>
             <div id="appearance-bar" class="tp-groups tp-appearance"></div>
         </div>
     </header>
@@ -795,6 +849,31 @@
             <div class="flex space-x-3 pt-2">
                 <button type="button" onclick="closePageFontModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
                 <button type="button" onclick="savePageFontSettings()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 时区设置弹窗：个人 / 本页 / 站点三用（由 openTimezoneModal(mode) 驱动） -->
+    <div id="timezone-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 id="timezone-modal-title" class="font-bold text-base text-amber-400"><i class="fa-solid fa-clock"></i> 时区设置</h3>
+                <button onclick="closeTimezoneModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p id="timezone-modal-desc" class="text-xs text-slate-400"></p>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">选择时区：</label>
+                <select id="timezone-select" onchange="onTimezoneSelectChange()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></select>
+                <input type="text" id="timezone-custom" placeholder="自定义 IANA 时区，如 Asia/Kuala_Lumpur" oninput="updateTimezonePreview()" class="mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500 hidden">
+                <p class="text-[10px] text-slate-500 mt-1">时区名采用 IANA 格式（如 Asia/Shanghai、Europe/London、America/New_York）。</p>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[10px] text-slate-500 mb-1">预览（当前时间）：</div>
+                <div id="timezone-preview" class="text-sm text-slate-200 font-mono">--</div>
+            </div>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="closeTimezoneModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" onclick="saveTimezone()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
             </div>
         </div>
     </div>
@@ -1659,20 +1738,204 @@
                 alert(`已复制你的专属认证符号：${deviceToken}`);
             }).catch(() => alert(`你的专属认证符号是：${deviceToken}`));
         }
-        // 同步时间统一使用马来西亚时区（MYT / UTC+8），并在时间前标明时区，
-        // 方便不同地区的群友对齐「上一次同步」的时间。
+        // ===== 时区 / 实时时钟 / 联赛报名窗口 =====
+        // 联赛报名时间固定锚定马来西亚（Asia/Kuala_Lumpur，MYT / UTC+8）：每月 1 号 16:00 开放、
+        // 3 号 16:00 结束。这是「绝对时刻」——无论用户把界面时区设成哪个国家，联赛开放 / 结束
+        // 的真实时刻都不变，因此倒计时与部落战占用判断一律用这个锚点计算。
+        const LEAGUE_TZ = 'Asia/Kuala_Lumpur';
+        // 个人时区：存在本机浏览器，仅影响自己看到的时钟 / 同步时间显示（不改变联赛锚点）。
+        const PERSONAL_TZ_KEY = 'coc-tz-personal';
+        // 常用时区预设（下拉用）。
+        const TZ_PRESETS = [
+            { value: 'Asia/Kuala_Lumpur', label: '马来西亚 (MYT, UTC+8)' },
+            { value: 'Asia/Shanghai', label: '中国 (北京时间, UTC+8)' },
+            { value: 'Asia/Singapore', label: '新加坡 (UTC+8)' },
+            { value: 'Asia/Hong_Kong', label: '香港 (UTC+8)' },
+            { value: 'Asia/Taipei', label: '台北 (UTC+8)' },
+            { value: 'Asia/Manila', label: '马尼拉 (UTC+8)' },
+            { value: 'Asia/Tokyo', label: '日本 (JST, UTC+9)' },
+            { value: 'Asia/Seoul', label: '韩国 (KST, UTC+9)' },
+            { value: 'Asia/Bangkok', label: '曼谷 (ICT, UTC+7)' },
+            { value: 'Asia/Jakarta', label: '雅加达 (WIB, UTC+7)' },
+            { value: 'Asia/Kolkata', label: '印度 (IST, UTC+5:30)' },
+            { value: 'Asia/Dubai', label: '迪拜 (UTC+4)' },
+            { value: 'Europe/London', label: '伦敦 (UTC+0/+1)' },
+            { value: 'Europe/Paris', label: '中欧 (UTC+1/+2)' },
+            { value: 'Europe/Moscow', label: '莫斯科 (UTC+3)' },
+            { value: 'America/New_York', label: '纽约 (美东)' },
+            { value: 'America/Chicago', label: '芝加哥 (美中)' },
+            { value: 'America/Los_Angeles', label: '洛杉矶 (美西)' },
+            { value: 'Australia/Sydney', label: '悉尼 (UTC+10/+11)' },
+            { value: 'Pacific/Auckland', label: '奥克兰 (UTC+12/+13)' },
+            { value: 'UTC', label: 'UTC (零时区)' }
+        ];
+        const TZ_PRESET_LABELS = Object.fromEntries(TZ_PRESETS.map(o => [o.value, o.label.split(' (')[0]]));
+
+        function isValidTz(tz) {
+            if (!tz) return true;
+            try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; }
+        }
+        // 取某时区下的「墙上时间」字段（年 / 月 / 日 / 时 / 分 / 秒）。
+        function zonedParts(tz, date) {
+            const fmt = new Intl.DateTimeFormat('en-US', {
+                timeZone: tz, hour12: false,
+                year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+            const p = {};
+            for (const part of fmt.formatToParts(date || new Date())) {
+                if (part.type !== 'literal') p[part.type] = part.value;
+            }
+            let hour = parseInt(p.hour, 10); if (hour === 24) hour = 0;
+            return { year: +p.year, month: +p.month, day: +p.day, hour, minute: +p.minute, second: +p.second };
+        }
+        // 某时刻该时区相对 UTC 的偏移（毫秒）。
+        function tzOffsetMs(tz, date) {
+            const d = date || new Date();
+            const p = zonedParts(tz, d);
+            const asUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+            return asUTC - Math.floor(d.getTime() / 1000) * 1000;
+        }
+        // 把「某时区的墙上时间」换算成真实的 UTC 毫秒时间戳。
+        function wallToUtc(tz, y, mo, d, h, mi, s) {
+            const guess = Date.UTC(y, mo - 1, d, h, mi, s || 0);
+            return guess - tzOffsetMs(tz, new Date(guess));
+        }
+        // 某时区的简称标签（用于时钟 / 同步时间前缀）。常用时区取中文名，其余取「城市(UTC±X)」。
+        function tzLabelOf(tz) {
+            const key = tz || LEAGUE_TZ;
+            if (TZ_PRESET_LABELS[key]) return TZ_PRESET_LABELS[key];
+            const city = String(key).split('/').pop().replace(/_/g, ' ') || key;
+            const off = Math.round(tzOffsetMs(key, new Date()) / 60000);
+            const sign = off >= 0 ? '+' : '-';
+            const abs = Math.abs(off);
+            const hh = Math.floor(abs / 60), mm = abs % 60;
+            return `${city}(UTC${sign}${hh}${mm ? ':' + String(mm).padStart(2, '0') : ''})`;
+        }
+        // 解析个人时区（本机）。
+        function readPersonalTz() { try { return localStorage.getItem(PERSONAL_TZ_KEY) || ''; } catch (e) { return ''; } }
+        function writePersonalTz(tz) { try { if (tz) localStorage.setItem(PERSONAL_TZ_KEY, tz); else localStorage.removeItem(PERSONAL_TZ_KEY); } catch (e) { /* 隐私模式忽略 */ } }
+        function pageTz() { const p = currentPage(); return (p && p.timezone) || ''; }
+        function siteTz() { return (systemMeta && systemMeta.timezone) || ''; }
+        // 显示时区：个人 > 本页 > 站点 > 马来西亚（默认）。
+        function displayTz() { return readPersonalTz() || pageTz() || siteTz() || LEAGUE_TZ; }
+
+        // 计算某时刻的联赛报名窗口状态（固定马来西亚锚点，不受任何时区设置影响）。
+        function leagueStatus(nowMs) {
+            const now = (nowMs == null) ? Date.now() : nowMs;
+            const p = zonedParts(LEAGUE_TZ, new Date(now));
+            const openTs = wallToUtc(LEAGUE_TZ, p.year, p.month, 1, 16, 0, 0);   // 本月 1 号 16:00
+            const closeTs = wallToUtc(LEAGUE_TZ, p.year, p.month, 3, 16, 0, 0);  // 本月 3 号 16:00
+            if (now < openTs) return { open: false, opensAt: openTs, closesAt: closeTs };
+            if (now < closeTs) return { open: true, opensAt: openTs, closesAt: closeTs };
+            // 本月窗口已结束 → 下一个窗口在次月。
+            let ny = p.year, nm = p.month + 1;
+            if (nm > 12) { nm = 1; ny += 1; }
+            return {
+                open: false,
+                opensAt: wallToUtc(LEAGUE_TZ, ny, nm, 1, 16, 0, 0),
+                closesAt: wallToUtc(LEAGUE_TZ, ny, nm, 3, 16, 0, 0)
+            };
+        }
+        // 倒计时文本：天 + HH:MM:SS。
+        function formatCountdown(ms) {
+            let total = Math.floor(Math.max(0, ms) / 1000);
+            const d = Math.floor(total / 86400);
+            const h = Math.floor((total % 86400) / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            const pad = n => String(n).padStart(2, '0');
+            return (d > 0 ? d + ' 天 ' : '') + pad(h) + ':' + pad(m) + ':' + pad(s);
+        }
+        // 把某时刻按指定时区（默认马来西亚锚点）格式化成「MM/DD HH:mm」。
+        function formatMomentLabel(ms, tz) {
+            try {
+                return new Date(ms).toLocaleString('zh-CN', {
+                    timeZone: tz || LEAGUE_TZ, hour12: false,
+                    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+                });
+            } catch (e) { return new Date(ms).toLocaleString(); }
+        }
+
+        // 顶部正中间的实时时钟：显示「显示时区」下的当前时间，并标注时区。
+        function renderClock() {
+            const el = document.getElementById('live-clock');
+            if (!el) return;
+            const tz = displayTz();
+            const now = new Date();
+            let timeStr;
+            try {
+                timeStr = now.toLocaleTimeString('en-GB', {
+                    timeZone: tz, hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+            } catch (e) {
+                timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            }
+            el.innerHTML = `<span class="clock-dot"></span><span class="clock-time">${escapeHtml(timeStr)}</span>`
+                + `<span class="clock-tz">${escapeHtml(tzLabelOf(tz))}</span>`;
+        }
+
+        // 气泡面板里的功能模块：按当前视图（主界面 / 自定义页面）的开关显示联赛倒计时与部落战状态。
+        function currentModules() {
+            const page = currentPage();
+            if (page) return page.modules || {};
+            return (systemMeta && systemMeta.mainModules) || {};
+        }
+        function leagueCardHtml(now) {
+            const st = leagueStatus(now);
+            const badge = st.open ? '报名中' : '未开放';
+            const line = st.open
+                ? `报名进行中，距结束还有 <span class="mod-time">${formatCountdown(st.closesAt - now)}</span>`
+                : `距离开放报名还有 <span class="mod-time">${formatCountdown(st.opensAt - now)}</span>`;
+            return `<div class="mod-card">
+                <div class="mod-head"><i class="fa-solid fa-stopwatch"></i> 联赛报名倒计时<span class="mod-badge">${badge}</span></div>
+                <div class="mod-body">${line}<span class="mod-sub">每月 1 号 16:00 开放、3 号 16:00 结束（${tzLabelOf(LEAGUE_TZ)} 锚点）</span></div>
+            </div>`;
+        }
+        function warCardHtml(now) {
+            const st = leagueStatus(now);
+            if (st.open) {
+                return `<div class="mod-card mod-warn">
+                    <div class="mod-head"><i class="fa-solid fa-shield-halved"></i> 部落战状态<span class="mod-badge">被联赛占用中</span></div>
+                    <div class="mod-body">联赛报名期间暂不能开部落战，距恢复还有 <span class="mod-time">${formatCountdown(st.closesAt - now)}</span><span class="mod-sub">报名结束时刻：${formatMomentLabel(st.closesAt)}（${tzLabelOf(LEAGUE_TZ)}）</span></div>
+                </div>`;
+            }
+            return `<div class="mod-card">
+                <div class="mod-head"><i class="fa-solid fa-shield-halved"></i> 部落战状态<span class="mod-badge">现在可开</span></div>
+                <div class="mod-body">现在可以开部落战，距下次被联赛占用还有 <span class="mod-time">${formatCountdown(st.opensAt - now)}</span><span class="mod-sub">联赛报名开放时刻：${formatMomentLabel(st.opensAt)}（${tzLabelOf(LEAGUE_TZ)}）</span></div>
+            </div>`;
+        }
+        function renderModules() {
+            const box = document.getElementById('topbar-modules');
+            if (!box) return;
+            if (!activeRole) { if (box.innerHTML) box.innerHTML = ''; return; }
+            const mods = currentModules();
+            const now = Date.now();
+            const cards = [];
+            if (mods.league) cards.push(leagueCardHtml(now));
+            if (mods.war) cards.push(warCardHtml(now));
+            const html = cards.join('');
+            if (box.innerHTML !== html) box.innerHTML = html;
+        }
+
+        // 同步时间：按「显示时区」显示上一次同步的时间，并标明时区。
         function formatSyncClock(date) {
             const d = date || new Date();
+            const tz = displayTz();
             let hhmmss;
             try {
                 hhmmss = d.toLocaleTimeString('en-GB', {
-                    timeZone: 'Asia/Kuala_Lumpur', hour12: false,
+                    timeZone: tz, hour12: false,
                     hour: '2-digit', minute: '2-digit', second: '2-digit'
                 });
             } catch (e) {
                 hhmmss = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
             }
-            return '马来西亚(MYT) ' + hhmmss;
+            return tzLabelOf(tz) + ' ' + hhmmss;
+        }
+        // 用例：个人时区改动后，立即刷新同步徽标里显示的时间前缀。
+        function refreshSyncBadgeText() {
+            if (lastSyncStatus === 'ok') updateSyncBadge('ok', '全群实时同步中 · ' + formatSyncClock());
         }
         // 最近一次同步状态：主界面与各自定义页面的同步徽标共用同一状态。
         let lastSyncStatus = 'loading';
@@ -1697,6 +1960,121 @@
             // 主界面与自定义页面的同步徽标同时更新（自定义页面用它显示实时同步时间）。
             paintSyncBadge(document.getElementById('sync-badge'));
             paintSyncBadge(document.getElementById('page-sync-badge'));
+        }
+
+        // ===== 功能模块开关（联赛倒计时 / 部落战状态）：在气泡里按「当前视图」开关 =====
+        // 自定义页面：开关存在 custom_pages.modules；主界面：存在 settings.mainModules。
+        async function toggleModule(key) {
+            const page = currentPage();
+            if (!page || !canManagePage(page)) return;
+            const mods = Object.assign({}, page.modules || {});
+            if (mods[key]) delete mods[key]; else mods[key] = true;
+            try {
+                await api('/api/pages/' + encodeURIComponent(page.id), { method: 'PUT', auth: true, body: { modules: mods } });
+                await fetchState(true);
+                renderModules();
+            } catch (e) {
+                alert('保存失败：' + (e.data && e.data.error || e.message));
+            }
+        }
+        async function toggleMainModule(key) {
+            if (!isAdmin) return;
+            const mods = Object.assign({}, (systemMeta && systemMeta.mainModules) || {});
+            if (mods[key]) delete mods[key]; else mods[key] = true;
+            try {
+                await api('/api/settings', { method: 'PUT', auth: true, body: { mainModules: mods } });
+                await fetchState(true);
+                renderModules();
+            } catch (e) {
+                alert('保存失败：' + (e.data && e.data.error || e.message));
+            }
+        }
+
+        // ===== 时区设置弹窗：个人 / 本页 / 站点 三用 =====
+        let tzModalMode = 'personal';
+        function openTimezoneModal(mode) {
+            mode = mode || 'personal';
+            if (mode === 'page' && !canManagePage(currentPage())) { alert('你没有本页管理权限'); return; }
+            if (mode === 'site' && !isAdmin) { alert('只有站点所有者可设置站点默认时区'); return; }
+            const modal = document.getElementById('timezone-modal');
+            if (!modal) return;
+            tzModalMode = mode;
+            const current = mode === 'personal' ? readPersonalTz() : mode === 'page' ? pageTz() : siteTz();
+            const titles = { personal: '我的时区', page: '本页时区', site: '站点默认时区' };
+            const descs = {
+                personal: '只影响你本机看到的时钟 / 同步时间显示，不影响联赛报名时间（联赛固定锚定马来西亚 1 号 16:00）。',
+                page: '本页默认显示的时区（个人如自设时区则优先个人）。不影响联赛报名固定锚点。',
+                site: '全站默认时区；主界面与未单独设置时区的页面都跟随它。留空 = 默认马来西亚（MYT）。'
+            };
+            document.getElementById('timezone-modal-title').textContent = titles[mode] || '时区设置';
+            document.getElementById('timezone-modal-desc').textContent = descs[mode] || '';
+            const sel = document.getElementById('timezone-select');
+            const custom = document.getElementById('timezone-custom');
+            const known = TZ_PRESETS.some(o => o.value === current);
+            sel.innerHTML = '<option value="">（留空 = 跟随上层 / 默认马来西亚）</option>'
+                + TZ_PRESETS.map(o => `<option value="${escapeAttr(o.value)}">${escapeHtml(o.label)}</option>`).join('')
+                + '<option value="__custom__">自定义时区名称…</option>';
+            if (current && !known) { sel.value = '__custom__'; custom.value = current; }
+            else { sel.value = current || ''; custom.value = ''; }
+            custom.classList.toggle('hidden', sel.value !== '__custom__');
+            updateTimezonePreview();
+            modal.classList.remove('hidden');
+        }
+        function closeTimezoneModal() { const m = document.getElementById('timezone-modal'); if (m) m.classList.add('hidden'); }
+        function onTimezoneSelectChange() {
+            const sel = document.getElementById('timezone-select');
+            const custom = document.getElementById('timezone-custom');
+            custom.classList.toggle('hidden', sel.value !== '__custom__');
+            if (sel.value === '__custom__' && !custom.value) custom.focus();
+            updateTimezonePreview();
+        }
+        function currentTimezoneSelection() {
+            const sel = document.getElementById('timezone-select');
+            if (sel.value === '__custom__') return document.getElementById('timezone-custom').value.trim();
+            return sel.value;
+        }
+        function updateTimezonePreview() {
+            const el = document.getElementById('timezone-preview');
+            if (!el) return;
+            const tz = currentTimezoneSelection();
+            if (tz && !isValidTz(tz)) { el.textContent = '⚠ 时区名称无效：' + tz; return; }
+            const useTz = tz || readPersonalTz() || pageTz() || siteTz() || LEAGUE_TZ;
+            let timeStr = '';
+            try {
+                timeStr = new Date().toLocaleString('zh-CN', {
+                    timeZone: useTz, hour12: false,
+                    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+            } catch (e) { timeStr = '(无法解析该时区)'; }
+            el.textContent = tzLabelOf(useTz) + ' · ' + timeStr;
+        }
+        async function saveTimezone() {
+            const tz = currentTimezoneSelection();
+            if (tz && !isValidTz(tz)) { alert('时区名称无效，请检查（例如 Asia/Kuala_Lumpur）。'); return; }
+            try {
+                if (tzModalMode === 'personal') {
+                    writePersonalTz(tz);
+                    closeTimezoneModal();
+                    renderClock();
+                    renderModules();
+                    refreshSyncBadgeText();
+                } else if (tzModalMode === 'page') {
+                    const page = currentPage();
+                    if (!page) { closeTimezoneModal(); return; }
+                    await api('/api/pages/' + encodeURIComponent(page.id), { method: 'PUT', auth: true, body: { timezone: tz } });
+                    closeTimezoneModal();
+                    await fetchState(true);
+                    alert('本页时区已保存。');
+                } else {
+                    if (!isAdmin) return;
+                    await api('/api/settings', { method: 'PUT', auth: true, body: { timezone: tz } });
+                    closeTimezoneModal();
+                    await fetchState(true);
+                    alert('站点时区已保存并同步至全群。');
+                }
+            } catch (e) {
+                alert('保存失败：' + (e.data && e.data.error || e.message));
+            }
         }
 
         // 从当前权威状态推导「设备令牌 → 在列报名」绑定总览（服务端已校验归属，这里仅做展示）
@@ -2005,6 +2383,9 @@
                 barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报',
                     { primary: true, dataT: 'export.button.header', title: '把本页报名生成一段可复制的群简报' })
             ];
+            // 我的时区：三种气泡（访客 / 管理者 / 站点所有者）都有，各自改自己看到的时钟 / 同步时间显示。
+            actionBtns.push(barBtn('openTimezoneModal(\'personal\')', 'fa-clock', '我的时区',
+                { title: '设置你本机看到的时区 / 国家时间（只影响显示，不影响联赛报名固定锚点）' }));
             // 自助建页：任何人都能给自己开一个页面（站点所有者可一键关闭）。
             if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
                 { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
@@ -2043,6 +2424,14 @@
                     if (page.canViewOwners) pageToolBtns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
                     if (page.canManageClans) pageToolBtns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
                     pageToolBtns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
+                    // 本页时区：本页默认显示时区（个人如自设则优先个人）。不影响联赛固定锚点。
+                    pageToolBtns.push(barBtn('openTimezoneModal(\'page\')', 'fa-clock-rotate-left', '本页时区',
+                        { title: '设置本页默认显示的时区（个人如自设时区则优先个人）' }));
+                    // 功能模块开关：联赛报名倒计时 / 部落战可开时间，按页开启，开启后显示在气泡面板里。
+                    pageToolBtns.push(barBtn(`toggleModule('league')`, 'fa-stopwatch', '联赛倒计时',
+                        { id: 'page-mod-league-btn', title: '在本页显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }));
+                    pageToolBtns.push(barBtn(`toggleModule('war')`, 'fa-shield-halved', '部落战状态',
+                        { id: 'page-mod-war-btn', title: '在本页显示部落战能否开启（联赛报名期间显示被占用）' }));
                 }
             }
 
@@ -2058,6 +2447,11 @@
                     barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'),
                     barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计'),
                     barBtn('openFontModal()', 'fa-font', '字体设置'),
+                    barBtn('openTimezoneModal(\'site\')', 'fa-globe', '站点时区', { title: '全站默认时区；主界面与未单独设置时区的页面都跟随它' }),
+                    barBtn(`toggleMainModule('league')`, 'fa-stopwatch', '主界面联赛倒计时',
+                        { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }),
+                    barBtn(`toggleMainModule('war')`, 'fa-shield-halved', '主界面部落战状态',
+                        { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }),
                     barBtn('toggleTextEditMode()', 'fa-pen-to-square', '文案编辑', { id: 'text-edit-toggle-btn' }),
                     barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' }),
                     barBtn('openChangePasswordModal()', 'fa-key', '修改登录密码'),
@@ -2073,7 +2467,15 @@
             if (teBtn) teBtn.classList.toggle('bub-btn-active', textEditMode);
             const pteBtn = document.getElementById('page-text-edit-toggle-btn');
             if (pteBtn) pteBtn.classList.toggle('bub-btn-active', !!pageTextEditId);
+            // 功能模块开关按钮：已开启的模块在当前视图下点亮为强调色。
+            const curMods = currentModules();
+            [['page-mod-league-btn', 'league'], ['page-mod-war-btn', 'war'],
+             ['main-mod-league-btn', 'league'], ['main-mod-war-btn', 'war']].forEach(([id, key]) => {
+                const b = document.getElementById(id);
+                if (b) b.classList.toggle('bub-btn-active', !!curMods[key]);
+            });
             syncAppearanceChips();
+            renderModules();
             renderRoleBubbles();
         }
 
@@ -2142,6 +2544,7 @@
         function closeRolePanel() {
             activeRole = null;
             setRolePanelOpen(false);
+            renderModules();
             renderRoleBubbles();
         }
         function toggleRolePanel(role) {
@@ -4754,9 +5157,18 @@
         window.onload = async function() {
             initTheme();
             renderSystemMeta();
+            renderClock();
             renderManagerPanel();
             renderClans();
             renderCustomPage();
+
+            // 顶部实时时钟：每秒跳动（按「显示时区」显示当前时间并标注时区）。
+            // 顺带刷新气泡里的联赛 / 部落战倒计时，让秒数也跟着走。
+            setInterval(() => {
+                if (document.visibilityState !== 'visible') return;
+                renderClock();
+                if (activeRole) renderModules();
+            }, 1000);
 
             // 1. 申请/读取设备令牌（服务端签发，报名归属依据）
             try { await ensureDeviceToken(); }
