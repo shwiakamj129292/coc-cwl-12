@@ -15,6 +15,46 @@
         body.text-edit-mode [data-t]:hover,
         body.text-edit-mode [data-t-ph]:hover { outline-style: solid; background-color: rgba(245, 158, 11, .12); }
         body.text-edit-mode [data-t]::after { content: " ✎"; color: #f59e0b; font-size: .8em; }
+
+        /* ===== 顶栏「海水泡泡」玻璃按钮 =====
+           半透明海水蓝 + 毛玻璃模糊 + 顶部高光，叠在透明顶栏上像水里的气泡。 */
+        .bub-btn {
+            display: inline-flex; align-items: center; gap: .35rem;
+            padding: .4rem .8rem; border-radius: 9999px;
+            font-size: .75rem; font-weight: 500; line-height: 1.1;
+            color: #e0f2fe; cursor: pointer; white-space: nowrap;
+            background: radial-gradient(120% 140% at 30% 15%,
+                rgba(125, 211, 252, .38), rgba(56, 189, 248, .12) 55%, rgba(8, 47, 73, .20) 100%);
+            border: 1px solid rgba(125, 211, 252, .38);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 2px 10px rgba(2, 132, 199, .18);
+            backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+            transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
+        }
+        .bub-btn:hover {
+            color: #f0f9ff; border-color: rgba(186, 230, 253, .7); transform: translateY(-1px);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 6px 18px rgba(14, 165, 233, .35);
+        }
+        .bub-btn:active { transform: translateY(0); }
+        .bub-btn > i { font-size: .8rem; }
+        /* 主按钮：生成群简报 */
+        .bub-btn-primary {
+            color: #f0f9ff; font-weight: 600;
+            background: linear-gradient(180deg, rgba(56, 189, 248, .55), rgba(14, 116, 144, .45));
+            border-color: rgba(186, 230, 253, .55);
+        }
+        /* 当前页签：点亮成实心海水蓝 */
+        .bub-btn-active {
+            color: #06283a; font-weight: 700;
+            background: linear-gradient(180deg, rgba(125, 211, 252, .95), rgba(56, 189, 248, .85));
+            border-color: rgba(224, 242, 254, .9);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 4px 14px rgba(14, 165, 233, .45);
+        }
+        /* 危险操作（清空类）：暖红提示 */
+        .bub-btn-warn {
+            color: #fff1f2;
+            background: linear-gradient(180deg, rgba(244, 63, 94, .5), rgba(159, 18, 57, .38));
+            border-color: rgba(253, 164, 175, .5);
+        }
     </style>
 </head>
 <body class="min-h-screen pb-12">
@@ -31,8 +71,8 @@
         bg-pink-500/20 text-pink-300 border-pink-500/40
         bg-slate-500/20 text-slate-300 border-slate-500/40
     </div>
-    <!-- Header -->
-    <header class="bg-slate-800 border-b border-slate-700 sticky top-0 z-50 shadow-lg">
+    <!-- Header：深色底改为近乎透明的玻璃（毛玻璃模糊），让泡泡按钮的海水蓝透出来 -->
+    <header class="backdrop-blur-md bg-slate-950/10 border-b border-white/10 sticky top-0 z-50">
         <div class="max-w-4xl mx-auto px-4 py-3 space-y-2">
             <div class="flex flex-wrap justify-between items-center gap-2">
                 <div class="flex items-center space-x-2">
@@ -47,11 +87,11 @@
                         <p id="system-sub-title" class="text-xs text-slate-400">微信群专属防刷屏多部落同步报名系统</p>
                     </div>
                 </div>
-                <!-- 三个功能气泡：访客 / 管理者 / 管理员，点一下展开对应功能。 -->
-                <div id="topbar-bubbles" class="flex items-center gap-2"></div>
+                <!-- 右侧主干动作：生成群简报 + 退出登录 / 管理员登录（始终可见） -->
+                <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
             </div>
-            <!-- 气泡点开后显示的功能区（扁平按钮，按当前气泡的身份显示）。 -->
-            <div id="topbar-panel" class="hidden flex flex-wrap items-center gap-2 pt-2 border-t border-slate-700"></div>
+            <!-- 全部功能按钮：页面切换 + 各身份的管理工具，全部平铺可见，不再折叠 -->
+            <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2"></div>
         </div>
     </header>
 
@@ -1276,107 +1316,68 @@
             }
         }
 
-        // 顶栏气泡：访客 / 管理者 / 管理员各一个圆形气泡按钮，点一下展开该身份的功能，再点收起。
-        // 图标是透明的「一串小气泡」图案（多气泡），用 currentColor 跟随按钮颜色。
-        // 图标：很多小小的气泡，像海里的水泡。大小接近、只用淡淡的描边 + 半透明填充，
-        // 叠在深色顶栏上呈现通透的海水蓝质感（颜色由按钮的 currentColor 决定）。
-        const BUBBLE_ICON = `<svg viewBox="0 0 24 24" class="w-6 h-6" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="7" cy="8.5" r="1.8" fill="currentColor" fill-opacity="0.20" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="12" cy="5.8" r="1.4" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="16.6" cy="8.2" r="1.9" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="9.6" cy="12.6" r="2" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="15.2" cy="13" r="1.7" fill="currentColor" fill-opacity="0.20" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="5.8" cy="16.6" r="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="11.6" cy="17.6" r="2.1" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="17.2" cy="17.2" r="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="0.9"/>
-            <circle cx="19.6" cy="12.4" r="1.2" fill="currentColor" fill-opacity="0.26" stroke="currentColor" stroke-width="0.8"/>
-            <circle cx="9.6" cy="12.6" r="0.9" fill="currentColor" fill-opacity="0.5"/>
-            <circle cx="11.6" cy="17.6" r="0.9" fill="currentColor" fill-opacity="0.45"/>
-        </svg>`;
-        // 当前展开的气泡（'' = 全部收起）。
-        let activeBubble = '';
-
-        function toggleBubble(role) {
-            activeBubble = activeBubble === role ? '' : role;
-            renderManagerPanel();
-        }
-        // 点顶栏以外的空白处收起气泡。
-        // 注意：点气泡或面板按钮时，renderManagerPanel() 会重绘 innerHTML，
-        // 被点的元素随即脱离文档，此时 e.target.closest(...) 会失效，导致刚展开就被收起。
-        // 因此改用 composedPath()（事件派发时快照的路径，不受重绘影响）来判断点击来源。
-        document.addEventListener('click', function (e) {
-            if (!activeBubble) return;
-            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-            if (path.some(el => el && (el.id === 'topbar-bubbles' || el.id === 'topbar-panel'))) return;
-            activeBubble = '';
-            renderManagerPanel();
-        });
-
-        // 顶部栏里的一个功能按钮（扁平样式）。
+        // 顶栏按钮：统一的「海水泡泡」玻璃外观（.bub-btn），图标用 Font Awesome。
+        // opts：id / title / badge / dataT / primary（主按钮）/ active（当前项）/ warn（危险操作）。
         function barBtn(onclick, icon, label, opts) {
             const o = opts || {};
+            const cls = o.primary ? 'bub-btn bub-btn-primary'
+                : o.active ? 'bub-btn bub-btn-active'
+                : o.warn ? 'bub-btn bub-btn-warn'
+                : 'bub-btn';
             const badge = o.badge ? ` <span class="bg-rose-500 text-white rounded-full px-1.5 text-[10px] font-bold">${o.badge}</span>` : '';
-            return `<button ${o.id ? `id="${o.id}"` : ''} onclick="${onclick}" class="bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-slate-200 px-3 py-1.5 rounded-lg text-xs border border-slate-600 transition flex items-center gap-1"><i class="fa-solid ${icon}"></i><span>${label}</span>${badge}</button>`;
+            return `<button ${o.id ? `id="${o.id}"` : ''} ${o.title ? `title="${escapeAttr(o.title)}"` : ''} onclick="${onclick}" class="${cls}"><i class="fa-solid ${icon}"></i><span ${o.dataT ? `data-t="${o.dataT}"` : ''}>${label}</span>${badge}</button>`;
         }
 
-        // 页面切换按钮（放在「访客」气泡里）。
+        // 页面切换按钮（页签）：当前页高亮为实心海水蓝。
         function pageTabBtn(id, title, icon, active, locked) {
-            const cls = active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-700 text-slate-200 hover:bg-slate-600';
-            const lock = locked ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1"></i>' : '';
-            return `<button onclick="switchView('${escapeQuotes(id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${icon ? renderPageIcon(icon) : ''}${escapeHtml(title)}${lock}</button>`;
+            const cls = active ? 'bub-btn bub-btn-active' : 'bub-btn';
+            const lock = locked ? '<i class="fa-solid fa-lock text-[10px] opacity-70"></i>' : '';
+            return `<button onclick="switchView('${escapeQuotes(id)}')" class="${cls}">${icon ? renderPageIcon(icon) : ''}<span>${escapeHtml(title)}</span>${lock}</button>`;
         }
 
-        // 三个气泡：访客（所有人）/ 管理者（管理者+管理员）/ 管理员（仅管理员）。
-        // 没有更高权限的人看不到更高权限的气泡；点开后下方显示该身份的功能按钮。
+        // 顶栏：所有功能按钮平铺可见（访客的页面切换 + 管理者的本页工具 + 管理员的全局工具）。
+        // 顶栏是透明玻璃，按钮统一为海水蓝泡泡外观。
         function renderManagerPanel() {
-            const bubblesEl = document.getElementById('topbar-bubbles');
-            const panel = document.getElementById('topbar-panel');
-            if (!bubblesEl || !panel) return;
+            const actions = document.getElementById('topbar-actions');
+            const toolbar = document.getElementById('topbar-toolbar');
+            if (!actions || !toolbar) return;
             const page = currentPage();
             const pid = page ? escapeQuotes(page.id) : '';
             const staff = isAdmin || isManager;
 
-            const roles = [{ role: 'visitor', title: '访客功能', color: 'text-sky-300' }];
-            if (staff) roles.push({ role: 'manager', title: '管理者功能', color: 'text-cyan-300' });
-            if (isAdmin) roles.push({ role: 'admin', title: '管理员功能', color: 'text-blue-300' });
-            if (!roles.some(r => r.role === activeBubble)) activeBubble = '';
+            // —— 右侧主干动作：生成群简报 + 退出登录 / 管理员登录（始终可见）——
+            const actionBtns = [
+                barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报',
+                    { primary: true, dataT: 'export.button.header', title: '把本页报名生成一段可复制的群简报' })
+            ];
+            if (staff) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
+            else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '管理员登录'));
+            actions.innerHTML = actionBtns.join('');
 
-            // 无实心底色，只有一层淡淡的海水蓝描边；展开时用同色光晕提示，避免原来暗暗的背景块。
-            bubblesEl.innerHTML = roles.map(r => {
-                const on = activeBubble === r.role;
-                const cls = on
-                    ? 'bg-sky-400/10 ring-2 ring-sky-300/70'
-                    : 'bg-transparent hover:bg-sky-400/10';
-                return `<button onclick="toggleBubble('${r.role}')" title="${r.title}" class="${cls} ${r.color} w-10 h-10 rounded-full flex items-center justify-center border border-sky-400/30 transition">${BUBBLE_ICON}</button>`;
-            }).join('');
-
-            if (!activeBubble) { panel.classList.add('hidden'); panel.innerHTML = ''; return; }
+            // —— 功能按钮区：全部平铺可见 ——
             const btns = [];
-            if (activeBubble === 'visitor') {
-                // 页面切换
-                const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
-                const hasPublicPage = customPages.some(p => p.access === 'public');
-                const canOpenPortal = hasPublicPage || (isAdmin && customPages.length > 0);
-                if (canOpenPortal && currentView !== 'portal') btns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
-                if (isAdmin || !customPages.length) btns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
-                customPages.forEach(p => btns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
-                // 报名相关（所有人）
-                btns.push(barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报'));
-                if (page && (page.clans || []).length) btns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
-                if (!staff) btns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '管理员登录'));
-            } else if (activeBubble === 'manager') {
-                if (isManager) btns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
-                if (page && canManagePage(page)) {
-                    if (page.canManageRanks) btns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
-                    if (page.canManageTh) btns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
-                    if (page.canManageClans) btns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
-                    if (page.canManageClans) btns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
-                    if (page.canViewOwners) btns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
-                    if (page.canManageClans) btns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名'));
-                    btns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
-                }
-                btns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录'));
-            } else if (activeBubble === 'admin') {
+            // 页面切换（选择页面 / 主界面 / 各页签）
+            const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
+            const hasPublicPage = customPages.some(p => p.access === 'public');
+            const canOpenPortal = hasPublicPage || (isAdmin && customPages.length > 0);
+            if (canOpenPortal && currentView !== 'portal') btns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
+            if (isAdmin || !customPages.length) btns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
+            customPages.forEach(p => btns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
+            // 报名记录（所有人）
+            if (page && (page.clans || []).length) btns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
+            // 管理者（含管理员）本页工具
+            if (isManager) btns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
+            if (page && canManagePage(page)) {
+                if (page.canManageRanks) btns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
+                if (page.canManageTh) btns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
+                if (page.canManageClans) btns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
+                if (page.canManageClans) btns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
+                if (page.canViewOwners) btns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
+                if (page.canManageClans) btns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
+                btns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
+            }
+            // 管理员全局工具
+            if (isAdmin) {
                 btns.push(
                     barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'),
                     barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置'),
@@ -1389,13 +1390,12 @@
                     barBtn('toggleTextEditMode()', 'fa-pen-to-square', '文案编辑', { id: 'text-edit-toggle-btn' }),
                     barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' }),
                     barBtn('openChangePasswordModal()', 'fa-key', '修改管理员密码'),
-                    barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单')
+                    barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true })
                 );
             }
-            panel.classList.remove('hidden');
-            panel.innerHTML = btns.join('');
+            toolbar.innerHTML = btns.join('');
             const teBtn = document.getElementById('text-edit-toggle-btn');
-            if (teBtn) teBtn.classList.toggle('ring-2', textEditMode);
+            if (teBtn) teBtn.classList.toggle('bub-btn-active', textEditMode);
         }
 
         function openManagerLoginModal() {
