@@ -33,34 +33,35 @@
     </div>
     <!-- Header -->
     <header class="bg-slate-800 border-b border-slate-700 sticky top-0 z-50 shadow-lg">
-        <div class="max-w-4xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-2">
-            <div class="flex items-center space-x-2">
-                <i class="fa-solid fa-shield-halved text-amber-500 text-2xl"></i>
-                <div>
-                    <div class="flex items-center gap-2">
-                        <h1 id="system-main-title" class="font-bold text-lg text-white">COC 12月联赛统一报名</h1>
-                        <button id="edit-title-btn" onclick="openEditTitleModal()" class="hidden text-xs bg-slate-700 hover:bg-slate-600 text-amber-400 px-2 py-0.5 rounded border border-slate-600" title="修改联赛标题">
-                            <i class="fa-solid fa-pen"></i>
-                        </button>
+        <div class="max-w-4xl mx-auto px-4 py-3 space-y-2">
+            <div class="flex flex-wrap justify-between items-center gap-2">
+                <div class="flex items-center space-x-2">
+                    <i class="fa-solid fa-shield-halved text-amber-500 text-2xl"></i>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 id="system-main-title" class="font-bold text-lg text-white">COC 12月联赛统一报名</h1>
+                            <button id="edit-title-btn" onclick="openEditTitleModal()" class="hidden text-xs bg-slate-700 hover:bg-slate-600 text-amber-400 px-2 py-0.5 rounded border border-slate-600" title="修改联赛标题">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                        </div>
+                        <p id="system-sub-title" class="text-xs text-slate-400">微信群专属防刷屏多部落同步报名系统</p>
                     </div>
-                    <p id="system-sub-title" class="text-xs text-slate-400">微信群专属防刷屏多部落同步报名系统</p>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button onclick="openExportModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
+                        <i class="fa-solid fa-copy"></i>
+                        <span data-t="export.button.header">生成群简报</span>
+                    </button>
+                    <div id="manager-control-panel" class="flex items-center space-x-2"></div>
                 </div>
             </div>
-            <div class="flex items-center space-x-2">
-                <button onclick="openExportModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1">
-                    <i class="fa-solid fa-copy"></i>
-                    <span data-t="export.button.header">生成群简报</span>
-                </button>
-                <div id="manager-control-panel" class="flex items-center space-x-2"></div>
-            </div>
+            <!-- 页面导航（页签）+ 管理工具：整合到最顶部标题栏，始终可见，不再占用正文空间 -->
+            <div id="page-nav" class="hidden flex flex-wrap items-center gap-2"></div>
         </div>
     </header>
 
     <!-- Main Container -->
     <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
-        <!-- 页面导航：主界面 + 自定义页面（管理员可无限新增页面，各自可设公开/仅管理员） -->
-        <div id="page-nav" class="hidden bg-slate-800/90 border border-slate-700 rounded-xl p-2 shadow flex flex-wrap items-center gap-2"></div>
-
         <!-- 主界面默认隐藏：访客一律先进入引导选择页，不默认展示主界面；
              加载完成后由 applyInitialView() 决定实际显示的视图（管理员仍可看到主界面）。 -->
         <div id="main-view" class="space-y-6 hidden">
@@ -626,7 +627,7 @@
                 <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-table-columns"></i> 页面管理</h3>
                 <button type="button" onclick="closePageManagerModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">在主界面之外无限新增页面：可设为「公开」或「仅管理员」可见，适合让外人报名联赛、填报表，或存放只有管理员能看的内容。</p>
+            <p class="text-xs text-slate-400">在主界面之外无限新增页面：可设为「公开」或「仅管理员」可见，每个页面都拥有与主界面一致的完整报名功能区。</p>
             <div id="page-manager-list" class="space-y-2 max-h-[45vh] overflow-y-auto"></div>
             <div class="flex space-x-3 pt-2">
                 <button type="button" onclick="openPageEditModal('')" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow"><i class="fa-solid fa-plus mr-1"></i>新增页面</button>
@@ -635,7 +636,7 @@
         </div>
     </div>
 
-    <!-- 自定义页面编辑（管理员）：标题、图标、访问权限、正文、填报表字段 -->
+    <!-- 自定义页面编辑（管理员）：标题、图标、访问权限、正文、访问密码 -->
     <div id="page-edit-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
@@ -663,29 +664,6 @@
             </div>
             <div class="border-t border-slate-800 pt-3 space-y-3">
                 <label class="flex items-center gap-2 text-xs font-medium text-slate-200">
-                    <input type="checkbox" id="page-edit-form" onchange="togglePageFormOptions()" class="accent-amber-500">
-                    开启「数据填报表」（用于报名、填报表、记录游玩状态等）
-                </label>
-                <div id="page-form-options" class="space-y-3 hidden">
-                    <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">谁能提交：</label>
-                        <select id="page-edit-submit-access" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-                            <option value="public">所有人可提交</option>
-                            <option value="admin">仅管理员可提交</option>
-                        </select>
-                    </div>
-                    <div>
-                        <div class="flex items-center justify-between mb-1">
-                            <label class="text-xs font-medium text-slate-300">填报字段：</label>
-                            <button type="button" onclick="addPageFieldRow()" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-2 py-1 rounded-lg border border-slate-600"><i class="fa-solid fa-plus mr-1"></i>新增字段</button>
-                        </div>
-                        <div id="page-field-rows" class="space-y-2"></div>
-                        <p class="text-[10px] text-slate-500 mt-1">字段类型支持：单行文本、多行文本、数字、下拉选项（选项用逗号分隔）。</p>
-                    </div>
-                </div>
-            </div>
-            <div class="border-t border-slate-800 pt-3 space-y-3">
-                <label class="flex items-center gap-2 text-xs font-medium text-slate-200">
                     <input type="checkbox" id="page-edit-pwd-enabled" onchange="togglePagePwdOptions()" class="accent-amber-500">
                     为此页面设置访问密码（开启后需输入密码才能查看与报名）
                 </label>
@@ -697,61 +675,6 @@
             <div class="flex space-x-3 pt-2">
                 <button type="button" onclick="closePageEditModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
                 <button type="button" id="page-edit-save" onclick="savePage()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 页面段位管理（管理员 / 该页面的管理者）：只维护当前页面自己使用的段位 -->
-    <div id="page-ranks-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[75] hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
-            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-layer-group"></i> 页面段位管理</h3>
-                <button type="button" onclick="closePageRankModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <p class="text-xs text-slate-400">维护本页面自己使用的段位选项（只影响本页面，不会改动主界面与其他页面）。设置后，本页填报表会出现「段位」选择框，记录管理里也可修改。</p>
-            <div class="flex justify-between items-center">
-                <span class="text-xs text-slate-400">共 <strong id="page-rank-count" class="text-amber-400">0</strong> 个段位</span>
-                <button type="button" onclick="addPageRankRow()" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition"><i class="fa-solid fa-plus mr-1"></i>新增段位</button>
-            </div>
-            <div id="page-rank-rows" class="overflow-y-auto space-y-2 pr-1 flex-1"></div>
-            <div class="flex space-x-3 pt-2 border-t border-slate-800">
-                <button type="button" onclick="closePageRankModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" id="page-ranks-save" onclick="savePageRanks()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存并同步</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 页面本数管理（管理员 / 该页面的管理者）：只维护当前页面自己使用的本数选项 -->
-    <div id="page-th-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[75] hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
-            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-cubes"></i> 页面本数管理</h3>
-                <button type="button" onclick="closePageThModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <p class="text-xs text-slate-400">维护本页面自己使用的「本数」选项（只影响本页面，不会改动主界面与其他页面）。设置后，本页填报表会出现「本数」选择框，记录管理里也可修改。以后出新本（如 20本）直接在这里新增即可。</p>
-            <div class="flex justify-between items-center">
-                <span class="text-xs text-slate-400">共 <strong id="page-th-count" class="text-amber-400">0</strong> 个本数</span>
-                <button type="button" onclick="addPageThRow()" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition"><i class="fa-solid fa-plus mr-1"></i>新增本数</button>
-            </div>
-            <div id="page-th-rows" class="overflow-y-auto space-y-2 pr-1 flex-1"></div>
-            <div class="flex space-x-3 pt-2 border-t border-slate-800">
-                <button type="button" onclick="closePageThModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
-                <button type="button" id="page-th-save" onclick="savePageThOptions()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存并同步</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 页面记录管理（简化版）：查看 / 修改 / 删除本页报名记录 -->
-    <div id="page-records-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[75] hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[88vh]">
-            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 id="page-records-title" class="font-bold text-base text-amber-400"><i class="fa-solid fa-list-check"></i> 记录管理</h3>
-                <button type="button" onclick="closePageRecordsModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <p class="text-xs text-slate-400">在这里查看本页面绑定的全部报名记录，可直接修改内容或删除。修改后请点该条记录下方的「保存」。</p>
-            <div id="page-records-list" class="overflow-y-auto space-y-2 pr-1 flex-1"></div>
-            <div class="pt-2 border-t border-slate-800">
-                <button type="button" onclick="closePageRecordsModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">关闭</button>
             </div>
         </div>
     </div>
@@ -868,10 +791,6 @@
         let editingPageId = '';
         // 默认首页：管理员可指定某个自定义页面作为访客 / 管理者登入后默认进入的页面（空字符串 = 主界面）。
         let defaultPageId = '';
-        // 页面段位管理 / 本数管理 / 记录管理的当前页面 id。
-        let editingRankPageId = '';
-        let editingThPageId = '';
-        let editingRecordsPageId = '';
         // 页面访问密码解锁令牌：{ 页面id: 令牌 }，仅保存在本机。
         let pageUnlockTokens = {};
         let editingPasswordPageId = '';
@@ -1962,225 +1881,6 @@
             } catch (e) { alert('保存失败：' + (e.data && e.data.error || e.message)); }
         }
 
-        // ===== 页面段位管理（管理员 / 该页面的管理者，只影响本页） =====
-        function openPageRankModal(pageId) {
-            const page = customPages.find(p => p.id === pageId);
-            if (!page || !page.canManageRanks) return;
-            editingRankPageId = pageId;
-            const rows = document.getElementById('page-rank-rows');
-            rows.innerHTML = '';
-            (page.ranks || []).forEach(o => addRankRow(o.label, o.color, o.value, { containerId: 'page-rank-rows', countId: 'page-rank-count' }));
-            updateRankCount('page-rank-count', 'page-rank-rows');
-            document.getElementById('page-ranks-modal').classList.remove('hidden');
-        }
-        function closePageRankModal() {
-            editingRankPageId = '';
-            document.getElementById('page-ranks-modal').classList.add('hidden');
-        }
-        function addPageRankRow() {
-            addRankRow('', 'sky', '', { containerId: 'page-rank-rows', countId: 'page-rank-count' });
-            updateRankCount('page-rank-count', 'page-rank-rows');
-        }
-        async function savePageRanks() {
-            if (!editingRankPageId) return;
-            const list = collectRankRows('page-rank-rows');
-            const seen = new Set();
-            for (const r of list) {
-                if (seen.has(r.value)) { alert(`段位「${r.value}」重复，请修改后再保存。`); return; }
-                seen.add(r.value);
-            }
-            const btn = document.getElementById('page-ranks-save');
-            if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
-            try {
-                await api('/api/pages/' + encodeURIComponent(editingRankPageId) + '/ranks', { method: 'PUT', auth: true, body: { rankOptions: list } });
-                closePageRankModal();
-                pagesRev = -1;
-                await fetchState(true);
-                alert('页面段位已保存并同步。');
-            } catch (e) {
-                alert('保存失败：' + ((e.data && e.data.error) || e.message));
-            } finally {
-                if (btn) { btn.disabled = false; btn.textContent = '保存并同步'; }
-            }
-        }
-
-        // ===== 页面本数管理（管理员 / 该页面的管理者，只影响本页） =====
-        function addPageThRow(label = '') {
-            const rows = document.getElementById('page-th-rows');
-            if (!rows) return;
-            const row = document.createElement('div');
-            row.className = 'th-row flex items-center gap-2 bg-slate-800/90 border border-slate-700 rounded-xl p-2';
-            row.innerHTML = `
-                <input type="text" class="th-name flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500" placeholder="本数名称，如 20本 / 15本及以下" value="${escapeAttr(label)}">
-                <button type="button" class="text-slate-400 hover:text-rose-400 transition px-2" title="删除该本数"><i class="fa-solid fa-trash-can"></i></button>
-            `;
-            row.querySelector('button').addEventListener('click', () => { row.remove(); updateThCount(); });
-            row.querySelector('.th-name').addEventListener('input', updateThCount);
-            rows.appendChild(row);
-        }
-        function updateThCount() {
-            const n = document.querySelectorAll('#page-th-rows .th-row').length;
-            const el = document.getElementById('page-th-count');
-            if (el) el.textContent = n;
-        }
-        function collectThRows() {
-            const result = [];
-            document.querySelectorAll('#page-th-rows .th-row').forEach(row => {
-                const label = row.querySelector('.th-name').value.trim();
-                if (label) result.push(label);
-            });
-            return result;
-        }
-        function openPageThModal(pageId) {
-            const page = customPages.find(p => p.id === pageId);
-            if (!page || !page.canManageTh) return;
-            editingThPageId = pageId;
-            const rows = document.getElementById('page-th-rows');
-            rows.innerHTML = '';
-            (page.thOptions || []).forEach(label => addPageThRow(label));
-            updateThCount();
-            document.getElementById('page-th-modal').classList.remove('hidden');
-        }
-        function closePageThModal() {
-            editingThPageId = '';
-            document.getElementById('page-th-modal').classList.add('hidden');
-        }
-        async function savePageThOptions() {
-            if (!editingThPageId) return;
-            const list = collectThRows();
-            const seen = new Set();
-            for (const label of list) {
-                if (seen.has(label)) { alert(`本数「${label}」重复，请修改后再保存。`); return; }
-                seen.add(label);
-            }
-            const btn = document.getElementById('page-th-save');
-            if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
-            try {
-                await api('/api/pages/' + encodeURIComponent(editingThPageId) + '/th-options', { method: 'PUT', auth: true, body: { thOptions: list } });
-                closePageThModal();
-                pagesRev = -1;
-                await fetchState(true);
-                alert('页面本数已保存并同步。');
-            } catch (e) {
-                alert('保存失败：' + ((e.data && e.data.error) || e.message));
-            } finally {
-                if (btn) { btn.disabled = false; btn.textContent = '保存并同步'; }
-            }
-        }
-
-        // ===== 页面记录管理（简化版）：查看 / 修改 / 删除本页报名记录 =====
-        function openPageRecordsModal(pageId) {
-            const page = customPages.find(p => p.id === pageId);
-            if (!page || !page.canEditItems) return;
-            editingRecordsPageId = pageId;
-            document.getElementById('page-records-title').innerHTML = '<i class="fa-solid fa-list-check"></i> 记录管理 · ' + escapeHtml(page.title);
-            renderPageRecordsList();
-            document.getElementById('page-records-modal').classList.remove('hidden');
-        }
-        function closePageRecordsModal() {
-            editingRecordsPageId = '';
-            document.getElementById('page-records-modal').classList.add('hidden');
-        }
-        // 依据字段类型渲染一个可编辑控件（记录管理弹窗内使用）。
-        function pageRecordControl(field, value) {
-            const cls = 'w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500';
-            const val = value == null ? '' : String(value);
-            if (field.type === 'textarea') return `<textarea data-edit-key="${escapeAttr(field.key)}" rows="2" class="${cls}">${escapeHtml(val)}</textarea>`;
-            if (field.type === 'select') {
-                const opts = ['<option value="">请选择…</option>'].concat(
-                    (field.options || []).map(o => `<option value="${escapeAttr(o)}"${o === val ? ' selected' : ''}>${escapeHtml(o)}</option>`)
-                ).join('');
-                return `<select data-edit-key="${escapeAttr(field.key)}" class="${cls}">${opts}</select>`;
-            }
-            if (field.type === 'number') return `<input type="number" data-edit-key="${escapeAttr(field.key)}" value="${escapeAttr(val)}" class="${cls}">`;
-            return `<input type="text" data-edit-key="${escapeAttr(field.key)}" value="${escapeAttr(val)}" class="${cls}">`;
-        }
-        function renderPageRecordsList() {
-            const page = customPages.find(p => p.id === editingRecordsPageId);
-            const box = document.getElementById('page-records-list');
-            if (!box) return;
-            if (!page) { box.innerHTML = ''; return; }
-            const items = page.items || [];
-            const fields = page.fields || [];
-            if (!items.length) {
-                box.innerHTML = '<p class="text-xs text-slate-500 text-center py-6">暂无提交记录</p>';
-                return;
-            }
-            box.innerHTML = items.map(item => {
-                const controls = fields.map(field => {
-                    const value = (item.data && item.data[field.key]) || '';
-                    return `<div>
-                        <label class="block text-[10px] text-slate-400 mb-0.5">${escapeHtml(field.label)}</label>
-                        ${pageRecordControl(field, value)}
-                    </div>`;
-                }).join('');
-                const rankControl = (page.ranks && page.ranks.length)
-                    ? `<div>
-                        <label class="block text-[10px] text-slate-400 mb-0.5">段位</label>
-                        <select data-edit-key="__rank" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
-                            <option value="">请选择…</option>
-                            ${page.ranks.map(r => `<option value="${escapeAttr(r.value)}"${r.value === (item.data && item.data.__rank) ? ' selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}
-                        </select>
-                    </div>`
-                    : '';
-                const thControl = (page.thOptions && page.thOptions.length)
-                    ? `<div>
-                        <label class="block text-[10px] text-slate-400 mb-0.5">本数</label>
-                        <select data-edit-key="__th" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
-                            <option value="">请选择…</option>
-                            ${page.thOptions.map(t => `<option value="${escapeAttr(t)}"${t === (item.data && item.data.__th) ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('')}
-                        </select>
-                    </div>`
-                    : '';
-                const meta = [item.createdAt || '', item.ownerToken ? escapeHtml(item.ownerToken) : ''].filter(Boolean).join(' · ');
-                return `<div data-record-item="${escapeAttr(item.id)}" class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${controls}${rankControl}${thControl}</div>
-                    <div class="flex justify-between items-center gap-2 pt-1 border-t border-slate-700/70">
-                        <span class="text-[10px] text-slate-500 font-mono">${meta}</span>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <button type="button" onclick="savePageRecord('${escapeQuotes(item.id)}')" class="text-[11px] bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-1 rounded-lg font-bold"><i class="fa-solid fa-floppy-disk"></i> 保存</button>
-                            <button type="button" onclick="deletePageRecord('${escapeQuotes(item.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300"><i class="fa-solid fa-trash-can"></i> 删除</button>
-                        </div>
-                    </div>
-                </div>`;
-            }).join('');
-        }
-        async function savePageRecord(itemId) {
-            if (!editingRecordsPageId) return;
-            const card = document.querySelector(`#page-records-list [data-record-item="${CSS.escape(itemId)}"]`);
-            if (!card) return;
-            const data = {};
-            card.querySelectorAll('[data-edit-key]').forEach(el => { data[el.getAttribute('data-edit-key')] = el.value; });
-            const btn = card.querySelector('button');
-            if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
-            try {
-                await api('/api/pages/' + encodeURIComponent(editingRecordsPageId) + '/items/' + encodeURIComponent(itemId), {
-                    method: 'PUT', auth: true, body: { data }
-                });
-                pagesRev = -1;
-                await fetchState(true);
-                renderPageRecordsList();
-            } catch (e) {
-                alert('保存失败：' + ((e.data && e.data.error) || e.message));
-            } finally {
-                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> 保存'; }
-            }
-        }
-        async function deletePageRecord(itemId) {
-            if (!editingRecordsPageId) return;
-            if (!confirm('确定删除这条记录吗？删除后不可恢复。')) return;
-            try {
-                await api('/api/pages/' + encodeURIComponent(editingRecordsPageId) + '/items/' + encodeURIComponent(itemId), {
-                    method: 'DELETE', auth: true, device: true
-                });
-                pagesRev = -1;
-                await fetchState(true);
-                renderPageRecordsList();
-            } catch (e) {
-                alert('删除失败：' + ((e.data && e.data.error) || e.message));
-            }
-        }
-
         // ===== 主页面自定义（管理员）：名称 + 正文 + 默认首页 =====
         function openMainPageModal() {
             if (!isAdmin) return;
@@ -2877,13 +2577,11 @@
                 const lock = page.access === 'admin' ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1" title="仅管理员可见"></i>' : '';
                 return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${lock}</button>`;
             }).join('');
-            // 当前自定义页面的管理工具（本数 / 记录 / 访问密码）放到顶部导航；
+            // 当前自定义页面的管理工具（页面访问密码）放到顶部导航；
             // 「段位管理」「新增部落」等主界面级功能在顶部控制面板，与管理员一致。
             const curPage = currentPage();
             let pageTools = '';
             if (curPage && canManagePage(curPage)) {
-                if (curPage.canManageTh) pageTools += `<button onclick="openPageThModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-emerald-500 hover:text-white text-emerald-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-cubes"></i>本数管理</button>`;
-                if (curPage.canEditItems) pageTools += `<button onclick="openPageRecordsModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-sky-500 hover:text-white text-sky-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-list-check"></i>记录管理</button>`;
                 pageTools += `<button onclick="openPagePasswordModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-key"></i>页面访问密码</button>`;
             }
             const manageBtn = isAdmin
@@ -2940,17 +2638,13 @@
             const pwBadge = page.passwordEnabled
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full border bg-amber-500/20 text-amber-300 border-amber-500/40"><i class="fa-solid fa-lock mr-0.5"></i>已设访问密码</span>'
                 : '';
-            // 段位 / 本数 / 记录 / 访问密码等管理入口已统一移到顶部导航栏（见 renderPageNav），
-            // 这里只保留页面标题与状态徽标，正文更干净。
+            // 页面级本数 / 段位 / 记录 / 已提交等功能已移除，页面只保留标题、状态徽标与正文，
+            // 下方挂载与主页面一致的完整报名功能区。
             stashSignup();
             wrap.innerHTML = `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
                     <h2 class="text-lg font-bold text-white flex flex-wrap items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
                     ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
-                </div>
-                <div class="space-y-2">
-                    <h3 class="text-sm font-bold text-slate-300">已提交记录（${(page.items || []).length}）：</h3>
-                    ${renderPageItems(page)}
                 </div>
             `;
             // 把完整报名功能区挂到本页底部，使每个自定义页面都具备与主页面一致的完整功能。
@@ -3008,131 +2702,6 @@
             }
         }
 
-        function renderPageForm(page) {
-            if (!page.canSubmit) {
-                const hint = page.access === 'admin'
-                    ? '此页面仅管理员可访问与提交。'
-                    : '此页面的填报表暂未对外开放提交。';
-                return `<div class="bg-slate-800/60 border border-slate-700 rounded-2xl p-5 text-xs text-slate-400"><i class="fa-solid fa-lock mr-1"></i>${hint}</div>`;
-            }
-            const inputs = (page.fields || []).map(field => {
-                const inputCls = 'w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500';
-                let control = '';
-                if (field.type === 'textarea') {
-                    control = `<textarea data-field-key="${escapeAttr(field.key)}" rows="3" class="${inputCls}"></textarea>`;
-                } else if (field.type === 'select') {
-                    const opts = ['<option value="">请选择…</option>'].concat(
-                        (field.options || []).map(o => `<option value="${escapeAttr(o)}">${escapeHtml(o)}</option>`)
-                    ).join('');
-                    control = `<select data-field-key="${escapeAttr(field.key)}" class="${inputCls}">${opts}</select>`;
-                } else if (field.type === 'number') {
-                    control = `<input type="number" data-field-key="${escapeAttr(field.key)}" class="${inputCls}">`;
-                } else {
-                    control = `<input type="text" data-field-key="${escapeAttr(field.key)}" class="${inputCls}">`;
-                }
-                return `<div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">${escapeHtml(field.label)}：</label>
-                    ${control}
-                </div>`;
-            }).join('');
-            // 页面自带段位：页面配置了段位选项时，提交表单额外提供一个「段位」下拉（存于系统字段 __rank）。
-            const rankSelect = (page.ranks && page.ranks.length)
-                ? `<div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">段位：</label>
-                    <select data-field-key="__rank" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-                        <option value="">请选择段位…</option>
-                        ${page.ranks.map(r => `<option value="${escapeAttr(r.value)}">${escapeHtml(r.label)}</option>`).join('')}
-                    </select>
-                </div>`
-                : '';
-            // 页面自带本数：页面配置了本数选项时，提交表单额外提供一个「本数」下拉（存于系统字段 __th）。
-            const thSelect = (page.thOptions && page.thOptions.length)
-                ? `<div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">本数：</label>
-                    <select data-field-key="__th" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
-                        <option value="">请选择本数…</option>
-                        ${page.thOptions.map(t => `<option value="${escapeAttr(t)}">${escapeHtml(t)}</option>`).join('')}
-                    </select>
-                </div>`
-                : '';
-            return `
-                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <h3 class="text-sm font-bold text-amber-400"><i class="fa-solid fa-pen-to-square mr-1"></i>填写并提交</h3>
-                    <form onsubmit="submitPageItem(event, '${escapeQuotes(page.id)}')" class="space-y-3">
-                        ${inputs}
-                        ${rankSelect}
-                        ${thSelect}
-                        <button type="submit" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">提交</button>
-                    </form>
-                </div>
-            `;
-        }
-
-        function renderPageItems(page) {
-            const items = page.items || [];
-            const fields = page.fields || [];
-            if (!items.length) {
-                return `<div class="text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60 p-4 text-center">暂无提交记录</div>`;
-            }
-            return `<div class="space-y-2">${items.map(item => {
-                const rows = fields.map(field => {
-                    const value = (item.data && item.data[field.key]) || '';
-                    return `<div class="text-xs flex gap-1"><span class="text-slate-400 shrink-0">${escapeHtml(field.label)}：</span><span class="text-slate-100 break-all">${escapeHtml(value)}</span></div>`;
-                }).join('');
-                const rankVal = item.data && item.data.__rank ? String(item.data.__rank) : '';
-                const rankRow = rankVal
-                    ? `<div class="text-xs flex gap-1"><span class="text-slate-400 shrink-0">段位：</span><span class="text-slate-100 break-all">${escapeHtml(rankVal)}</span></div>`
-                    : '';
-                const thVal = item.data && item.data.__th ? String(item.data.__th) : '';
-                const thRow = thVal
-                    ? `<div class="text-xs flex gap-1"><span class="text-slate-400 shrink-0">本数：</span><span class="text-slate-100 break-all">${escapeHtml(thVal)}</span></div>`
-                    : '';
-                const canDelete = page.canDelete || item.mine;
-                const meta = [item.createdAt || '', item.ownerToken ? escapeHtml(item.ownerToken) : ''].filter(Boolean).join(' · ');
-                return `<div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3 space-y-1">
-                    ${rows}
-                    ${rankRow}
-                    ${thRow}
-                    <div class="flex justify-between items-center gap-2 pt-1">
-                        <span class="text-[10px] text-slate-500 font-mono">${meta}</span>
-                        ${canDelete ? `<button onclick="deletePageItem('${escapeQuotes(page.id)}','${escapeQuotes(item.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300 shrink-0"><i class="fa-solid fa-trash-can"></i> 删除</button>` : ''}
-                    </div>
-                </div>`;
-            }).join('')}</div>`;
-        }
-
-        async function submitPageItem(event, pageId) {
-            event.preventDefault();
-            const form = event.target;
-            const data = {};
-            form.querySelectorAll('[data-field-key]').forEach(el => { data[el.getAttribute('data-field-key')] = el.value; });
-            const btn = form.querySelector('button[type="submit"]');
-            if (btn) { btn.disabled = true; btn.textContent = '提交中...'; }
-            try {
-                await ensureDeviceToken();
-                await api('/api/pages/' + encodeURIComponent(pageId) + '/items', {
-                    method: 'POST', auth: true, device: true, body: { data }
-                });
-                form.reset();
-                await fetchState(true);
-                alert('提交成功！');
-            } catch (e) {
-                alert('提交失败：' + ((e.data && (e.data.message || e.data.error)) || e.message));
-            } finally {
-                if (btn) { btn.disabled = false; btn.textContent = '提交'; }
-            }
-        }
-
-        async function deletePageItem(pageId, itemId) {
-            if (!confirm('确定删除这条记录吗？删除后不可恢复。')) return;
-            try {
-                await api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(itemId), {
-                    method: 'DELETE', auth: true, device: true
-                });
-                await fetchState(true);
-            } catch (e) { alert('删除失败：' + ((e.data && e.data.error) || e.message)); }
-        }
-
         // ===== 页面管理（管理员） =====
         function openPageManagerModal() {
             if (!isAdmin) return;
@@ -3151,7 +2720,7 @@
                 <div class="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2">
                     <div class="min-w-0">
                         <div class="text-sm text-white flex items-center gap-1">${renderPageIcon(page.icon)}<span class="truncate">${escapeHtml(page.title)}</span></div>
-                        <div class="text-[10px] text-slate-400">${page.access === 'admin' ? '仅管理员可见' : '公开可见'} · ${page.formEnabled ? ('填报表' + (page.submitAccess === 'admin' ? '（仅管理员可提交）' : '（公开可提交）')) : '无填报表'}${page.passwordEnabled ? ' · 🔒已设访问密码' : ''} · ${(page.items || []).length} 条记录</div>
+                        <div class="text-[10px] text-slate-400">${page.access === 'admin' ? '仅管理员可见' : '公开可见'}${page.passwordEnabled ? ' · 🔒已设访问密码' : ''}</div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
                         <button onclick="openPageEditModal('${escapeQuotes(page.id)}')" class="text-xs text-amber-300 hover:text-amber-200 px-2 py-1" title="编辑"><i class="fa-solid fa-pen"></i></button>
@@ -3170,14 +2739,8 @@
             document.getElementById('page-edit-icon').value = page ? (page.icon || '') : '';
             document.getElementById('page-edit-access').value = page ? page.access : 'public';
             document.getElementById('page-edit-content').value = page ? (page.content || '') : '';
-            document.getElementById('page-edit-form').checked = page ? !!page.formEnabled : false;
-            document.getElementById('page-edit-submit-access').value = page ? page.submitAccess : 'public';
             document.getElementById('page-edit-pwd-enabled').checked = page ? !!page.passwordEnabled : false;
             document.getElementById('page-edit-pwd-value').value = '';
-            const rows = document.getElementById('page-field-rows');
-            rows.innerHTML = '';
-            if (page && page.fields) page.fields.forEach(f => addPageFieldRow(f.label, f.type, (f.options || []).join('，')));
-            togglePageFormOptions();
             togglePagePwdOptions();
             closePageManagerModal();
             document.getElementById('page-edit-modal').classList.remove('hidden');
@@ -3186,50 +2749,9 @@
         function closePageEditModal() {
             document.getElementById('page-edit-modal').classList.add('hidden');
         }
-        function togglePageFormOptions() {
-            const on = document.getElementById('page-edit-form').checked;
-            document.getElementById('page-form-options').classList.toggle('hidden', !on);
-        }
         function togglePagePwdOptions() {
             const on = document.getElementById('page-edit-pwd-enabled').checked;
             document.getElementById('page-pwd-options').classList.toggle('hidden', !on);
-        }
-        function addPageFieldRow(label = '', type = 'text', options = '') {
-            const rows = document.getElementById('page-field-rows');
-            if (!rows) return;
-            const row = document.createElement('div');
-            row.className = 'page-field-row bg-slate-800/90 border border-slate-700 rounded-xl p-2 space-y-1.5';
-            row.innerHTML = `
-                <div class="flex items-center gap-2">
-                    <input type="text" class="pf-label flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" placeholder="字段名称，如 游戏昵称" value="${escapeAttr(label)}">
-                    <select class="pf-type bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
-                        <option value="text">单行文本</option>
-                        <option value="textarea">多行文本</option>
-                        <option value="number">数字</option>
-                        <option value="select">下拉选项</option>
-                    </select>
-                    <button type="button" class="pf-del text-slate-400 hover:text-rose-400 px-1" title="删除字段"><i class="fa-solid fa-trash-can"></i></button>
-                </div>
-                <input type="text" class="pf-options w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" placeholder="选项，用逗号分隔，如 正选，替补" value="${escapeAttr(options)}">
-            `;
-            const typeSel = row.querySelector('.pf-type');
-            const optInput = row.querySelector('.pf-options');
-            typeSel.value = ['text', 'textarea', 'number', 'select'].includes(type) ? type : 'text';
-            optInput.classList.toggle('hidden', typeSel.value !== 'select');
-            typeSel.addEventListener('change', () => optInput.classList.toggle('hidden', typeSel.value !== 'select'));
-            row.querySelector('.pf-del').addEventListener('click', () => row.remove());
-            rows.appendChild(row);
-        }
-        function collectPageFields() {
-            const out = [];
-            document.querySelectorAll('#page-field-rows .page-field-row').forEach(row => {
-                const label = row.querySelector('.pf-label').value.trim();
-                if (!label) return;
-                const type = row.querySelector('.pf-type').value;
-                const options = row.querySelector('.pf-options').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
-                out.push({ label, type, options });
-            });
-            return out;
         }
         async function savePage() {
             if (!isAdmin) return;
@@ -3240,9 +2762,6 @@
                 icon: document.getElementById('page-edit-icon').value.trim(),
                 access: document.getElementById('page-edit-access').value,
                 content: document.getElementById('page-edit-content').value,
-                formEnabled: document.getElementById('page-edit-form').checked,
-                submitAccess: document.getElementById('page-edit-submit-access').value,
-                fields: collectPageFields(),
                 pagePasswordEnabled: document.getElementById('page-edit-pwd-enabled').checked,
                 pagePassword: document.getElementById('page-edit-pwd-value').value
             };
