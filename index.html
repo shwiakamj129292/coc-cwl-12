@@ -732,6 +732,17 @@
         </div>
     </div>
 
+    <!-- 部落报名记录（本页范围）：列出本页各部落的正选 / 替补报名及归属身份码 -->
+    <div id="page-signup-records-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[72] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 id="page-signup-records-title" class="font-bold text-base text-amber-400"><i class="fa-solid fa-list-check"></i> 部落报名记录</h3>
+                <button type="button" onclick="closePageSignupRecordsModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="page-signup-records-body" class="space-y-2"></div>
+        </div>
+    </div>
+
     <!-- 主页面设置（管理员）：主页面名称 + 正文 + 默认首页 -->
     <div id="main-page-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[75] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
@@ -2738,8 +2749,19 @@
                     <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-people-group"></i>本页部落报名</h3>
                     <div id="page-clans-container" class="space-y-4"></div>
                 </div>`;
-            // 本页部落报名记录：汇总本页所有部落的报名（正选 / 替补 + 归属身份码），便于核对。
-            const recordsSection = renderPageSignupRecords(page);
+            // 页面底部：与主界面一致的「专属认证隔离 · 防篡改多号绑定」说明卡（含本页简报导出）。
+            const footerCard = `
+                <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center space-y-4 shadow-xl">
+                    <h3 class="text-lg font-bold text-amber-400"><i class="fa-solid fa-shield-cat"></i> 专属认证隔离 · 防篡改多号绑定</h3>
+                    <p class="text-xs text-slate-300 leading-relaxed max-w-xl mx-auto">
+                        系统已为每位群友自动生成唯一识别符号。你报名的所有大号、小号都会归集在你的符号名下，别人无法修改你的信息；管理者可在本页工具栏点「报名绑定」查看本页成员的绑定清单。
+                    </p>
+                    ${page.canManageClans ? `<div class="flex justify-center gap-3">
+                        <button onclick="openExportModal('${escapeQuotes(page.id)}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-6 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-2">
+                            <i class="fa-solid fa-square-poll-horizontal"></i> 生成本页微信群简报文本
+                        </button>
+                    </div>` : ''}
+                </div>`;
             wrap.innerHTML = `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
                     <h2 class="text-lg font-bold text-white flex flex-wrap items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
@@ -2748,7 +2770,7 @@
                 </div>
                 ${filterBar}
                 ${clansSection}
-                ${recordsSection}
+                ${footerCard}
             `;
             renderClanList(document.getElementById('page-clans-container'), page.clans || [], {
                 pageId: page.id, manage: !!page.canManageClans, filter: pageFilters[page.id] || 'all'
@@ -2824,18 +2846,13 @@
             if (page.canManageClans) btns.push(mk(`openImportModal('${id}')`, 'fa-file-import', '微信群导入'));
             if (page.canManageClans) btns.push(mk(`openExportModal('${id}')`, 'fa-copy', '生成简报'));
             // 本页报名记录：列出本页所有部落的报名（含归属身份码），所有访客都可查看。
-            if ((page.clans || []).length) btns.push(mk('scrollToPageRecords()', 'fa-list-check', '报名记录'));
+            if ((page.clans || []).length) btns.push(mk(`openPageSignupRecordsModal('${id}')`, 'fa-list-check', '报名记录'));
             // 报名数据绑定：按身份码归集本页报名（仅管理员 / 本页管理者可见）。
             if (page.canViewOwners) btns.push(mk(`openPageBindingsModal('${id}')`, 'fa-user-shield', '报名绑定'));
             if (page.canManageClans) btns.push(mk(`resetAllSignupsForNewMonth('${id}')`, 'fa-broom', '清空本页报名'));
             if (canManagePage(page)) btns.push(mk(`openPagePasswordModal('${id}')`, 'fa-key', '页面访问密码'));
             if (!btns.length) return '';
             return `<div class="flex flex-wrap gap-2 pt-2 border-t border-slate-700/60">${btns.join('')}</div>`;
-        }
-
-        function scrollToPageRecords() {
-            const el = document.getElementById('page-records-section');
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
         // 报名数据绑定查看（本页范围）：只列出本页部落里每条报名归属的身份码，
@@ -2892,9 +2909,11 @@
             document.getElementById('page-bindings-modal').classList.add('hidden');
         }
 
-        // 本页部落报名记录：汇总本页每个部落的正选 / 替补报名（含归属身份码）。
+        // 部落报名记录（本页范围）：弹窗汇总本页每个部落的正选 / 替补报名（含归属身份码）。
         // 只展示本页数据，绝不涉及主页面或其他页面；所有人可见，身份码仅本人与管理者可见。
-        function renderPageSignupRecords(page) {
+        function openPageSignupRecordsModal(pageId) {
+            const page = customPages.find(p => p.id === pageId);
+            if (!page) return;
             const rows = [];
             (page.clans || []).forEach(clan => {
                 const push = (entry, role) => rows.push({
@@ -2904,26 +2923,34 @@
                 (clan.players || []).forEach(e => push(e, 'main'));
                 (clan.subs || []).forEach(e => push(e, 'sub'));
             });
-            const body = rows.length
-                ? rows.map(r => {
-                    const mine = !!deviceToken && r.ownerToken === deviceToken;
-                    return `<div class="flex items-center gap-2 text-xs bg-slate-900/50 border border-slate-700/60 rounded-xl px-3 py-2">
-                        <span class="text-[10px] ${r.role === 'main' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-sky-500/20 text-sky-300 border-sky-500/30'} border px-1.5 py-0.5 rounded shrink-0">${r.role === 'main' ? '正选' : '替补'}</span>
-                        <span class="text-slate-400 shrink-0 max-w-[9rem] truncate" title="${escapeAttr(r.clanName)}">${escapeHtml(r.clanName)}</span>
-                        ${r.rank ? `<span class="text-slate-500 shrink-0 hidden sm:inline">${escapeHtml(r.rank)}</span>` : ''}
-                        <span class="min-w-0 flex-1 truncate ${mine ? 'text-amber-300 font-bold' : 'text-slate-100'}">${escapeHtml(r.text)}${mine ? ' <span class="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 rounded border border-amber-500/30">我</span>' : ''}</span>
-                        ${r.ownerToken ? `<span class="font-mono text-[10px] text-emerald-400 bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-500/30 shrink-0 max-w-[40%] truncate">${escapeHtml(r.ownerToken)}</span>` : ''}
-                    </div>`;
-                }).join('')
-                : `<p class="text-xs text-slate-500">本页暂无报名记录。</p>`;
+            document.getElementById('page-signup-records-title').innerHTML =
+                `<i class="fa-solid fa-list-check"></i> 部落报名记录 · ${escapeHtml(page.title)}`;
+            const body = document.getElementById('page-signup-records-body');
             const hint = page.canViewOwners
-                ? `<span class="text-[10px] text-slate-500 font-normal">（含归属身份码；点「报名绑定」可按身份码归集查看）</span>`
-                : `<span class="text-[10px] text-slate-500 font-normal">（仅显示你本人的认证符号，管理员可查看全部归属）</span>`;
-            return `
-                <div id="page-records-section" class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <h3 class="text-sm font-bold text-amber-400 flex flex-wrap items-center gap-2"><i class="fa-solid fa-list-check"></i>部落报名记录 <span class="text-xs text-slate-400 font-normal">（共 ${rows.length} 条）</span>${hint}</h3>
-                    <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-1">${body}</div>
-                </div>`;
+                ? '（含归属身份码；点「报名绑定」可按身份码归集查看）'
+                : '（仅显示你本人的认证符号，管理员可查看全部归属）';
+            if (!rows.length) {
+                body.innerHTML = `<div class="text-center text-xs text-slate-500 py-6">本页暂无报名记录。</div>`;
+            } else {
+                body.innerHTML = `
+                    <div class="text-[11px] text-slate-400">共 <strong class="text-emerald-400">${rows.length}</strong> 条报名（仅本页）<span class="text-slate-500">${hint}</span></div>
+                    <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+                        ${rows.map(r => {
+                            const mine = !!deviceToken && r.ownerToken === deviceToken;
+                            return `<div class="flex items-center gap-2 text-xs bg-slate-900/50 border border-slate-700/60 rounded-xl px-3 py-2">
+                                <span class="text-[10px] ${r.role === 'main' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-sky-500/20 text-sky-300 border-sky-500/30'} border px-1.5 py-0.5 rounded shrink-0">${r.role === 'main' ? '正选' : '替补'}</span>
+                                <span class="text-slate-400 shrink-0 max-w-[9rem] truncate" title="${escapeAttr(r.clanName)}">${escapeHtml(r.clanName)}</span>
+                                ${r.rank ? `<span class="text-slate-500 shrink-0 hidden sm:inline">${escapeHtml(r.rank)}</span>` : ''}
+                                <span class="min-w-0 flex-1 truncate ${mine ? 'text-amber-300 font-bold' : 'text-slate-100'}">${escapeHtml(r.text)}${mine ? ' <span class="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 rounded border border-amber-500/30">我</span>' : ''}</span>
+                                ${r.ownerToken ? `<span class="font-mono text-[10px] text-emerald-400 bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-500/30 shrink-0 max-w-[40%] truncate">${escapeHtml(r.ownerToken)}</span>` : ''}
+                            </div>`;
+                        }).join('')}
+                    </div>`;
+            }
+            document.getElementById('page-signup-records-modal').classList.remove('hidden');
+        }
+        function closePageSignupRecordsModal() {
+            document.getElementById('page-signup-records-modal').classList.add('hidden');
         }
 
         // ===== 本页段位管理（每页独立） =====
