@@ -368,6 +368,21 @@
         .bg-cyan-950\/30 { background-color: rgba(207, 250, 254, .72) !important; }
         .border-cyan-700\/60 { border-color: rgba(6, 182, 212, .4) !important; }
 
+        /* 报名弹窗「正选 / 替补」的选中态：上面的主题覆盖层给这些卡片加了 !important 的
+           底色 / 字色 / 边色，而 Tailwind 自带的 peer-checked: 变体不是 !important，
+           会被整条盖掉，导致两个选项看起来一模一样、像是「点不动」。这里补一条 !important
+           的选中态，保证点选后真正变色。 */
+        .peer:checked ~ .peer-checked\:bg-amber-500 {
+            background-color: var(--accent) !important;
+            border-color: var(--accent) !important;
+            color: var(--on-accent) !important;
+        }
+        .peer:checked ~ .peer-checked\:bg-sky-500 {
+            background-color: #0ea5e9 !important;
+            border-color: #0ea5e9 !important;
+            color: #0f172a !important;
+        }
+
         /* ===== 性能：默认「流畅」模式（html[data-fx="lite"]），关掉高开销特效；「全开」才启用 ===== */
         /* 低开销装饰层默认隐藏：胶片颗粒。海景照片始终显示（静态，几乎不耗电）。 */
         html[data-fx="lite"] .ocean-grain { display: none !important; }
