@@ -888,6 +888,8 @@
         function staffToken() { return adminToken || managerToken; }
         // 是否拥有「管理主界面部落」权限（管理员默认拥有）。
         function canManageClans() { return isAdmin || managerPerms.includes('manage_clans'); }
+        // 是否拥有「管理段位库」权限（决定「按段位筛选部落」的筛选分类，管理员默认拥有）。
+        function canManageRanks() { return isAdmin || managerPerms.includes('manage_ranks'); }
 
         // ===== 通用 API 请求封装 =====
         async function api(path, options = {}) {
@@ -1307,14 +1309,20 @@
                     </button>
                 `;
             } else if (isManager) {
-                // 管理者：只显示其被授权的「基础功能」——不显示改密码 / 页面管理 / 其他页面权限等入口。
+                // 管理者：显示其被授权的主界面功能（像管理员一样），未授权的不显示。
                 const clanBtn = canManageClans()
                     ? `<button onclick="openCreateClanModal()" class="bg-lime-600 hover:bg-lime-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="新增自定义部落">
                            <i class="fa-solid fa-circle-plus"></i><span>新增部落</span>
                        </button>`
                     : '';
+                const rankBtn = canManageRanks()
+                    ? `<button onclick="openRankManageModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="编辑段位库（即「按段位筛选部落」的分类）">
+                           <i class="fa-solid fa-layer-group"></i><span>段位管理</span>
+                       </button>`
+                    : '';
                 panel.innerHTML = `
                     ${clanBtn}
+                    ${rankBtn}
                     <button onclick="openManagerAccountModal()" class="bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs px-3 py-2 rounded-lg font-medium shadow flex items-center space-x-1" title="修改我的用户名或密码">
                         <i class="fa-solid fa-user-gear"></i>
                         <span>我的账号</span>
@@ -1522,7 +1530,8 @@
             view: '查看页面报名/数据',
             manage_items: '删除/修改页面数据',
             submit: '代他人报名',
-            manage_clans: '管理主界面部落'
+            manage_clans: '管理主界面部落',
+            manage_ranks: '管理段位库（按段位筛选）'
         };
         async function openManagerAdminModal() {
             if (!isAdmin) return;
@@ -1886,9 +1895,9 @@
             } catch (e) { alert('删除失败：' + (e.data && e.data.error || e.message)); }
         }
 
-        // ===== 段位遴选管理 =====
+        // ===== 段位遴选管理（管理员，或拥有「管理段位库」权限的管理者） =====
         function openRankManageModal() {
-            if (!isAdmin) return;
+            if (!canManageRanks()) return;
             const rows = document.getElementById('rank-rows');
             rows.innerHTML = '';
             rankOptions.forEach(o => addRankRow(o.label, o.color, o.value));
@@ -1937,7 +1946,7 @@
         }
 
         async function saveRankOptions() {
-            if (!isAdmin) return;
+            if (!canManageRanks()) return;
             const list = collectRankRows();
             if (list.length === 0) { alert('请至少保留一个段位！'); return; }
             const seen = new Set();
@@ -2868,12 +2877,11 @@
                 const lock = page.access === 'admin' ? '<i class="fa-solid fa-lock text-[10px] opacity-70 ml-1" title="仅管理员可见"></i>' : '';
                 return `<button onclick="switchView('${escapeQuotes(page.id)}')" class="${cls} px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${lock}</button>`;
             }).join('');
-            // 当前自定义页面的管理工具（段位 / 本数 / 记录 / 访问密码）放到顶部导航，
-            // 与「页面管理」并列，位置更醒目、更好用（原先放在页面正文里，不太好用）。
+            // 当前自定义页面的管理工具（本数 / 记录 / 访问密码）放到顶部导航；
+            // 「段位管理」「新增部落」等主界面级功能在顶部控制面板，与管理员一致。
             const curPage = currentPage();
             let pageTools = '';
             if (curPage && canManagePage(curPage)) {
-                if (curPage.canManageRanks) pageTools += `<button onclick="openPageRankModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-indigo-500 hover:text-white text-indigo-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-layer-group"></i>段位管理</button>`;
                 if (curPage.canManageTh) pageTools += `<button onclick="openPageThModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-emerald-500 hover:text-white text-emerald-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-cubes"></i>本数管理</button>`;
                 if (curPage.canEditItems) pageTools += `<button onclick="openPageRecordsModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-sky-500 hover:text-white text-sky-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-list-check"></i>记录管理</button>`;
                 pageTools += `<button onclick="openPagePasswordModal('${escapeQuotes(curPage.id)}')" class="bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1"><i class="fa-solid fa-key"></i>页面访问密码</button>`;
@@ -2940,7 +2948,6 @@
                     <h2 class="text-lg font-bold text-white flex flex-wrap items-center gap-2">${renderPageIcon(page.icon)}${escapeHtml(page.title)}${accessBadge}${pwBadge}</h2>
                     ${page.content ? `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>` : ''}
                 </div>
-                ${page.formEnabled ? renderPageForm(page) : ''}
                 <div class="space-y-2">
                     <h3 class="text-sm font-bold text-slate-300">已提交记录（${(page.items || []).length}）：</h3>
                     ${renderPageItems(page)}
