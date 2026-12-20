@@ -130,7 +130,7 @@
             backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
 
-        /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，贴在右侧一列轻轻上下浮动 ===== */
+        /* ===== 浮动角色气泡：访客 / 管理者 / 管理员，在屏幕范围内轻轻飘来飘去 ===== */
         #floating-bubbles { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
         .role-bubble { position: fixed; animation: floatDrift var(--dur, 16s) ease-in-out infinite alternate; }
         @keyframes floatDrift {
@@ -142,30 +142,29 @@
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 40px; height: 40px; border-radius: 50%;
-            /* 「透亮水泡」：用当前配色的强调色上色 + 一层玻璃高光，浅色/深色主题下都协调，
-               夜里也不会黑黢黢。 */
+            /* 「透亮水泡」：以当前主题的面板色打底，再揉进角色色（青/湖绿/海蓝）；
+               浅色主题下通透、深色/夜景下也不刺眼，不再是一成不变的白光球。 */
             background: radial-gradient(circle at 33% 26%,
-                color-mix(in oklab, #fff 94%, transparent) 0%,
-                color-mix(in oklab, #fff 52%, transparent) 20%,
-                color-mix(in oklab, var(--b1, rgba(200, 240, 255, .55)) 68%, var(--panel-strong)) 56%,
-                color-mix(in oklab, var(--b2, rgba(140, 205, 240, .34)) 76%, var(--panel-strong)) 100%);
-            border: 1.5px solid color-mix(in oklab, #fff 58%, var(--accent));
-            box-shadow: 0 0 12px color-mix(in oklab, var(--accent) 42%, transparent), inset 0 0 10px color-mix(in oklab, #fff 60%, transparent), 0 4px 12px var(--shadow);
-            backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+                color-mix(in oklab, var(--panel-strong) 46%, #fff) 0%,
+                color-mix(in oklab, var(--b1, rgba(200, 240, 255, .55)) 62%, var(--panel-strong)) 54%,
+                color-mix(in oklab, var(--b2, rgba(140, 205, 240, .34)) 74%, var(--panel-strong)) 100%);
+            border: 1.5px solid color-mix(in oklab, var(--accent) 55%, var(--panel-brd));
+            box-shadow: inset 0 1px 6px color-mix(in oklab, #fff 40%, transparent), 0 0 10px color-mix(in oklab, var(--accent) 34%, transparent), 0 4px 12px var(--shadow);
+            backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
             transition: transform .18s ease, box-shadow .18s ease;
         }
         /* 高光点：模仿真实水泡顶部那一点反光 */
         .role-bubble-core::after {
             content: ""; position: absolute; top: 17%; left: 24%;
             width: 30%; height: 24%; border-radius: 50%;
-            background: color-mix(in oklab, #fff 92%, transparent);
+            background: color-mix(in oklab, #fff 65%, transparent);
             filter: blur(.4px);
         }
-        .role-bubble-core:hover { transform: scale(1.1); box-shadow: 0 0 17px color-mix(in oklab, var(--accent) 62%, transparent), inset 0 0 10px color-mix(in oklab, #fff 78%, transparent), 0 7px 16px var(--shadow); }
+        .role-bubble-core:hover { transform: scale(1.1); box-shadow: 0 0 17px color-mix(in oklab, var(--accent) 55%, transparent), inset 0 1px 6px color-mix(in oklab, #fff 55%, transparent), 0 7px 16px var(--shadow); }
         .role-bubble-core:active { transform: scale(.95); }
-        .role-bubble-core.is-open { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 55%, #fff), 0 0 16px color-mix(in oklab, var(--accent) 60%, transparent), 0 7px 16px var(--shadow); }
+        .role-bubble-core.is-open { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 55%, #fff), 0 0 16px color-mix(in oklab, var(--accent) 55%, transparent), 0 7px 16px var(--shadow); }
 
-        /* ===== 气泡点开后的功能面板：从「联赛报名」标题正下方展开的玻璃卡片 ===== */
+        /* ===== 菜单面板：从「联赛报名」标题正下方展开的玻璃卡片 ===== */
         #topbar-panel {
             position: absolute; z-index: 46; top: 100%; left: 0; right: 0;
             width: min(46rem, calc(100vw - 1.5rem)); margin: 0 auto;
@@ -180,14 +179,19 @@
         @keyframes panelDrop { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: translateY(0); } }
         .tp-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; }
         .tp-title { font-size: .82rem; font-weight: 800; color: var(--ink); letter-spacing: .02em; display: flex; align-items: center; gap: .4rem; }
-        .tp-dot { width: .6rem; height: .6rem; border-radius: 9999px; box-shadow: 0 0 0 2px var(--panel-brd); }
         .tp-close { width: 1.9rem; height: 1.9rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); background: var(--chip-bg); border: 1px solid var(--panel-brd); cursor: pointer; }
         .tp-close:hover { color: var(--ink); background: var(--panel-strong); }
-        /* 特效选择条 */
-        .tp-themes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
+        /* 菜单分组：每组一个标题 + 一排按钮，拉开间距不再拥挤。 */
+        .tp-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+        .tp-groups { display: flex; flex-direction: column; gap: .9rem; margin-top: .95rem; }
+        .tp-group { display: flex; flex-direction: column; gap: .45rem; }
+        .tp-group-label { font-size: .7rem; font-weight: 800; letter-spacing: .06em; color: var(--ink-3); }
+        .tp-group-btns { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+        .tp-appearance { padding-top: .95rem; border-top: 1px solid var(--line); }
+        /* 「外观」切换胶囊 */
         .theme-chip {
             font-size: .72rem; font-weight: 700; color: var(--ink); cursor: pointer; white-space: nowrap;
-            padding: .28rem .6rem; border-radius: 9999px;
+            padding: .3rem .65rem; border-radius: 9999px;
             background: var(--chip-bg); border: 1px solid var(--panel-brd);
             transition: transform .12s ease, background .12s ease, box-shadow .12s ease;
         }
@@ -287,16 +291,19 @@
         }
         /* 角色气泡在两种档位都持续漂浮：只用 transform（GPU 合成），开销低，不是卡顿主因。 */
     </style>
-    <!-- 尽早套用浅/深色与特效档位，避免刷新闪屏：配色跟随系统，特效默认「流畅」 -->
+    <!-- 尽早套用主题与特效档位，避免刷新闪屏：主题优先用保存的手动选择，否则跟随系统浅/深色 -->
     <script>
     (function () {
         var el = document.documentElement;
+        var light = 'light';
         try {
             var fx = localStorage.getItem('coc-fx');
             el.dataset.fx = fx === 'full' ? 'full' : 'lite';
-            el.dataset.theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+            var mode = localStorage.getItem('coc-theme-mode');
+            var sys = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : light;
+            el.dataset.theme = (mode === 'light' || mode === 'dark') ? mode : sys;
         } catch (e) {
-            el.dataset.theme = 'light';
+            el.dataset.theme = light;
             el.dataset.fx = 'lite';
         }
     })();
@@ -340,17 +347,15 @@
                 </div>
             </div>
         </div>
-        <!-- 气泡点开后的功能导航面板：从「联赛报名」标题正下方展开（保留原导航栏的全部功能按钮） -->
+        <!-- 气泡点开后的功能面板：从标题正下方展开，包含全部功能按钮与「外观」手动切换。 -->
         <div id="topbar-panel" class="hidden">
             <div class="tp-head">
-                <div class="tp-title"><span class="tp-dot" id="tp-dot"></span><span id="tp-title-text">功能菜单</span></div>
+                <div class="tp-title"><i class="fa-solid fa-bars"></i><span id="tp-title-text">菜单</span></div>
                 <button class="tp-close" onclick="closeRolePanel()" title="收起"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <div id="topbar-actions" class="flex flex-wrap items-center gap-2"></div>
-            <div id="topbar-toolbar" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-sky-300/15"></div>
-            <div class="tp-themes">
-                <button type="button" class="theme-chip" id="fx-toggle" onclick="toggleFx()" title="切换背景动效：流畅（省电）/ 全开（海景照片缓慢推移、胶片颗粒）">特效：流畅</button>
-            </div>
+            <div id="topbar-actions" class="tp-row"></div>
+            <div id="topbar-toolbar" class="tp-groups"></div>
+            <div id="appearance-bar" class="tp-groups tp-appearance"></div>
         </div>
     </header>
 
@@ -1599,56 +1604,56 @@
             return `<button onclick="switchView('${escapeQuotes(id)}')" class="${cls}">${icon ? renderPageIcon(icon) : ''}<span>${escapeHtml(title)}</span>${lock}</button>`;
         }
 
-        // 顶栏：所有功能按钮平铺可见（访客的页面切换 + 管理者的本页工具 + 管理员的全局工具）。
-        // 顶栏是透明玻璃，按钮统一为海水蓝泡泡外观。
-        function renderManagerPanel(role) {
+        // 菜单面板：按身份渲染功能按钮，并分组排版（页面 / 本页工具 / 全局管理），拉开间距不拥挤。
+        function menuGroup(label, buttons) {
+            if (!buttons.length) return '';
+            return `<div class="tp-group"><div class="tp-group-label">${label}</div><div class="tp-group-btns">${buttons.join('')}</div></div>`;
+        }
+        function renderManagerPanel() {
             const actions = document.getElementById('topbar-actions');
             const toolbar = document.getElementById('topbar-toolbar');
             if (!actions || !toolbar) return;
-            // 按角色渲染面板：访客 / 管理者 / 管理员。缺省取当前打开的角色，否则取最高权限角色。
-            role = role || activeRole || (isAdmin ? 'admin' : (isManager ? 'manager' : 'visitor'));
-            if (role === 'admin' && !isAdmin) role = isManager ? 'manager' : 'visitor';
-            if (role === 'manager' && !isManager) role = 'visitor';
-            const asAdmin = role === 'admin';
-            const asManager = role === 'admin' || role === 'manager';
+            const asAdmin = isAdmin;
+            const asManager = isManager;   // 管理员也是管理端身份
             const page = currentPage();
             const pid = page ? escapeQuotes(page.id) : '';
-            const staff = asManager;
 
-            // —— 右侧主干动作：生成群简报 + 退出登录 / 管理员登录（始终可见）——
+            // —— 主干动作：生成群简报 + 退出登录 / 管理员登录 ——
             const actionBtns = [
                 barBtn(page ? `openExportModal('${pid}')` : 'openExportModal()', 'fa-square-poll-horizontal', '生成群简报',
                     { primary: true, dataT: 'export.button.header', title: '把本页报名生成一段可复制的群简报' })
             ];
-            if (staff) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
+            if (asManager) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
             else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '管理员登录'));
             actions.innerHTML = actionBtns.join('');
 
-            // —— 功能按钮区：全部平铺可见 ——
-            const btns = [];
-            // 页面切换（选择页面 / 主界面 / 各页签）
+            // —— 页面：选择页面 / 主界面 / 各页签 / 报名记录 ——
+            const pageBtns = [];
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
             const hasPublicPage = customPages.some(p => p.access === 'public');
             const canOpenPortal = hasPublicPage || (asAdmin && customPages.length > 0);
-            if (canOpenPortal && currentView !== 'portal') btns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
-            if (asAdmin || !customPages.length) btns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
-            customPages.forEach(p => { if (asManager || p.access === 'public') btns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')); });
-            // 报名记录（所有人）
-            if (page && (page.clans || []).length) btns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
-            // 管理者（含管理员）本页工具
-            if (asManager) btns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
+            if (canOpenPortal && currentView !== 'portal') pageBtns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
+            if (asAdmin || !customPages.length) pageBtns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
+            customPages.forEach(p => { if (asManager || p.access === 'public') pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')); });
+            if (page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
+
+            // —— 本页工具：管理者（含管理员）在当前页可做的操作 ——
+            const pageToolBtns = [];
+            if (asManager) pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
             if (asManager && page && canManagePage(page)) {
-                if (page.canManageRanks) btns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
-                if (page.canManageTh) btns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
-                if (page.canManageClans) btns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
-                if (page.canManageClans) btns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
-                if (page.canViewOwners) btns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
-                if (page.canManageClans) btns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
-                btns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
+                if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
+                if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
+                if (page.canManageClans) pageToolBtns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
+                if (page.canManageClans) pageToolBtns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
+                if (page.canViewOwners) pageToolBtns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
+                if (page.canManageClans) pageToolBtns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
+                pageToolBtns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
             }
-            // 管理员全局工具
+
+            // —— 全局管理：仅管理员 ——
+            const adminBtns = [];
             if (asAdmin) {
-                btns.push(
+                adminBtns.push(
                     barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'),
                     barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置'),
                     barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'),
@@ -1663,25 +1668,28 @@
                     barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true })
                 );
             }
-            toolbar.innerHTML = btns.join('');
+
+            toolbar.innerHTML =
+                menuGroup('页面', pageBtns) +
+                menuGroup('本页工具', pageToolBtns) +
+                menuGroup('全局管理', adminBtns);
             const teBtn = document.getElementById('text-edit-toggle-btn');
             if (teBtn) teBtn.classList.toggle('bub-btn-active', textEditMode);
-            syncRolePanelHead(role);
+            syncAppearanceChips();
             renderRoleBubbles();
         }
 
         // ===== 浮动角色气泡：访客 / 管理者 / 管理员，都是透明的海水蓝泡泡 =====
         // 访客只看到「访客」一种泡泡；管理者额外看到「管理者」；管理员三种全看到。
-        // 泡泡刻意做得很淡、融入背景海面，用自然的海洋色区分角色（青 / 湖绿 / 海蓝），不显示文字标签。
-        // 点开某个气泡 → 在屏幕底部浮起功能面板，内容对应该角色的权限（保留原导航栏全部按钮）。
+        // 泡泡刻意做得很淡、融入背景海面，用自然的海洋色区分角色（青 / 湖绿 / 海蓝）。
+        // 点开任意气泡 → 展开同一个「菜单」面板（按身份显示对应权限的全部按钮）。
         const ROLE_DEFS = [
-            { id: 'visitor', label: '访客',   b1: 'rgba(178, 246, 252, .60)', b2: 'rgba(110, 222, 244, .42)', dot: '#6fdfe8', tip: '访客功能菜单' },
-            { id: 'manager', label: '管理者', b1: 'rgba(172, 250, 226, .60)', b2: 'rgba(84, 220, 188, .42)',  dot: '#54dcc2', tip: '管理者功能菜单' },
-            { id: 'admin',   label: '管理员', b1: 'rgba(176, 216, 255, .62)', b2: 'rgba(108, 176, 250, .46)', dot: '#6aa8f5', tip: '管理员功能菜单' }
+            { id: 'visitor', b1: 'rgba(178, 246, 252, .60)', b2: 'rgba(110, 222, 244, .42)' },
+            { id: 'manager', b1: 'rgba(172, 250, 226, .60)', b2: 'rgba(84, 220, 188, .42)' },
+            { id: 'admin',   b1: 'rgba(176, 216, 255, .62)', b2: 'rgba(108, 176, 250, .46)' }
         ];
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
-        // 气泡固定贴在屏幕右侧一列，按角色自上而下排布（避开顶部标题栏与底部面板）。
-        const ROLE_SLOTS = { visitor: '30vh', manager: '44vh', admin: '58vh' };
+        const roleBubblePos = {};    // 记住每个气泡的漂浮参数，重绘时不会乱跳
 
         function visibleRoles() {
             return ROLE_DEFS.filter(r =>
@@ -1689,33 +1697,30 @@
                 (r.id === 'manager' && isManager) ||
                 (r.id === 'admin' && isAdmin));
         }
-        function roleDef(id) { return ROLE_DEFS.find(r => r.id === id) || ROLE_DEFS[0]; }
+        // 随机漂浮位置：在屏幕范围内随意飘（避开顶部标题栏与底部面板区）。
+        function randomBubblePos() {
+            return {
+                left: (6 + Math.random() * 78).toFixed(2) + '%',
+                top: (22 + Math.random() * 42).toFixed(2) + 'vh',
+                dx: (Math.random() * 240 - 120).toFixed(0),
+                dy: (Math.random() * 200 - 100).toFixed(0),
+                dur: (10 + Math.random() * 8).toFixed(1)
+            };
+        }
         // 渲染屏幕上的浮动角色气泡（静态容器 + 事件委托，重绘不影响点击）。
-        // 只做「轻微上下浮动」（纯 transform，开销极低），不再满屏乱跳。
         function renderRoleBubbles() {
             const box = document.getElementById('floating-bubbles');
             if (!box) return;
             const roles = visibleRoles();
             if (activeRole && !roles.some(r => r.id === activeRole)) { activeRole = null; }
-            box.innerHTML = roles.map((r, i) => {
-                const top = ROLE_SLOTS[r.id] || (30 + i * 14) + 'vh';
-                const dx = (i % 2 ? -1 : 1) * (5 + i * 2);   // 左右漂移幅度（很小）
-                const dy = -(9 + i * 3);                      // 向上漂移幅度
-                const dur = 14 + i * 3;                       // 一次漂移用时（越慢越柔和）
-                const delay = -(i * 4);                       // 错开相位，避免整齐划一
+            box.innerHTML = roles.map(r => {
+                const pos = roleBubblePos[r.id] || (roleBubblePos[r.id] = randomBubblePos());
                 const open = activeRole === r.id ? ' is-open' : '';
-                return `<div class="role-bubble" style="right:1.1rem;top:${top};--b1:${r.b1};--b2:${r.b2};--dx:${dx}px;--dy:${dy}px;--dur:${dur}s;animation-delay:${delay}s">`
-                    + `<div class="role-bubble-bob" style="animation-delay:${delay}s">`
-                    + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="${r.tip}" aria-label="${r.tip}"></button>`
+                return `<div class="role-bubble" style="left:${pos.left};top:${pos.top};--b1:${r.b1};--b2:${r.b2};--dx:${pos.dx}px;--dy:${pos.dy}px;--dur:${pos.dur}s">`
+                    + `<div class="role-bubble-bob">`
+                    + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="菜单" aria-label="菜单"></button>`
                     + `</div></div>`;
             }).join('');
-        }
-        function syncRolePanelHead(role) {
-            const def = roleDef(role || 'visitor');
-            const dot = document.getElementById('tp-dot');
-            const title = document.getElementById('tp-title-text');
-            if (dot) dot.style.background = def.dot;
-            if (title) title.textContent = def.label + '功能菜单';
         }
         function setRolePanelOpen(visible) {
             const panel = document.getElementById('topbar-panel');
@@ -1724,7 +1729,7 @@
         function openRolePanel(role) {
             if (!visibleRoles().some(r => r.id === role)) return;
             activeRole = role;
-            renderManagerPanel(role);   // 内部会刷新按钮、面板标题与气泡高亮
+            renderManagerPanel();   // 刷新按钮与气泡高亮
             setRolePanelOpen(true);
         }
         function closeRolePanel() {
@@ -1736,7 +1741,7 @@
             if (activeRole === role) closeRolePanel();
             else openRolePanel(role);
         }
-        // 全局点击：点气泡 → 开/关对应面板；点面板外任意处收起（composedPath 避免重绘误判）。
+        // 全局点击：点气泡 → 开/关面板；点面板外任意处收起（composedPath 避免重绘误判）。
         document.addEventListener('click', function (e) {
             const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
             const core = path.find(el => el && el.classList && el.classList.contains('role-bubble-core'));
@@ -1745,14 +1750,28 @@
             if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
             closeRolePanel();
         });
-        // ===== 配色：只跟随系统浅/深色（不在页面里提供换肤，配色变量见 styles/daisyui-themes.css）=====
-        const FX_KEY = 'coc-fx';
+        // ===== 外观：主题 / 时段 / 季节 / 特效，都可手动切换，并各带「自动」跟随系统与当前日期时间 =====
+        const FX_KEY = 'coc-fx';              // lite | full
+        const THEME_KEY = 'coc-theme-mode';   // auto | light | dark
+        const DAYPART_KEY = 'coc-daypart';    // auto | dawn | day | dusk | night
+        const SEASON_KEY = 'coc-season';      // auto | spring | summer | autumn | winter
+
+        function readChoice(key, allowed, fallback) {
+            try { const v = localStorage.getItem(key); return allowed.indexOf(v) >= 0 ? v : fallback; } catch (e) { return fallback; }
+        }
+        function writeChoice(key, val) {
+            try { localStorage.setItem(key, val); } catch (e) { /* 隐私模式忽略 */ }
+        }
+        function readThemeMode() { return readChoice(THEME_KEY, ['auto', 'light', 'dark'], 'auto'); }
+        function readDaypart() { return readChoice(DAYPART_KEY, ['auto', 'dawn', 'day', 'dusk', 'night'], 'auto'); }
+        function readSeason() { return readChoice(SEASON_KEY, ['auto', 'spring', 'summer', 'autumn', 'winter'], 'auto'); }
+
         function systemTheme() {
             return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
         }
-        function applyTheme() {
-            document.documentElement.dataset.theme = systemTheme();
-        }
+        // 主题：手动选择优先，选「自动」才跟随系统浅/深色。
+        function resolvedTheme() { const m = readThemeMode(); return m === 'auto' ? systemTheme() : m; }
+        function applyTheme() { document.documentElement.dataset.theme = resolvedTheme(); }
 
         // ===== 特效档位：默认「流畅」（省电、关掉高开销动效），可切「全开」=====
         function readFx() {
@@ -1761,19 +1780,6 @@
         function applyFx(fx) {
             document.documentElement.dataset.fx = fx === 'full' ? 'full' : 'lite';
         }
-        function syncFxChip(fx) {
-            const b = document.getElementById('fx-toggle');
-            if (!b) return;
-            b.textContent = fx === 'full' ? '特效：全开' : '特效：流畅';
-            b.classList.toggle('theme-chip-active', fx === 'full');
-        }
-        function setFx(fx) {
-            fx = fx === 'full' ? 'full' : 'lite';
-            try { localStorage.setItem(FX_KEY, fx); } catch (e) { /* 隐私模式忽略 */ }
-            applyFx(fx);
-            syncFxChip(fx);
-        }
-        function toggleFx() { setFx(readFx() === 'full' ? 'lite' : 'full'); }
 
         // ===== 背景场景：按「当前月份判季节 + 当前钟点判时段」自动切换真实海景照片 =====
         // 图片为本地托管的自由版权照片（见 styles/scenes/CREDITS.md），文件名 scene-{季节}-{时段}.jpg。
@@ -1791,11 +1797,13 @@
             if (h >= 17 && h < 20) return 'dusk'; // 黄昏
             return 'night';                        // 夜晚
         }
+        // 季节/时段：手动选择优先，选「自动」才按当前日期时间判定。
+        function resolvedSeason() { const s = readSeason(); return s === 'auto' ? currentSeason(new Date()) : s; }
+        function resolvedDaypart() { const p = readDaypart(); return p === 'auto' ? currentDaypart(new Date()) : p; }
         function initScene() {
             const photo = document.getElementById('ocean-photo');
             if (!photo) return;
-            const now = new Date();
-            const url = '/scenes/scene-' + currentSeason(now) + '-' + currentDaypart(now) + '.jpg';
+            const url = '/scenes/scene-' + resolvedSeason() + '-' + resolvedDaypart() + '.jpg';
             // 预加载后再淡入，避免切换瞬间露白；同时避免重复设置同一张图。
             if (photo.dataset.scene === url) return;
             const img = new Image();
@@ -1808,18 +1816,48 @@
             img.src = url;
         }
 
-        // 初始化：套用系统浅/深色与特效档位；系统外观变化时跟随。
+        // ===== 手动切换：保存选择后立即重新套用，并刷新「外观」胶囊高亮 =====
+        function setThemeMode(mode) { writeChoice(THEME_KEY, mode); applyTheme(); syncAppearanceChips(); }
+        function setDaypart(dp) { writeChoice(DAYPART_KEY, dp); initScene(); syncAppearanceChips(); }
+        function setSeason(season) { writeChoice(SEASON_KEY, season); initScene(); syncAppearanceChips(); }
+        function setFx(fx) { writeChoice(FX_KEY, fx === 'full' ? 'full' : 'lite'); applyFx(readFx()); syncAppearanceChips(); }
+
+        // 「外观」切换胶囊：一组一个标题 + 一排胶囊按钮，当前值点亮。
+        function appearanceGroup(label, opts, current, setter) {
+            const chips = opts.map(o =>
+                `<button type="button" class="theme-chip${o.v === current ? ' theme-chip-active' : ''}" onclick="${setter}('${o.v}')">${o.t}</button>`
+            ).join('');
+            return `<div class="tp-group"><div class="tp-group-label">${label}</div><div class="tp-group-btns">${chips}</div></div>`;
+        }
+        function syncAppearanceChips() {
+            const bar = document.getElementById('appearance-bar');
+            if (!bar) return;
+            bar.innerHTML =
+                appearanceGroup('主题', [
+                    { v: 'auto', t: '自动' }, { v: 'light', t: '浅色' }, { v: 'dark', t: '深色' }
+                ], readThemeMode(), 'setThemeMode') +
+                appearanceGroup('时段', [
+                    { v: 'auto', t: '自动' }, { v: 'dawn', t: '清晨' }, { v: 'day', t: '白天' }, { v: 'dusk', t: '黄昏' }, { v: 'night', t: '夜晚' }
+                ], readDaypart(), 'setDaypart') +
+                appearanceGroup('季节', [
+                    { v: 'auto', t: '自动' }, { v: 'spring', t: '春' }, { v: 'summer', t: '夏' }, { v: 'autumn', t: '秋' }, { v: 'winter', t: '冬' }
+                ], readSeason(), 'setSeason') +
+                appearanceGroup('特效', [
+                    { v: 'lite', t: '流畅' }, { v: 'full', t: '全开' }
+                ], readFx(), 'setFx');
+        }
+
+        // 初始化：套用主题、特效档位与背景照片；仅在「自动」时才跟随系统外观变化。
         function initTheme() {
             applyTheme();
-            const fx = readFx();
-            applyFx(fx);
-            syncFxChip(fx);
+            applyFx(readFx());
+            syncAppearanceChips();
             initScene();
             // 每 30 分钟复查一次：跨过时段/季节边界时自动换图（如从黄昏进入夜晚）。
             setInterval(initScene, 30 * 60 * 1000);
             if (window.matchMedia) {
                 const mq = window.matchMedia('(prefers-color-scheme: dark)');
-                const onChange = () => applyTheme();
+                const onChange = () => { if (readThemeMode() === 'auto') applyTheme(); };
                 if (mq.addEventListener) mq.addEventListener('change', onChange);
                 else if (mq.addListener) mq.addListener(onChange);
             }
