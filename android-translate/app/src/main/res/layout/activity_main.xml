@@ -23,7 +23,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="把游戏画面里的日文实时识别并翻译成中文，用屏幕下方的字幕条显示。识别与翻译都在本机完成。"
+            android:text="把游戏画面里的日文实时识别并翻译成中文，贴着原文显示。识别与翻译都在本机完成。"
             android:textColor="#B9C4D6"
             android:textSize="14sp" />
 
@@ -40,7 +40,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="1. 点「开始翻译」，按系统提示允许「屏幕共享 / 录屏」。\n2. 首次会下载约 30MB 的日文翻译模型，请连网稍等片刻。\n3. 切到游戏，画面上的日文会实时翻译到屏幕底部。\n4. 拖动悬浮按钮可移动；点它暂停 / 继续；长按它停止翻译。"
+            android:text="1. 点「开始翻译」，按系统提示允许「屏幕共享 / 录屏」。\n2. 首次会下载约 30MB 的日文翻译模型，请连网稍等片刻。\n3. 切到游戏，画面上的日文会实时翻译并贴着原文显示。\n4. 「译」悬浮球点一下弹出小菜单：暂停 / 显示方式 / 字号 / 背景 / 关闭翻译；球可拖动换位置。\n5. 译文条可随手拖动；拖走后不再自动跟随原文，方便你避开不想被挡的地方。\n6. 不玩了点菜单里的「关闭翻译」，悬浮球会收起、App 退出，不在后台常驻。"
             android:lineSpacingExtra="4dp"
             android:textColor="#B9C4D6"
             android:textSize="14sp" />
