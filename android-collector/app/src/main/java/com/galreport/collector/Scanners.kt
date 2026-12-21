@@ -69,56 +69,46 @@ object ArchiveScanner {
 }
 
 /**
- * 递归扫描配置的游戏根目录：从每个根目录向下最多 [EmulatorScanner] 层（scanDepth），
- * 凡是「直接」包含游戏特征文件的文件夹就算一个游戏（不再只认一级子目录）。
- * 命中一个游戏后不再深入其内部；名字命中排除关键词的文件夹整棵跳过。
- * 并行保留旧行为：detectEngine 只看该目录的直接文件，避免把「父目录」误判成游戏。
+ * 解压目录扫描 —— 按用户实际目录结构设计：
+ *   勾选一个「游戏目录」后，它的**直接子文件夹就是一个游戏**（子文件夹名 = 游戏名）；
+ *   再往里是游戏自带的内部文件夹，不再当作新游戏。
+ * 判定条件：该子文件夹内（含 [depth] 层子目录）**只要含有文件**就算一个游戏（引擎类型尽力识别，识别不出则为空）；
+ * 空的子文件夹跳过。名字命中排除关键词的跳过；已被单独勾选为「容器」的子文件夹跳过（避免同一游戏重复录入）。
  */
 object EmulatorScanner {
     fun scan(roots: List<File>, depth: Int, exclude: List<String>): List<GameEntry> {
         val result = ArrayList<GameEntry>()
         val seen = HashSet<String>()
+        val rootPaths = roots.map { it.absolutePath }.toHashSet()
+        val maxDepth = depth.coerceIn(1, 12)
         for (root in roots) {
             if (!root.isDirectory) continue
-            walk(root, depth.coerceIn(0, 12), exclude, seen, result)
+            val children = try {
+                root.listFiles()
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            for (child in children) {
+                if (!child.isDirectory) continue
+                // 已经被用户当作独立容器单独勾选的文件夹，不再作为本层的「游戏」重复录入。
+                if (child.absolutePath in rootPaths) continue
+                if (isExcluded(child.name, exclude)) continue
+                val engine = probeEngine(child, maxDepth) ?: continue
+                val key = "emulator:" + child.absolutePath
+                if (seen.add(key)) {
+                    result.add(GameEntry(key = key, title = child.name, engine = engine, source = "emulator"))
+                }
+            }
         }
         return result
     }
 
-    private fun walk(
-        dir: File,
-        depthLeft: Int,
-        exclude: List<String>,
-        seen: MutableSet<String>,
-        out: MutableList<GameEntry>
-    ) {
-        if (isExcluded(dir.name, exclude)) return
-        val engine = detectEngine(dir)
-        if (engine != null) {
-            val key = "emulator:" + dir.absolutePath
-            if (seen.add(key)) {
-                out.add(GameEntry(key = key, title = dir.name, engine = engine, source = "emulator"))
-            }
-            return // 已认定为游戏根，内部不再翻
-        }
-        if (depthLeft <= 0) return
-        val children = try {
-            dir.listFiles()
-        } catch (_: Exception) {
-            null
-        } ?: return
-        for (child in children) {
-            if (child.isDirectory) walk(child, depthLeft - 1, exclude, seen, out)
-        }
-    }
-
-    /** 只看该目录「直接」包含的文件后缀判断引擎；都不匹配则返回 null（不当作游戏）。 */
-    private fun detectEngine(dir: File): String? {
-        val files = try {
-            dir.listFiles()
-        } catch (_: Exception) {
-            null
-        } ?: return null
+    /**
+     * 在 dir 内向下最多 maxDepth 层探测：完全没有文件返回 null（空目录不算游戏）；
+     * 否则返回识别到的引擎类型（识别不出返回空串）。
+     */
+    private fun probeEngine(dir: File, maxDepth: Int): String? {
+        var hasFile = false
         var hasXp3 = false
         var hasKs = false
         var hasNsa = false
@@ -127,8 +117,14 @@ object EmulatorScanner {
         var hasPck = false
         var hasYpf = false
         var hasExe = false
+        val files = try {
+            dir.walkTopDown().maxDepth(maxDepth).toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
         for (f in files) {
             if (!f.isFile) continue
+            hasFile = true
             val n = f.name.lowercase()
             when {
                 n.endsWith(".xp3") -> hasXp3 = true
@@ -141,6 +137,7 @@ object EmulatorScanner {
                 n.endsWith(".exe") -> hasExe = true
             }
         }
+        if (!hasFile) return null
         return when {
             hasXp3 -> "kirikiri"
             hasRpa || hasRpy -> "renpy"
@@ -148,7 +145,7 @@ object EmulatorScanner {
             hasYpf -> "yuris"
             hasPck -> "godot"
             hasExe -> "pc"
-            else -> null
+            else -> ""
         }
     }
 }

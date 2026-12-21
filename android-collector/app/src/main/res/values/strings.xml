@@ -39,7 +39,7 @@
 
     <string name="btn_pick_folders">选择游戏文件夹</string>
     <string name="folder_title">选择游戏文件夹</string>
-    <string name="folder_hint">像文件管理器一样进入目录，勾选要扫描的文件夹；勾选的文件夹（及其下若干层子目录）里直接放着游戏文件的，会被录入。未勾选的一律不扫。</string>
+    <string name="folder_hint">进入目录，勾选「装着游戏文件夹的那一层」：它的每个子文件夹会被当成一个游戏（子文件夹名即游戏名），游戏文件夹内部的文件夹不会再被算成游戏。若某些游戏嵌在更深的多层文件夹里，把相应那几层所在的文件夹也一并勾上即可。</string>
     <string name="folder_up">上级目录</string>
     <string name="folder_pick_current">选中当前文件夹</string>
     <string name="folder_save">保存</string>
@@ -47,6 +47,6 @@
 
     <string name="label_exclude">排除关键词（命中就不录入，逗号分隔）</string>
     <string name="hint_exclude">如：备份, 存档, 汉化补丁, 教程</string>
-    <string name="label_scan_depth">游戏目录扫描层数</string>
-    <string name="hint_scan_depth">默认 4（越大翻得越深、越耗电）</string>
+    <string name="label_scan_depth">子文件夹内查找游戏文件的层数</string>
+    <string name="hint_scan_depth">用于判定子文件夹是不是游戏，默认 4（越大越深、越耗电）</string>
 </resources>

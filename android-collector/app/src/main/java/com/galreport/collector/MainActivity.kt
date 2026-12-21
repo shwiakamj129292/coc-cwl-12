@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
         prefs.downloadDirs = etDownloadDirs.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.keywords = etKeywords.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.excludeKeywords = etExclude.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
-        prefs.scanDepth = (etDepth.text.toString().trim().toIntOrNull() ?: 4).coerceIn(0, 12)
+        prefs.scanDepth = (etDepth.text.toString().trim().toIntOrNull() ?: 4).coerceIn(1, 12)
         prefs.scanEmulator = cbEmulator.isChecked
         prefs.scanArchives = cbArchives.isChecked
         prefs.scanApps = cbApps.isChecked
