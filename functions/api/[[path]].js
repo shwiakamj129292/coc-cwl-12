@@ -875,6 +875,26 @@ function managerPageScope(row) {
   return { wildcard, has: (id) => wildcard || set.has(id) };
 }
 
+// 「站点级管理者」：持有「全部页面」通配的管理者（内置最高管理员）。
+// 与站点所有者一样，可执行站点级设置（/api/settings）与页面管理等操作。
+function isSuperManager(row) {
+  return !!row && managerPageScope(row).wildcard;
+}
+
+// 解析「站点级操作者」：真正的站点所有者（ADMIN 会话），或持有「全部页面」通配的最高管理员。
+// 返回 { name, token, owner }；owner 为 true 表示真正的站点所有者。无站点级权限时返回 null。
+// 站点级设置 / 管理接口据此放行——站点所有者行为完全不变，最高管理员获得同样的站点级能力。
+async function siteOperator(request, db) {
+  if (await adminToken(request, db)) {
+    return { name: "站点所有者", token: ADMIN_LOG_TOKEN, owner: true };
+  }
+  const manager = await managerSession(request, db);
+  if (manager && isSuperManager(manager)) {
+    return { name: SUPER_MANAGER_NAME, token: manager.tag || manager.id, owner: false };
+  }
+  return null;
+}
+
 // 管理者自己看到的信息：不含「特别标签」，也不含他人的页面权限。
 function managerSelfView(row) {
   return {
@@ -2163,11 +2183,11 @@ async function handle(request, env) {
     return updateManagerAccount(request, env);
   }
 
-  // 站点所有者「管理者管理」：查看/新增/编辑/删除管理者（含其用户名、密码、绑定页面与权限）。
+  // 站点所有者 / 最高管理员的「管理者管理」：查看/新增/编辑/删除管理者（含其用户名、密码、绑定页面与权限）。
   const managerAdminMatch = /^\/api\/admin\/managers(?:\/([^/]+))?$/.exec(path);
   if (managerAdminMatch) {
-    const token = await adminToken(request, db);
-    if (!token) return json({ error: "没有操作权限" }, 403);
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
     const managerId = managerAdminMatch[1] ? decodePathPart(managerAdminMatch[1]) : null;
     if (method === "GET" && !managerId) return json(await listManagers(db));
     if (method === "POST" && !managerId) return createManager(request, env);
@@ -2176,11 +2196,11 @@ async function handle(request, env) {
     return json({ error: "method" }, 405);
   }
 
-  // 站点所有者诊断接口：返回所有报名的原始归属信息，用于排查"绑定数据丢失"问题
+  // 站点所有者 / 最高管理员诊断接口：返回所有报名的原始归属信息，用于排查"绑定数据丢失"问题
   if (path === "/api/admin/diagnose") {
     if (method !== "GET") return json({ error: "method" }, 405);
-    const token = await adminToken(request, db);
-    if (!token) return json({ error: "没有操作权限" }, 403);
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
     const entries = await all(db, `
       SELECT e.id, e.clan_id, c.name AS clan_name, e.role, e.name, e.owner_token, e.created_at
       FROM entries e LEFT JOIN clans c ON e.clan_id = c.id
@@ -2204,10 +2224,10 @@ async function handle(request, env) {
     });
   }
 
-  // 站点所有者「存储容量」面板：查看实时用量、服务器额度、告警与上次清理结果。
+  // 站点所有者 / 最高管理员「存储容量」面板：查看实时用量、服务器额度、告警与上次清理结果。
   if (path === "/api/admin/storage") {
-    const token = await adminToken(request, db);
-    if (!token) return json({ error: "没有操作权限" }, 403);
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
     if (method === "GET") return json(await storageStats(db, env));
     if (method === "PUT") {
       // 允许站点所有者把额度改成「服务器实际给的容量」（MB）。
@@ -2228,21 +2248,21 @@ async function handle(request, env) {
     return json({ error: "method" }, 405);
   }
 
-  // 站点所有者手动触发一次容量清理，返回本次清理报告。
+  // 站点所有者 / 最高管理员手动触发一次容量清理，返回本次清理报告。
   if (path === "/api/admin/storage/prune") {
     if (method !== "POST") return json({ error: "method" }, 405);
-    const token = await adminToken(request, db);
-    if (!token) return json({ error: "没有操作权限" }, 403);
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
     const cleaned = await cleanupTransient(db);
     const report = await pruneStorage(db, env);
     return json({ ok: true, report, cleaned, stats: await storageStats(db, env) });
   }
 
-  // 站点所有者查看「登入记录」：全部站点所有者登录（成功/失败）与访客访问本站的情况。
+  // 站点所有者 / 最高管理员查看「登入记录」：全部站点所有者登录（成功/失败）与访客访问本站的情况。
   if (path === "/api/admin/login-records") {
     if (method !== "GET") return json({ error: "method" }, 405);
-    const token = await adminToken(request, db);
-    if (!token) return json({ error: "没有操作权限" }, 403);
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
     let rows = [];
     try {
       rows = await all(
@@ -2311,8 +2331,9 @@ async function handle(request, env) {
       }));
     }
     if (method === "POST") {
-      const token = await adminToken(request, db);
-      if (!token) return json({ error: "没有操作权限" }, 403);
+      // 新建页面：站点所有者或最高管理员（持有「全部页面」通配）。
+      const op = await siteOperator(request, db);
+      if (!op) return json({ error: "没有操作权限" }, 403);
       const body = await readJson(request);
       const page = normalizePageInput(body, null);
       if (page.error) return json({ error: page.error }, 400);
@@ -2340,7 +2361,7 @@ async function handle(request, env) {
           pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions),
           page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules), Date.now()
         ),
-        logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅站点所有者"}）`, "站点所有者", ADMIN_LOG_TOKEN),
+        logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅站点所有者"}）`, op.name, op.token),
         revStatement(db)
       ]);
       return json({ ok: true, id });
@@ -2635,12 +2656,13 @@ async function handle(request, env) {
   }
 
   // 页面配置的编辑 / 删除：编辑可由站点所有者或「被分配到本页面的管理者」操作；
-  // 删除仍仅限站点所有者（防止管理者误删整页）。服务端强制校验 assigned，管理者无法跨页改他人页面。
+  // 删除仅限站点所有者或最高管理员（持有「全部页面」通配）。服务端强制校验 assigned，普通管理者无法跨页改他人页面。
   const pageMatch = /^\/api\/pages\/([^/]+)$/.exec(path);
   if (pageMatch) {
     const pageId = decodePathPart(pageMatch[1]);
     const isAdmin = !!(await adminToken(request, db));
     const manager = isAdmin ? null : await managerSession(request, db);
+    const isSuper = !!manager && isSuperManager(manager);
     const assigned = !!manager && managerHasPage(manager, pageId);
     const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
     if (!page) return json({ error: "页面不存在" }, 404);
@@ -2651,7 +2673,7 @@ async function handle(request, env) {
       if (next.error) return json({ error: next.error }, 400);
       const pw = await resolvePagePassword(env, body, page);
       if (pw.error) return json({ error: pw.error }, 400);
-      const operator = isAdmin ? "站点所有者" : "管理者";
+      const operator = isAdmin ? "站点所有者" : (isSuper ? SUPER_MANAGER_NAME : "管理者");
       const logToken = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
       await batch(db, [
         stmt(
@@ -2673,12 +2695,13 @@ async function handle(request, env) {
       return json({ ok: true });
     }
     if (method === "DELETE") {
-      if (!isAdmin) return json({ error: "没有操作权限" }, 403);
+      if (!isAdmin && !isSuper) return json({ error: "没有操作权限" }, 403);
       const removed = await first(db, "SELECT COUNT(*) AS n FROM page_items WHERE page_id = ?", pageId);
       await batch(db, [
         stmt(db, "DELETE FROM page_items WHERE page_id = ?", pageId),
         stmt(db, "DELETE FROM custom_pages WHERE id = ?", pageId),
-        logStatement(db, "REMOVE", "自定义页面", `删除页面：${page.title}（同时移除 ${removed.n} 条数据）`, "站点所有者", ADMIN_LOG_TOKEN),
+        logStatement(db, "REMOVE", "自定义页面", `删除页面：${page.title}（同时移除 ${removed.n} 条数据）`,
+          isAdmin ? "站点所有者" : SUPER_MANAGER_NAME, isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id)),
         revStatement(db)
       ]);
       return json({ ok: true, removedItems: Number(removed.n) || 0 });
@@ -2911,17 +2934,22 @@ async function handle(request, env) {
   // 管理者的页面归属：被分配到某页面的管理者（或持有「全部页面」通配的管理者），
   // 可管理该页面自身的部落 / 报名 / 导入 / 清空。
   const managerScope = currentManager ? managerPageScope(currentManager) : { wildcard: false, has: () => false };
-  // 按页面解析写操作主体：站点所有者，或被分配到该页面的管理者。
+  // 站点级操作者：真正的站点所有者，或持有「全部页面」通配的最高管理员。
+  // 站点级接口（/api/settings、审计日志、归档等）据此放行；站点所有者行为不变。
+  const siteActor = adminActor || (currentManager && managerScope.wildcard
+    ? { name: SUPER_MANAGER_NAME, token: currentManager.tag || currentManager.id }
+    : null);
+  // 按页面解析写操作主体：站点所有者，或被分配到该页面的管理者（含最高管理员）。
   const pageActor = (pageId) => {
     if (adminActor) return adminActor;
     if (currentManager && managerScope.has(pageId)) {
-      return { name: "管理者", token: currentManager.tag || currentManager.id };
+      return { name: managerScope.wildcard ? SUPER_MANAGER_NAME : "管理者", token: currentManager.tag || currentManager.id };
     }
     return null;
   };
-  // 全局段位库：站点所有者或拥有「管理段位库」权限的管理者。
+  // 全局段位库：站点所有者或拥有「管理段位库」权限的管理者（含最高管理员）。
   const ranksActor = adminActor || (currentManager && managerPerms.includes("manage_ranks")
-    ? { name: "管理者", token: currentManager.tag || currentManager.id }
+    ? { name: managerScope.wildcard ? SUPER_MANAGER_NAME : "管理者", token: currentManager.tag || currentManager.id }
     : null);
 
   if (path === "/api/admin/import") {
@@ -3035,7 +3063,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/logs") {
-    if (!adminActor) return json({ error: "没有操作权限" }, 403);
+    if (!siteActor) return json({ error: "没有操作权限" }, 403);
     // 返回全部历史记录（不再截断），站点所有者可下拉查看完整报名/操作历史。
     const rows = await all(db, "SELECT * FROM logs ORDER BY id DESC");
     return json({
@@ -3051,7 +3079,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/archives") {
-    if (!adminActor) return json({ error: "没有操作权限" }, 403);
+    if (!siteActor) return json({ error: "没有操作权限" }, 403);
     const rows = await all(db, "SELECT id, period, created_at FROM archives ORDER BY id DESC");
     return json({
       archives: rows.map(row => ({
@@ -3063,7 +3091,7 @@ async function handle(request, env) {
   }
 
   if (archiveDetail) {
-    if (!adminActor) return json({ error: "没有操作权限" }, 403);
+    if (!siteActor) return json({ error: "没有操作权限" }, 403);
     const row = await first(db, "SELECT * FROM archives WHERE id = ?", Number(archiveDetail[1]));
     if (!row) return json({ error: "归档不存在" }, 404);
     return json({
@@ -3074,7 +3102,7 @@ async function handle(request, env) {
   }
 
   if (path === "/api/settings") {
-    if (!adminActor) return json({ error: "没有操作权限" }, 403);
+    if (!siteActor) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
     const updates = [];
     const labels = [];
@@ -3152,8 +3180,8 @@ async function handle(request, env) {
     );
     statements.push(stmt(
       db,
-      "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, '站点所有者', ?)",
-      Date.now(), `更新全局设置（${labels.join("、")}）`, ADMIN_LOG_TOKEN
+      "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, ?, ?)",
+      Date.now(), `更新全局设置（${labels.join("、")}）`, siteActor.name, siteActor.token
     ));
     statements.push(revStatement(db));
     await batch(db, statements);
