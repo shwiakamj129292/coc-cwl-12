@@ -146,6 +146,12 @@ const REPORT_COVER_HOSTS = new Set([
 const COVER_SEARCH_SOURCES = new Set(["nextmoe", "vndb", "bangumi", "steam"]);
 const COVER_SEARCH_LIMIT = 12;
 const COVER_SEARCH_TIMEOUT_MS = 9000;
+// 自动补全封面：一次请求最多处理多少条「还没封面」的游戏（每条约 4 个子请求，受 Workers 子请求上限约束）。
+const COVER_AUTOFILL_MAX = 12;
+// 候选与游戏名的相似度门槛：低于此值视为没搜到（宁可留空，也不放上不相干的封面）。
+const COVER_MATCH_MIN = 0.5;
+// 相似度相同时的来源优先级（越靠后越次）。
+const COVER_SOURCE_RANK = { nextmoe: 3, bangumi: 2, vndb: 1, steam: 0 };
 // 网站端「手动添加」的游戏挂在每页一个虚拟设备下（id = manual:<pageId>）。
 // 虚拟设备的令牌不符合上报令牌格式，永远不会被上报同步覆盖，也不会出现在设备列表里。
 const MANUAL_DEVICE_PREFIX = "manual:";
@@ -342,7 +348,7 @@ const SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS report_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, page_id TEXT NOT NULL DEFAULT 'main', created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_devices_token ON report_devices(token)",
   // tags/note/review/rating 为人工标注（网页上填），上报同步不会覆盖它们。
-  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', cover_override TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', cover_override TEXT NOT NULL DEFAULT '', cover_auto TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_games_device_key ON report_games(device_id, game_key)",
   "CREATE INDEX IF NOT EXISTS idx_report_games_device ON report_games(device_id, installed)",
   "CREATE TABLE IF NOT EXISTS report_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')",
@@ -391,6 +397,8 @@ async function ensureSchema(db) {
     // 多标签（0018）：一条游戏可同时打多个标签（如「已通关」+「已卸载」），逗号分隔。
     // 取代旧版单值 status 列。
     "ALTER TABLE report_games ADD COLUMN tags TEXT NOT NULL DEFAULT ''",
+    // 自动补全封面（0019）：网站自动搜到的封面，优先级最低（手机上报封面 > 自动封面）。
+    "ALTER TABLE report_games ADD COLUMN cover_auto TEXT NOT NULL DEFAULT ''",
     // 移除（隐藏）扫描错误的条目（0016）：上报同步不覆盖隐藏标记，移除后不会又被加回来。
     "ALTER TABLE report_games ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
     // 手动指定的封面（0017）：网页上挑的封面写在这里，上报同步只改 cover_url、不碰这一列，
@@ -512,9 +520,11 @@ function mapReportGame(row) {
     engine: row.engine,
     source: row.source,
     installed: !!row.installed,
-    // 手动挑的封面优先于上报封面（同步不覆盖 cover_override）。
-    coverUrl: row.cover_override || row.cover_url,
+    // 封面优先级：手动挑的 > 手机上报的 > 网站自动补的（同步只改 cover_url，不碰另两列）。
+    coverUrl: row.cover_override || row.cover_url || row.cover_auto,
     coverOverridden: !!row.cover_override,
+    // 当前展示的是「自动补全」的封面（既没手动、也没手机上报时才可能为真）。
+    coverAuto: (!row.cover_override && !row.cover_url) ? (row.cover_auto || "") : "",
     playtimeMs: row.playtime_ms,
     lastPlayedAt: row.last_played_at,
     // 人工标注（网页上维护，上报同步不覆盖）。
@@ -712,12 +722,14 @@ async function reportGameUpdate(db, request, gameId) {
   if (typeof body.hidden === "boolean") {
     sets.push("hidden = ?"); values.push(body.hidden ? 1 : 0);
   }
-  // 手动指定封面（网页上挑的封面）：写入 cover_override。空字符串 = 清除，恢复用上报的封面。
-  // 上报同步只写 cover_url，不会覆盖这一列，所以挑好的封面不会被手机同步冲掉。
+  // 手动指定封面（网页上挑的封面）：写入 cover_override。空字符串 = 清除，
+  // 连同「自动补全」的封面一并清掉，恢复成「只用手机上报的封面（若也没有则不显示）」。
+  // 上报同步只写 cover_url，不会覆盖这两列，所以挑好的封面不会被手机同步冲掉。
   if (typeof body.coverUrl === "string") {
     const cover = clipStr(body.coverUrl, 500).trim();
     if (cover && !/^https:\/\//i.test(cover)) return json({ error: "封面地址必须是 https 链接" }, 400);
     sets.push("cover_override = ?"); values.push(cover);
+    if (!cover) { sets.push("cover_auto = ?"); values.push(""); }
   }
   if (!sets.length) return json({ error: "没有可更新的字段" }, 400);
   sets.push("updated_at = ?"); values.push(Date.now());
@@ -849,6 +861,8 @@ async function coverSearchSource(source, q, env) {
         title: it.display_name || "",
         coverUrl: (cover && cover.url) || "",
         source: "nextmoe",
+        width: (cover && cover.width) || 0,
+        height: (cover && cover.height) || 0,
         note: cover && cover.source ? `未萌 · ${cover.source}` : "未萌"
       };
     }).filter(it => it.coverUrl);
@@ -902,6 +916,79 @@ async function coverSearchSource(source, q, env) {
     source: "steam",
     note: "Steam"
   }));
+}
+
+// —— 自动补全封面：给「还没封面」的游戏，从多个来源一次搜齐候选，挑最匹配、质量最高的一张。——
+// 只写 cover_auto（最低优先级），不覆盖手机上报的封面，也不覆盖网页手动挑的封面。
+function coverNormTitle(s) {
+  return String(s == null ? "" : s).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+function coverBigrams(s) {
+  const set = new Set();
+  if (s.length <= 1) { if (s) set.add(s); return set; }
+  for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2));
+  return set;
+}
+// 游戏名相似度（0–1）：完全一致=1，包含关系≈0.92，否则用二元组 Dice 系数（对中/日文友好）。
+function coverTitleSim(a, b) {
+  const x = coverNormTitle(a), y = coverNormTitle(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  if (x.includes(y) || y.includes(x)) return 0.92;
+  const A = coverBigrams(x), B = coverBigrams(y);
+  if (!A.size || !B.size) return 0;
+  let inter = 0;
+  for (const g of A) if (B.has(g)) inter++;
+  return (2 * inter) / (A.size + B.size);
+}
+// 从所有来源取候选（各源失败即忽略），归一为同一种结构。
+async function coverAutofillCandidates(q, env) {
+  const lists = await Promise.all([...COVER_SEARCH_SOURCES].map(async source => {
+    try { return await coverSearchSource(source, q, env); } catch (error) { return []; }
+  }));
+  return lists.flat();
+}
+// 在候选里挑最优：先看名字相似度（须过门槛），再看分辨率（已知时），最后看来源优先级。
+function pickBestCover(title, candidates) {
+  let best = null;
+  for (const item of candidates) {
+    if (!item || !item.coverUrl) continue;
+    const sim = coverTitleSim(title, item.title);
+    if (sim < COVER_MATCH_MIN) continue;
+    const area = (item.width || 0) * (item.height || 0);
+    const score = sim * 1000 + Math.min(area / 100000, 50) + (COVER_SOURCE_RANK[item.source] || 0);
+    if (!best || score > best.score) best = { score, sim, item };
+  }
+  return best;
+}
+// 批量：把指定范围内「没有任何封面」的游戏自动补一张（写进 cover_auto）。
+async function reportCoverAutofill(db, request, env, siteOperator, managerScope) {
+  const body = await readJson(request);
+  const requested = Math.floor(num(body.limit)) || COVER_AUTOFILL_MAX;
+  const limit = Math.max(1, Math.min(requested, COVER_AUTOFILL_MAX));
+  const pageId = clipStr(body.pageId, 64).trim();
+  if (!siteOperator && (!pageId || !managerScope.has(pageId))) return json({ error: "没有操作权限" }, 403);
+
+  let sql = "SELECT g.id, g.game_key, g.title, d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id" +
+    " WHERE g.hidden = 0 AND g.cover_url = '' AND g.cover_override = '' AND g.cover_auto = '' AND g.title <> ''";
+  const values = [];
+  if (pageId) { sql += " AND d.page_id = ?"; values.push(pageId); }
+  sql += " ORDER BY g.last_played_at DESC, g.last_seen_at DESC LIMIT ?";
+  values.push(limit);
+  const games = await all(db, sql, ...values);
+
+  const filled = [];
+  const missed = [];
+  const now = Date.now();
+  for (const game of games) {
+    let best = null;
+    try { best = pickBestCover(game.title, await coverAutofillCandidates(game.title, env)); } catch (error) { best = null; }
+    if (!best) { missed.push({ id: game.id, title: game.title }); continue; }
+    await stmt(db, "UPDATE report_games SET cover_auto = ?, updated_at = ? WHERE id = ?",
+      best.item.coverUrl, now, game.id).run();
+    filled.push({ id: game.id, title: game.title, coverUrl: best.item.coverUrl, source: best.item.source });
+  }
+  return json({ ok: true, processed: games.length, filled, missed });
 }
 
 // 设备端（持有 #R- 令牌）读取 / 修改「我的游戏库归属哪个页面」。
@@ -3561,6 +3648,7 @@ async function handle(request, env) {
   const isReportRoute = path === "/api/report/sync" || path === "/api/report/games" || !!reportGameMatch
     || path === "/api/report/events" || path === "/api/report/pages"
     || path === "/api/report/cover" || path === "/api/report/cover-search"
+    || path === "/api/report/cover-autofill"
     || path === "/api/admin/report-devices" || !!reportDeviceMatch;
   if (isReportRoute) {
     // 设备端（#R- 令牌）自助读取 / 设置「我的游戏库归属哪个页面」，不要求站点登录。
@@ -3587,6 +3675,11 @@ async function handle(request, env) {
       if (method !== "GET") return json({ error: "method" }, 405);
       if (denied) return denied;
       return reportCoverSearch(request, env);
+    }
+    // 「自动补全封面」：给还没封面的游戏自动搜一张（站点级 / 对应页面管理者可用）。
+    if (path === "/api/report/cover-autofill") {
+      if (method !== "POST") return json({ error: "method" }, 405);
+      return reportCoverAutofill(db, request, env, siteOperator, managerScope);
     }
 
     if (path === "/api/report/sync") {

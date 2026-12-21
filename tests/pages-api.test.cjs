@@ -2865,3 +2865,82 @@ test("网站端按名字搜封面：多源归一化，且手挑封面不被上�
   })).status, 400);
 });
 
+test("网站端自动补全封面：多源择优，且不覆盖手机上报的封面", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "autofill-admin-password" };
+  const adminToken = (await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.93" },
+    body: JSON.stringify({ password: "autofill-admin-password" })
+  }))).adminToken;
+  const adminHeaders = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
+
+  // 未登录不可用。
+  assert.equal((await runApi(onRequest, env, "/api/report/cover-autofill", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}"
+  })).status, 403);
+
+  const dev = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "手机" })
+  }))).device;
+  const phoneHeaders = { "content-type": "application/json", "x-report-token": dev.token };
+  await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: phoneHeaders,
+    body: JSON.stringify({ games: [
+      { key: "/games/N", title: "千恋万花", installed: true },                                     // 无封面 → 应被自动补
+      { key: "/games/H", title: "已有封面", installed: true, coverUrl: "https://t.vndb.org/cv/has.jpg" } // 有封面 → 不动
+    ] })
+  });
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async input => {
+      const url = String(input);
+      if (url.includes("api.nextmoe.dev")) {
+        return new Response(JSON.stringify({ items: [
+          { display_name: "千恋＊万花", cover: { url: "https://image.kungal.iloveren.link/cv/best.webp", width: 600, height: 900, source: "vndb" } }
+        ] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("api.vndb.org")) {
+        return new Response(JSON.stringify({ results: [{ title: "千恋万花", image: { url: "https://t.vndb.org/cv/vndb.jpg" } }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("api.bgm.tv")) {
+        return new Response(JSON.stringify({ data: [{ name: "千恋万花", images: { large: "https://lain.bgm.tv/cv/bgm.jpg" } }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      // Steam 返回不相干条目，相似度不足应被淘汰。
+      return new Response(JSON.stringify({ items: [{ id: 1, name: "Totally Different Game" }] }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+
+    const result = await readJson(await runApi(onRequest, env, "/api/report/cover-autofill", {
+      method: "POST", headers: adminHeaders, body: JSON.stringify({})
+    }));
+    assert.equal(result.processed, 1, "只处理「没有封面」的那一条");
+    assert.equal(result.filled.length, 1);
+    assert.equal(result.filled[0].source, "nextmoe", "同名同分辨率时优先未萌（聚合）");
+
+    let games = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games;
+    const filledGame = games.find(g => g.key === "/games/N");
+    assert.equal(filledGame.coverUrl, "https://image.kungal.iloveren.link/cv/best.webp");
+    assert.ok(filledGame.coverAuto, "应记为自动封面");
+    assert.equal(filledGame.coverOverridden, false);
+    const hasGame = games.find(g => g.key === "/games/H");
+    assert.equal(hasGame.coverUrl, "https://t.vndb.org/cv/has.jpg", "已有封面的游戏不受影响");
+    assert.equal(hasGame.coverAuto, "");
+
+    // 再跑一次：已补过的不再重复处理。
+    const again = await readJson(await runApi(onRequest, env, "/api/report/cover-autofill", { method: "POST", headers: adminHeaders, body: JSON.stringify({}) }));
+    assert.equal(again.processed, 0);
+
+    // 手机后来上报真封面：优先显示手机封面，自动封面让位。
+    await runApi(onRequest, env, "/api/report/sync", {
+      method: "POST", headers: phoneHeaders,
+      body: JSON.stringify({ games: [{ key: "/games/N", title: "千恋万花", installed: true, coverUrl: "https://t.vndb.org/cv/phone.jpg" }] })
+    });
+    games = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games;
+    const afterSync = games.find(g => g.key === "/games/N");
+    assert.equal(afterSync.coverUrl, "https://t.vndb.org/cv/phone.jpg");
+    assert.equal(afterSync.coverAuto, "", "手机封面存在时不再显示自动封面");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+

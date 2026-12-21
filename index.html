@@ -1120,6 +1120,8 @@
                 <label class="flex items-center gap-1 text-slate-300 cursor-pointer select-none" title="显示被「移除」的条目，可在此恢复"><input id="report-lib-show-hidden" type="checkbox" onchange="loadReportLibrary()" class="accent-rose-500"> 显示已移除</label>
                 <button onclick="loadReportLibrary()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
                 <button onclick="toggleReportGameAdd()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg"><i class="fa-solid fa-plus"></i> 手动添加</button>
+                <button onclick="runCoverAutofill(false)" id="report-lib-autofill-btn" class="bg-sky-700 hover:bg-sky-600 text-white px-3 py-1.5 rounded-lg" title="给还没有封面的游戏，从 VNDB / 未萌 / Bangumi / Steam 各来源搜一张最匹配、质量最高的封面"><i class="fa-solid fa-wand-magic-sparkles"></i> 自动补全封面</button>
+                <label class="flex items-center gap-1 text-slate-300 cursor-pointer select-none" title="每次打开游戏库时，自动给还没封面的游戏补一张（同一浏览器 12 小时最多一次）"><input id="report-lib-auto-cover" type="checkbox" onchange="saveReportAutoCoverPref()" class="accent-sky-500"> 进库自动补</label>
             </div>
             <div id="report-lib-add-panel" class="hidden bg-slate-800/70 border border-emerald-800/60 rounded-xl p-3 space-y-2">
                 <div class="flex flex-wrap gap-2 items-center">
@@ -1178,7 +1180,7 @@
                 <p class="text-xs text-slate-500">输入游戏名后点「搜索」，挑一张点一下即可换成该封面（不会改游戏名）。</p>
             </div>
             <div class="flex justify-between items-center gap-2 pt-1 border-t border-slate-800">
-                <button id="cover-search-clear" onclick="clearReportCover()" class="text-xs text-amber-300 hover:text-amber-200 px-3 py-2 rounded-lg border border-amber-600/40"><i class="fa-solid fa-rotate-left"></i> 恢复为手机上报的封面</button>
+                <button id="cover-search-clear" onclick="clearReportCover()" class="text-xs text-amber-300 hover:text-amber-200 px-3 py-2 rounded-lg border border-amber-600/40" title="清除手动/自动挑的封面，恢复为手机上报的封面"><i class="fa-solid fa-rotate-left"></i> 恢复为手机上报的封面</button>
                 <button type="button" onclick="closeCoverSearchModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
             </div>
         </div>
@@ -2946,8 +2948,10 @@
             const addPanel = document.getElementById('report-lib-add-panel');
             if (addPanel) addPanel.classList.add('hidden');
             reportFillDeviceFilter();
+            const autoBox = document.getElementById('report-lib-auto-cover');
+            if (autoBox) autoBox.checked = reportAutoCoverEnabled();
             modal.classList.remove('hidden');
-            loadReportLibrary();
+            loadReportLibrary().then(() => maybeAutoCoverFill());
         }
         function closeReportLibraryModal() {
             const m = document.getElementById('report-library-modal');
@@ -3180,6 +3184,49 @@
             }
         }
 
+        // —— 自动补全封面：给还没封面的游戏，从各来源搜一张最匹配、质量最高的（写进 cover_auto）。——
+        const REPORT_AUTO_COVER_KEY = 'reportLibAutoCover';
+        const REPORT_AUTO_COVER_TS = 'reportLibAutoCoverAt';
+        const REPORT_AUTO_COVER_INTERVAL_MS = 12 * 60 * 60 * 1000;
+        function reportAutoCoverEnabled() {
+            try { return localStorage.getItem(REPORT_AUTO_COVER_KEY) !== '0'; } catch (e) { return true; }
+        }
+        function saveReportAutoCoverPref() {
+            const el = document.getElementById('report-lib-auto-cover');
+            try { localStorage.setItem(REPORT_AUTO_COVER_KEY, el && el.checked ? '1' : '0'); } catch (e) {}
+        }
+        async function runCoverAutofill(auto) {
+            if (!isSiteOperator() && !isManager) return;
+            const pageId = (document.getElementById('report-lib-page') || {}).value || '';
+            if (!isSiteOperator() && !pageId) { if (!auto) alert('请先选择要处理的页面。'); return; }
+            const btn = document.getElementById('report-lib-autofill-btn');
+            if (btn) { btn.disabled = true; btn.classList.add('opacity-60'); }
+            try {
+                const data = await api('/api/report/cover-autofill', { method: 'POST', auth: true, body: { pageId, limit: 12 } });
+                try { localStorage.setItem(REPORT_AUTO_COVER_TS, String(Date.now())); } catch (e) {}
+                const filled = (data.filled || []).length;
+                if (filled) {
+                    reportLibPageCache = {};
+                    await loadReportLibrary();
+                    if (!auto) alert(`已补全 ${filled} 个封面。` + ((data.missed || []).length ? `\n另有 ${data.missed.length} 个没搜到合适的，可点某条游戏的「搜封面」手动挑。` : ''));
+                } else if (!auto) {
+                    alert(data.processed ? '这批游戏没搜到合适的封面，可点某条游戏的「搜封面」手动挑。' : '没有需要补全封面的游戏。');
+                }
+            } catch (e) {
+                if (!auto) alert('自动补全失败：' + ((e.data && e.data.error) || e.message));
+            } finally {
+                if (btn) { btn.disabled = false; btn.classList.remove('opacity-60'); }
+            }
+        }
+        function maybeAutoCoverFill() {
+            if (!reportAutoCoverEnabled()) return;
+            if (!isSiteOperator() && !isManager) return;
+            let last = 0;
+            try { last = parseInt(localStorage.getItem(REPORT_AUTO_COVER_TS) || '0', 10) || 0; } catch (e) { last = 0; }
+            if (Date.now() - last < REPORT_AUTO_COVER_INTERVAL_MS) return;
+            runCoverAutofill(true);
+        }
+
         function renderReportLibrary(games) {
             const list = document.getElementById('report-library-list');
             if (!list) return;
@@ -3205,7 +3252,8 @@
                 const renameBtn = isManual
                     ? `<button type="button" onclick="renameReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-slate-500 hover:text-sky-400 align-middle" title="改游戏名"><i class="fa-solid fa-pen-to-square"></i></button>`
                     : '';
-                const coverBtn = `<button type="button" onclick="openCoverSearch('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-slate-500 hover:text-sky-400 align-middle" title="${g.coverOverridden ? '已手动设置封面，点此重选' : '按名字搜索封面'}"><i class="fa-solid fa-${g.coverOverridden ? 'image' : 'images'}"></i></button>`;
+                const coverBtn = `<button type="button" onclick="openCoverSearch('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-slate-500 hover:text-sky-400 align-middle" title="${g.coverOverridden ? '已手动设置封面，点此重选' : (g.coverAuto ? '当前是网站自动补的封面，点此重选或恢复' : '按名字搜索封面')}"><i class="fa-solid fa-${g.coverOverridden ? 'image' : 'images'}"></i></button>`;
+                const autoBadge = g.coverAuto ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40" title="网站自动搜到的封面；可点旁边按钮换一张或恢复">自动封面</span>' : '';
                 const removeBtn = g.hidden
                     ? `<button type="button" onclick="setReportGameHidden('${escapeQuotes(g.id)}',false)" class="text-[11px] text-emerald-300 hover:text-emerald-200 px-2 py-1 rounded-lg border border-emerald-600/40" title="恢复显示"><i class="fa-solid fa-rotate-left"></i></button>`
                     : `<button type="button" onclick="removeReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg border border-rose-600/40" title="移除（不是 galgame / 扫描错误）"><i class="fa-solid fa-trash-can"></i></button>`;
@@ -3213,7 +3261,7 @@
                     <div class="flex items-start gap-3">
                         ${cover}
                         <div class="min-w-0 flex-1">
-                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)} ${manualBadge}${hiddenBadge} ${renameBtn} ${coverBtn}</div>
+                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)} ${manualBadge}${hiddenBadge}${autoBadge} ${renameBtn} ${coverBtn}</div>
                             <div class="text-[11px] text-slate-400 truncate">${sub} · <span class="text-slate-500">${escapeHtml(reportPageTitle(g.pageId))}</span></div>
                             ${pathHtml}
                         </div>
