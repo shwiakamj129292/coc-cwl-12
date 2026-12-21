@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">游戏库采集</string>
+    <string name="title_config">服务器配置</string>
+    <string name="hint_base_url">例如 https://你的站点.workers.dev</string>
+    <string name="hint_token">#R- 开头的上报令牌</string>
+    <string name="hint_device_name">设备名（留空则用机型）</string>
+    <string name="label_game_dirs">解压目录（每行一个，供模拟器读取的 galgame 根目录）</string>
+    <string name="hint_game_dirs">/storage/emulated/0/Galgame\n/storage/emulated/0/Tyranor/games</string>
+    <string name="label_download_dirs">下载目录（每行一个，用于识别资源压缩包）</string>
+    <string name="hint_download_dirs">/storage/emulated/0/Download\n/storage/emulated/0/BAIDUNetdisk</string>
+    <string name="label_keywords">关键词（逗号分隔，用于筛选游戏 / 压缩包，可留空）</string>
+    <string name="hint_keywords">galgame,visual novel,汉化</string>
+    <string name="cb_scan_emulator">采集解压目录里的游戏（模拟器读取的游戏）</string>
+    <string name="cb_scan_archives">采集下载目录里的资源压缩包</string>
+    <string name="cb_scan_apps">采集独立 App 游戏（PackageManager）</string>
+    <string name="cb_only_game_apps">独立 App 只采集「游戏类」（关闭则上报全部非系统应用）</string>
+    <string name="cb_lookup_cover">联网按游戏名去 VNDB / Bangumi 查封面</string>
+    <string name="label_interval">定时扫描间隔（分钟，最小 15）</string>
+    <string name="btn_save">保存设置并启动定时上报</string>
+    <string name="btn_scan_now">立即扫描并上报</string>
+    <string name="btn_grant">申请「所有文件访问」权限</string>
+</resources>

@@ -1,0 +1,75 @@
+# 游戏库采集 App（android-collector）
+
+把多台手机 / 平板上「下载过 / 已安装 / 已卸载」的游戏汇总到你的站点。是三步方案里的第 2 步，
+上报接口用的是站点已有的 `POST /api/report/sync`（见 `functions/api/[[path]].js`）。
+
+## 采集哪三类
+
+用户要求的全部来源都在这里，一次扫描一并上报：
+
+| 类型 | 扫描器 | key 形如 | 说明 |
+| --- | --- | --- | --- |
+| 下载的游戏资源压缩包 | `ArchiveScanner` | `archive:<文件名>` | 扫描你配置的下载目录，识别 `.zip/.rar/.7z/.tar.gz` 等压缩包，记录**压缩包文件名** |
+| 解压出来供模拟器读取的游戏 | `EmulatorScanner` | `emulator:<目录绝对路径>` | 扫描你配置的解压根目录，一级子目录里若含 `*.xp3 / *.rpa / *.ks / *.pck / *.ypf / *.exe` 等特征文件即视为一个游戏，记录**游戏名 + 目录 + 引擎** |
+| 独立 App 游戏 | `AppScanner` | `app:<包名>` | 用 `PackageManager` 列出已安装应用，默认只保留游戏类（游戏分类 / 已知模拟器包名 / 命中关键词） |
+
+「已安装 / 已卸载」的判断：App 每次上报**整库快照**，服务端与上一次对比——
+新出现记 `installed`（新下载 / 首次出现），消失记 `uninstalled`（已卸载 / 移除）；
+本地也会用 `last_snapshot.json` 记录上一次结果，在界面上显示「本机新增 X / 消失 Y」。
+
+封面 / 图标：`CoverResolver` 按游戏名先查 **VNDB**（`api.vndb.org/kana/vn`），再查 **Bangumi**
+（`api.bgm.tv/search/subject`）拿到封面 URL 一并上报（结果本地缓存，避免重复联网）。
+注意：站点上报接口存的是封面的 **URL 字符串**，不接收图片文件本身。
+
+## 目录结构
+
+```
+android-collector/
+├── settings.gradle.kts / build.gradle.kts / gradle.properties
+├── gradle/wrapper/gradle-wrapper.properties
+└── app/
+    ├── build.gradle.kts                 # applicationId com.galreport.collector，minSdk 26 / targetSdk 34
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── java/com/galreport/collector/
+        │   ├── MainActivity.kt           # 设置界面：地址 / 令牌 / 目录 / 开关 / 立即上报
+        │   ├── Prefs.kt                  # 本地设置 + 封面缓存
+        │   ├── Model.kt                  # GameEntry（与 /api/report/sync 的 games[] 对齐）
+        │   ├── Scanners.kt               # 三类扫描器
+        │   ├── GameCollector.kt          # 汇总 + 补封面
+        │   ├── CoverResolver.kt          # VNDB / Bangumi 查封面
+        │   ├── SyncRunner.kt             # 采集→差分→上报（定时与手动共用）
+        │   ├── Reporter.kt               # POST /api/report/sync
+        │   ├── SnapshotStore.kt          # 本地保存上次结果
+        │   ├── SyncWorker.kt             # WorkManager 后台任务
+        │   ├── SyncScheduler.kt          # 定时调度（最小 15 分钟）
+        │   └── Http.kt / Model.kt
+        └── res/…
+```
+
+## 使用步骤
+
+1. 在站点（用站点所有者账号）先建一台「上报设备」，拿到 `#R-` 开头的令牌。
+   接口：`POST /api/admin/report-devices`，body `{"name":"我的手机"}`。
+2. 用 Android Studio 打开 `android-collector/` 目录并同步 Gradle（首次会下载 Gradle 8.7 与依赖）。
+3. 运行 / 打包：`./gradlew assembleDebug`（产物 `app/build/outputs/apk/debug/app-debug.apk`）。
+4. 装到设备后打开 App，填写：
+   - **服务器地址**：你的站点根地址，如 `https://你的站点.workers.dev`
+   - **上报令牌**：第 1 步拿到的 `#R-...`
+   - **解压目录 / 下载目录**：每行一个绝对路径（如 `/storage/emulated/0/Galgame`）
+   - 选择要采集的类型，设置定时间隔
+5. 点 **申请「所有文件访问」权限**（Android 11+ 扫描任意目录必须），然后 **立即扫描并上报**。
+
+## 权限说明
+
+- `MANAGE_EXTERNAL_STORAGE`：Android 11+ 读取非标准媒体目录下的 galgame 解压目录 / 压缩包。
+- `READ_EXTERNAL_STORAGE`：Android 12 及以下的等价权限。
+- `QUERY_ALL_PACKAGES`：Android 11+ 才能列出全部已安装 App，用于识别独立 App 游戏。
+- `INTERNET`：上报与查封面。
+
+## 已知限制
+
+- 定时任务由 Android WorkManager 驱动，**系统限制最小间隔 15 分钟**（App 已做下限保护）。
+- 封面只上报 URL；若某游戏在 VNDB / Bangumi 查不到，`coverUrl` 留空。
+- 本工程是源码，需在你的 Android Studio（含 Android SDK）里编译出包；仓库不会随站点一起部署
+  （站点只用 `dist/` 目录）。
