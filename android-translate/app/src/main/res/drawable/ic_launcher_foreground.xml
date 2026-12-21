@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 双向箭头：表示「翻译 / 转换」。 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,42 L70,42 L70,37 L81,46 L70,55 L70,50 L30,50 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.9"
+        android:pathData="M78,58 L38,58 L38,53 L27,62 L38,71 L38,66 L78,66 Z" />
+</vector>

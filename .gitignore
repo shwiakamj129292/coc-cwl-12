@@ -40,3 +40,14 @@ android-collector/*.iml
 # 详见 android-collector/HANDOVER.md「采集 App · 打包 / 签名 / 发布」。
 android-collector/keystore.properties
 android-collector/release.keystore
+
+# Android 实时翻译 App（android-translate/）构建产物与本地密钥（与采集 App 规则一致）
+android-translate/.gradle/
+android-translate/build/
+android-translate/app/build/
+android-translate/local.properties
+android-translate/.idea/
+android-translate/captures/
+android-translate/*.iml
+android-translate/keystore.properties
+android-translate/release.keystore

@@ -1245,6 +1245,10 @@
                     <a href="/gal-collector.apk" download="gal-collector.apk" class="text-xs text-emerald-400 hover:text-emerald-300 no-underline"><i class="fa-solid fa-download"></i> 下载采集 App（APK）</a>
                     <span class="text-[11px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">最新版本 v__APK_VERSION__</span>
                 </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <a href="https://github.com/shwiakamj129292/coc-cwl-12/releases/download/translate-v1.0/gal-translate.apk" class="text-xs text-sky-400 hover:text-sky-300 no-underline"><i class="fa-solid fa-download"></i> 下载实时翻译 App（日→中，APK）</a>
+                    <span class="text-[11px] px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">版本 v1.0</span>
+                </div>
                 <!-- 版本号与更新内容在构建时从 Android 工程自动注入，避免网站显示的版本与 APK 不一致。 -->
                 <div class="text-[11px] text-slate-500 leading-relaxed">
                     <div class="text-slate-400 mb-0.5"><i class="fa-solid fa-list-check"></i> 本次更新：</div>
@@ -2668,6 +2672,8 @@
                     barBtn('openReportDevicesModal()', 'fa-mobile-screen-button', '设备上报管理'),
                     barBtn('downloadCollectorApp()', 'fa-download', '采集 App',
                         { title: '下载「游戏库采集」Android App（APK）：装到手机 / 平板后填入上报令牌，就能每天自动把本机游戏上报到本站' }),
+                    barBtn('downloadTranslateApp()', 'fa-language', '翻译 App',
+                        { title: '下载「实时翻译」Android App（APK，日→中）：实时把游戏画面里的日文翻译成中文，悬浮按钮控制开始 / 暂停，底部悬浮字幕条显示译文' }),
                     barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库'),
                     barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计')
                 );
@@ -3660,6 +3666,17 @@
             const a = document.createElement('a');
             a.href = COLLECTOR_APK_URL;
             a.download = 'gal-collector.apk';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+        // 下载「实时翻译」App（APK）：体积约 54MB，超过 Cloudflare 单个静态资源 25MB 的上限，
+        // 因此托管在 GitHub Release 上，站点只提供下载链接（签名与采集 App 相同，日后可覆盖升级）。
+        const TRANSLATE_APK_URL = 'https://github.com/shwiakamj129292/coc-cwl-12/releases/download/translate-v1.0/gal-translate.apk';
+        function downloadTranslateApp() {
+            const a = document.createElement('a');
+            a.href = TRANSLATE_APK_URL;
+            a.download = 'gal-translate.apk';
             document.body.appendChild(a);
             a.click();
             a.remove();
