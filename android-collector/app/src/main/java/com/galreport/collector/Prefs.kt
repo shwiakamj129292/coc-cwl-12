@@ -98,6 +98,11 @@ class Prefs(context: Context) {
         get() = sp.getString(K_LAST_STATUS, "") ?: ""
         set(v) { sp.edit().putString(K_LAST_STATUS, v).apply() }
 
+    /** 是否已看过应用内「使用教程 / 快速上手」：首次启动自动弹一次，之后可随时手动打开。 */
+    var guideSeen: Boolean
+        get() = sp.getBoolean(K_GUIDE_SEEN, false)
+        set(v) { sp.edit().putBoolean(K_GUIDE_SEEN, v).apply() }
+
     /** 本设备游戏库在网站上归属的页面 id（默认主页面 main），由 App 内选择或网站后台指派。 */
     var reportPageId: String
         get() = sp.getString(K_REPORT_PAGE, "main") ?: "main"
@@ -164,6 +169,7 @@ class Prefs(context: Context) {
         private const val K_CONTAINERS = "containerNames"
         private const val K_SELECTED_APPS = "selectedAppPackages"
         private const val K_LAST_STATUS = "lastStatus"
+        private const val K_GUIDE_SEEN = "guideSeen"
         private const val K_LAST_SYNC = "lastSyncAt"
         private const val K_COVER_CACHE = "coverCache"
         private const val K_REPORT_PAGE = "reportPageId"

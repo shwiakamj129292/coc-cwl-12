@@ -17,6 +17,13 @@
             android:textSize="18sp"
             android:textStyle="bold" />
 
+        <Button
+            android:id="@+id/btnGuide"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_guide" />
+
         <EditText
             android:id="@+id/etBaseUrl"
             android:layout_width="match_parent"
