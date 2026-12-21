@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.LinkedHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
@@ -55,6 +56,15 @@ class TranslateService : Service() {
 
     /** 覆盖模式下上一次「偷看」原文的时刻，用于限制刷新频率，避免频繁闪烁。 */
     private var lastPeekAt = 0L
+
+    /** 上一帧识别到的原文签名：与这一帧完全相同就跳过翻译与重绘。 */
+    private var lastSourceSignature: String? = null
+
+    /** 原文 → 译文 的 LRU 小缓存：同一句不重复翻译，省电，译文也不会在帧之间来回抖。 */
+    private val translationCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+            size > CACHE_SIZE
+    }
 
     private var projection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
@@ -189,16 +199,19 @@ class TranslateService : Service() {
 
                 try {
                     val blocks = recognize(bitmap)
-                    if (blocks.isNotEmpty()) {
-                        // 逐段翻译：人物名字、台词各自一段，字幕里换行分开，不会糊成一团。
-                        val translated = blocks.mapNotNull { block ->
-                            val chinese = runCatching { translateText(block.text) }.getOrDefault("")
-                            if (chinese.isBlank()) null else TranslatedBlock(chinese, block.box)
-                        }
-                        if (translated.isNotEmpty()) {
-                            withContext(Dispatchers.Main) { overlay?.render(translated) }
-                        }
+                    val signature = blocks.joinToString("|") { it.text }
+                    if (blocks.isNotEmpty() && signature == lastSourceSignature) {
+                        // 画面文字没变：不重复翻译、不重绘，既省电又避免译文在帧之间来回跳。
+                        continue
                     }
+                    lastSourceSignature = signature
+                    // 逐段翻译：人物名字、台词各自一段，字幕里换行分开，不会糊成一团。
+                    val translated = blocks.mapNotNull { block ->
+                        val chinese = runCatching { translateText(block.text) }.getOrDefault("")
+                        if (chinese.isBlank()) null else TranslatedBlock(chinese, block.box)
+                    }
+                    // 没识别到文字时也把空结果传下去，让悬浮层把残留的旧译文收起来。
+                    withContext(Dispatchers.Main) { overlay?.render(translated) }
                 } catch (_: Exception) {
                     // 单帧失败不影响后续帧，继续循环。
                 } finally {
@@ -274,6 +287,9 @@ class TranslateService : Service() {
      *
      * 逐段返回而不是拼成一整串，是为了让「人物名字」和「台词」等相邻但无关的段落分开，
      * 翻译时不会糊成一段；位置信息用于把底部字幕条自动贴到原文上方。
+     *
+     * 这里还会过滤掉一批「噪声块」：不含假名/汉字的纯英文与数字串（游戏里的按钮、版本号等）、
+     * 过小的噪点、以及占了大半屏的误合并块——它们是译文里出现乱码的主要来源。
      */
     private fun recognize(bitmap: Bitmap): List<OcrBlock> {
         val scaled = downscale(bitmap)
@@ -283,37 +299,95 @@ class TranslateService : Service() {
         } finally {
             if (scaled !== bitmap) scaled.recycle()
         }
-        return result.textBlocks.mapNotNull { block ->
-            val text = block.text.trim()
-            val box = block.boundingBox
-            if (text.isBlank() || box == null) {
-                null
-            } else {
-                OcrBlock(
-                    text = text,
-                    box = Rect(
-                        (box.left / scale).toInt(),
-                        (box.top / scale).toInt(),
-                        (box.right / scale).toInt(),
-                        (box.bottom / scale).toInt()
+        val minHeight = (scaled.height * 0.008f).toInt().coerceAtLeast(6)
+        val maxHeight = (scaled.height * 0.6f).toInt()
+        return result.textBlocks
+            .mapNotNull { block ->
+                val text = normalize(block.text)
+                val box = block.boundingBox
+                when {
+                    text.isBlank() || box == null -> null
+                    !hasJapanese(text) -> null
+                    box.height() < minHeight || box.height() > maxHeight -> null
+                    else -> OcrBlock(
+                        text = text,
+                        box = Rect(
+                            (box.left / scale).toInt(),
+                            (box.top / scale).toInt(),
+                            (box.right / scale).toInt(),
+                            (box.bottom / scale).toInt()
+                        )
                     )
-                )
+                }
             }
-        }
+            .distinctBy { it.text }
     }
 
-    /** 长边超过 1600 时等比缩小，减少识别耗时（分辨率过高对日文小字提升有限）。 */
+    /** 去掉控制字符、合并折行、压缩多余空白，避免把不可见字符或断行一起送去翻译。 */
+    private fun normalize(raw: String): String {
+        val noCtrl = raw.replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]+"), "")
+        return joinWrappedLines(noCtrl)
+            .replace(Regex("[\\u3000\\s]+"), " ")
+            .trim()
+    }
+
+    /**
+     * 合并排版折行：日文的换行多半只是「一行放不下」，直接连起来翻译更通顺；
+     * 但英文/数字之间的换行要保留一个空格，否则单词会粘在一起。
+     */
+    private fun joinWrappedLines(raw: String): String {
+        val sb = StringBuilder()
+        val chars = raw.toCharArray()
+        for (i in chars.indices) {
+            val c = chars[i]
+            if (c == '\n' || c == '\r') {
+                val prev = sb.lastOrNull()
+                val next = chars.getOrNull(i + 1)
+                val japaneseWrap = prev != null && next != null && prev.code > 127 && next.code > 127
+                if (!japaneseWrap && sb.isNotEmpty() && sb.last() != ' ') sb.append(' ')
+            } else {
+                sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
+    /** 是否含日文（假名 / 半角片假名 / 汉字）：不含则基本是游戏 UI 的英文数字噪声，直接丢弃。 */
+    private fun hasJapanese(text: String): Boolean = text.any { ch ->
+        val c = ch.code
+        c in 0x3040..0x30FF ||   // 平假名 + 片假名
+            c in 0x4E00..0x9FFF || // 汉字
+            c in 0xFF66..0xFF9D || // 半角片假名
+            ch == '々'
+    }
+
+    /** 长边超过 1920 时等比缩小，减少识别耗时（分辨率过高对日文小字提升有限）。 */
     private fun downscale(source: Bitmap): Bitmap {
         val maxSide = max(source.width, source.height)
-        if (maxSide <= 1600) return source
-        val scale = 1600f / maxSide
+        if (maxSide <= 1920) return source
+        val scale = 1920f / maxSide
         val width = (source.width * scale).toInt().coerceAtLeast(1)
         val height = (source.height * scale).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(source, width, height, true)
     }
 
-    private fun translateText(text: String): String =
-        Tasks.await(translator.translate(text), 10, TimeUnit.SECONDS).trim()
+    /** 翻译一句（带缓存）：同一句只翻一次；结果再做一次中文排版清理。 */
+    private fun translateText(text: String): String {
+        translationCache[text]?.let { return it }
+        val raw = Tasks.await(translator.translate(text), 10, TimeUnit.SECONDS)
+        val result = postProcess(raw)
+        translationCache[text] = result
+        return result
+    }
+
+    /** 译文排版清理：去掉控制字符；中文之间不留空格；压缩多余空白。 */
+    private fun postProcess(raw: String): String {
+        var s = raw.replace(Regex("[\\u0000-\\u001F\\u007F]+"), " ").trim()
+        // 汉字/全角标点之间不保留空格（端侧翻译偶尔会塞空格进来，读起来很别扭）。
+        val cjk = "[\\u4E00-\\u9FFF\\u3000-\\u303F\\uFF00-\\uFFEF]"
+        s = s.replace(Regex("(?<=$cjk) +(?=$cjk)"), "")
+        return s.replace(Regex("[\\u3000\\s]+"), " ").trim()
+    }
 
     /** 一段识别到的文字及其在屏幕上的位置（像素，已从缩放图还原）。 */
     private data class OcrBlock(val text: String, val box: Rect)
@@ -398,6 +472,9 @@ class TranslateService : Service() {
 
         /** 覆盖模式下两次「偷看」原文的最小间隔（毫秒）。 */
         private const val COVER_REFRESH_MS = 1400L
+
+        /** 译文缓存上限（条）。 */
+        private const val CACHE_SIZE = 256
 
         /** 供主界面查询当前是否在翻译 / 是否已暂停。 */
         @Volatile
