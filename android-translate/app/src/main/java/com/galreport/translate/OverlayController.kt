@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -19,6 +20,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.max
+
+/** 识别偶尔漏一帧时，字幕先「挂住」的时长（毫秒）：到点仍没新文字才收起，避免一闪一闪。 */
+private const val HIDE_GRACE_MS = 900L
 
 /** 译文显示方式（可在悬浮菜单里切换）。 */
 enum class DisplayMode(val label: String) {
@@ -63,8 +67,11 @@ class OverlayController(
     /** 用户是否手动拖动过字幕条：拖过之后就不再自动定位，尊重用户自己摆的位置。 */
     private var subtitleAuto = true
 
-    /** 连续多少帧没识别到文字（用于淡出残影，避免旧译文一直挂在屏幕上）。 */
-    private var emptyStreak = 0
+    /** 字幕条最近一次显示的文本：内容没变就完全不动它，杜绝逐帧微抖造成的闪烁。 */
+    private var lastSubtitleText: String? = null
+
+    /** 进入「保留期」后的截止时刻（uptimeMillis）：期间即使没识别到文字也先挂着不隐藏。 */
+    private var hideAtUptime = 0L
 
     /** 覆盖层最近一次渲染的内容签名，内容没变就不重绘，减少闪烁。 */
     private var lastCoverSignature: String? = null
@@ -204,25 +211,35 @@ class OverlayController(
     /** 状态提示（准备中 / 已暂停 等）：固定显示在屏幕底部，与显示模式无关。 */
     fun setStatus(text: String) {
         handler.post {
-            emptyStreak = 0
+            hideAtUptime = 0L
+            lastSubtitleText = null
             lastCoverSignature = null
             coverContainer.visibility = View.GONE
             showSubtitle(text, anchor = null, below = false)
         }
     }
 
-    /** 根据当前显示模式渲染译文。传空列表表示这一帧没识别到文字，连续几帧后自动隐藏，避免残留旧译文。 */
+    /**
+     * 根据当前显示模式渲染译文。传空列表表示这一帧没识别到文字。
+     *
+     * 防闪关键：识别偶尔漏一帧很正常，这时不立刻收起字幕，而是「挂住」HIDE_GRACE_MS 再看，
+     * 避免字幕一收一现地闪；内容没变时也完全不重绘、不挪位。
+     */
     fun render(blocks: List<TranslatedBlock>) {
         handler.post {
             if (blocks.isEmpty()) {
-                emptyStreak++
-                if (emptyStreak >= 3) {
-                    subtitle.visibility = View.GONE
-                    hideCover()
-                }
+                val showing = subtitle.visibility == View.VISIBLE || coverContainer.visibility == View.VISIBLE
+                if (!showing) return@post
+                if (hideAtUptime == 0L) hideAtUptime = SystemClock.uptimeMillis() + HIDE_GRACE_MS
+                if (SystemClock.uptimeMillis() < hideAtUptime) return@post
+                hideAtUptime = 0L
+                lastSubtitleText = null
+                lastCoverSignature = null
+                subtitle.visibility = View.GONE
+                hideCover()
                 return@post
             }
-            emptyStreak = 0
+            hideAtUptime = 0L
             when (mode) {
                 DisplayMode.COVER -> renderCover(blocks)
                 DisplayMode.ABOVE -> {
@@ -334,6 +351,7 @@ class OverlayController(
         }
         btnMode.text = "显示：${mode.label}"
         if (mode != DisplayMode.COVER) hideCover()
+        lastSubtitleText = null   // 显示方式变了，下一帧按新位置重排
         onModeChanged(mode)
     }
 
@@ -341,6 +359,7 @@ class OverlayController(
         fontIndex = (fontIndex + 1) % fontSteps.size
         btnFont.text = "字号 ${subtitleTextSize.toInt()}"
         subtitle.textSize = subtitleTextSize
+        lastSubtitleText = null   // 字号变了，下一帧按新尺寸重排
     }
 
     private fun cycleBg() {
@@ -366,8 +385,12 @@ class OverlayController(
     private fun showSubtitle(text: String, anchor: Int?, below: Boolean) {
         if (text.isBlank()) {
             subtitle.visibility = View.GONE
+            lastSubtitleText = null
             return
         }
+        // 内容一模一样：直接返回，不重设文本、不重新定位。OCR 每帧的几个像素抖动不再引起闪烁。
+        if (subtitle.visibility == View.VISIBLE && text == lastSubtitleText) return
+        lastSubtitleText = text
         subtitle.text = text
         subtitle.visibility = View.VISIBLE
 
@@ -394,7 +417,11 @@ class OverlayController(
 
     private fun renderCover(blocks: List<TranslatedBlock>) {
         subtitle.visibility = View.GONE
-        val signature = blocks.joinToString("|") { "${it.box.left},${it.box.top},${it.box.width()},${it.text}" }
+        lastSubtitleText = null
+        // 位置按 8px 取整后再做签名：OCR 每帧几个像素的抖动不再触发整屏重绘，消除覆盖模式的闪烁。
+        val signature = blocks.joinToString("|") {
+            "${it.box.left / 8},${it.box.top / 8},${it.box.width() / 8},${it.text}"
+        }
         if (signature == lastCoverSignature && coverContainer.visibility == View.VISIBLE) return
         lastCoverSignature = signature
 

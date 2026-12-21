@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -61,6 +62,9 @@ class TranslateService : Service() {
 
     /** 上一帧识别到的原文签名：与这一帧完全相同就跳过翻译与重绘。 */
     private var lastSourceSignature: String? = null
+
+    /** 已写进通知栏的引擎状态，变化时才更新通知，避免频繁打扰。 */
+    private var lastNotifiedEngine: String? = null
 
     /** 原文 → 译文 的 LRU 小缓存：同一句不重复翻译，省电，译文也不会在帧之间来回抖。 */
     private val translationCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
@@ -111,6 +115,8 @@ class TranslateService : Service() {
     private fun startTranslation(resultCode: Int, data: Intent) {
         running = true
         paused = false
+        lastEngine = null
+        lastNotifiedEngine = null
 
         if (overlay == null) {
             overlay = OverlayController(
@@ -200,7 +206,7 @@ class TranslateService : Service() {
                 lastPeekAt = now
 
                 try {
-                    val blocks = recognize(bitmap)
+                    val blocks = filterProminent(recognize(bitmap))
                     val signature = blocks.joinToString("|") { it.text }
                     if (blocks.isNotEmpty() && signature == lastSourceSignature) {
                         // 画面文字没变：不重复翻译、不重绘，既省电又避免译文在帧之间来回跳。
@@ -235,9 +241,10 @@ class TranslateService : Service() {
     private suspend fun peekUncovered(): Bitmap? {
         withContext(Dispatchers.Main) { overlay?.setCoverVisible(false) }
         var frame: Bitmap? = null
-        repeat(3) {
+        // 覆盖层只藏很短的一瞬（约 150ms）就盖回去：既拿到「露出原文」的画面，又尽量减少晃眼。
+        repeat(2) {
             frame?.recycle()
-            delay(70)
+            delay(75)
             frame = grabFrame()
         }
         withContext(Dispatchers.Main) { overlay?.setCoverVisible(true) }
@@ -329,6 +336,19 @@ class TranslateService : Service() {
             .distinctBy { it.text }
     }
 
+    /**
+     * 只保留「主要文字」：以最大文字块的高度为基准，丢掉明显更小的块。
+     *
+     * 游戏旁边常挂着文件窗口、设置菜单、日期这些小字，若一起翻译就会糊出一片无关字幕，
+     * 覆盖模式下更会满屏小黑框乱闪。对白 / 人名这类主要文字的字号明显更大，按高度一筛就能留下。
+     */
+    private fun filterProminent(blocks: List<OcrBlock>): List<OcrBlock> {
+        if (blocks.size <= 1) return blocks
+        val maxHeight = blocks.maxOf { it.box.height() }
+        val threshold = (maxHeight * 0.45f).toInt().coerceAtLeast(1)
+        return blocks.filter { it.box.height() >= threshold }
+    }
+
     /** 去掉控制字符、合并折行、压缩多余空白，避免把不可见字符或断行一起送去翻译。 */
     private fun normalize(raw: String): String {
         val noCtrl = raw.replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]+"), "")
@@ -399,14 +419,33 @@ class TranslateService : Service() {
     private suspend fun translateText(text: String): String {
         translationCache[text]?.let { return it }
         val online = runCatching { OnlineTranslator.translate(this, text) }.getOrNull()
-        val raw = if (!online.isNullOrBlank()) {
-            online
+        val usedOnline = !online.isNullOrBlank()
+        val raw = if (usedOnline) {
+            online!!
         } else {
             runCatching { Tasks.await(translator.translate(text), 10, TimeUnit.SECONDS) }.getOrDefault("")
         }
+        markEngine(usedOnline)
         val result = postProcess(raw)
         if (result.isNotBlank()) translationCache[text] = result
         return result
+    }
+
+    /**
+     * 记录「最近一次实际用的是在线还是离线」，并同步到通知栏。
+     * 这样用户拉下通知栏就能一眼看出在线翻译有没有真正生效，不用猜。
+     */
+    private fun markEngine(onlineOk: Boolean) {
+        val label = when {
+            onlineOk -> "在线翻译生效"
+            OnlineTranslator.isEnabled(this) -> "在线翻译没成功 · 已回退离线"
+            else -> "离线翻译（未开启在线）"
+        }
+        lastEngine = label
+        if (label != lastNotifiedEngine) {
+            lastNotifiedEngine = label
+            runCatching { NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification()) }
+        }
     }
 
     /** 译文是否含中文（汉字）：用来挡掉「原文其实不是日文」的误翻（界面字样被翻成一串乱码英文时丢弃）。 */
@@ -427,6 +466,7 @@ class TranslateService : Service() {
     override fun onDestroy() {
         running = false
         paused = false
+        lastEngine = null
         captureJob?.cancel()
         captureJob = null
 
@@ -486,7 +526,7 @@ class TranslateService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("实时翻译运行中")
-            .setContentText("画面文字正在实时翻译成中文")
+            .setContentText(lastEngine ?: "画面文字正在实时翻译成中文")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setOngoing(true)
             .setContentIntent(pendingIntent)
@@ -502,8 +542,8 @@ class TranslateService : Service() {
         private const val CHANNEL_ID = "gal_translate"
         private const val NOTIF_ID = 1
 
-        /** 覆盖模式下两次「偷看」原文的最小间隔（毫秒）。 */
-        private const val COVER_REFRESH_MS = 1400L
+        /** 覆盖模式下两次「偷看」原文的最小间隔（毫秒）：拉长一点，减少「露原文」的晃眼次数。 */
+        private const val COVER_REFRESH_MS = 2200L
 
         /** 译文缓存上限（条）。 */
         private const val CACHE_SIZE = 256
@@ -513,5 +553,9 @@ class TranslateService : Service() {
         var running = false
         @Volatile
         var paused = false
+
+        /** 最近一次实际使用的翻译引擎（在线 / 离线），供主界面与通知栏展示「在线翻译到底有没有生效」。 */
+        @Volatile
+        var lastEngine: String? = null
     }
 }
