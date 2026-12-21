@@ -47,7 +47,7 @@
 - **报名记录**：查看本页的全部报名明细；
 - **本页设置**：改本页标题、图标、正文，并开启「数据填报表」；
 - **字体设置**：本页字体与字号；
-- **本页文案**：把本页的术语换成你想要的说法（例如把「部落」改成「galgame记录」），只影响本页；
+- **本页文案**：把本页的术语换成你想要的说法（例如把「部落」改成「游戏记录」），只影响本页；
 - **本页段位管理 / 本页本数管理**：维护本页可选的段位、本数选项；
 - **本页新增部落 / 本页微信群导入**：维护本页部落列表，或从微信群文本批量导入；
 - **报名绑定**：查看 / 调整本页报名与部落的归属关系；
@@ -57,6 +57,21 @@
 - **联赛倒计时 / 部落战状态**：在本页开关这两个功能卡片。
 
 每个页面彼此完全独立：你的段位、本数、部落、文案、字体、时区都只在你的页面里生效，不会改动主界面，也不影响别人的页面。
+
+## 游戏库：把手机里的游戏汇总到网页上标注
+
+本站内置一个「游戏库」，可以把多台手机 / 平板上的游戏**整库清单**汇总到网页上，集中查看与标注；没有采集 App 也能手动录入。
+
+- **设备上报**：每台设备一个上报令牌（`#R-` 开头）。在「设备管理」里可改名、停用 / 删除，并指定「这台设备的游戏库归属哪个页面」；绑定到某页面后，只有该页面的管理者与你本人能看到。
+- **多标签标注**：一条游戏可**同时打多个标签**（在玩 / 已通关 / 已卸载 / 已删除），并可写评分、备注、评价，还能**按标签筛选**查看。这些标注只保存在网站，手机下次上报**不会覆盖**。
+- **封面（三级优先级，逐级回落）**：
+  1. **网页手动挑的封面**（最高优先级）：点某条游戏的「搜封面」，从多个公开来源（Steam、Bangumi、VNDB、未萌 等）按名字搜索，挑一张即可，不会被上报同步冲掉；
+  2. **手机上报的封面**：采集端自动匹配的封面；
+  3. **网站自动补的封面**（最低优先级）：点「自动补全封面」，或打开「进库自动补」开关后每次进库自动跑——只给**还没有封面**的游戏，从各来源**同时搜索**，按**名字相似度 + 图片分辨率 + 来源可信度**挑出最优的一张；它只填空位，**绝不覆盖**上面两种封面。
+- **手动添加游戏**：没有采集 App 也能用，直接在网页上录入游戏名、标签、封面等。
+- **移除条目**：扫描错误 / 不是游戏的条目可以「移除」（软删除，不会被下次上报复原），需要时可随时恢复。
+
+> 页面管理者只能看 / 管**自己名下页面**的游戏库（含「自动补全封面」）；跨页面的设备管理与全站汇总只对站点所有者开放。
 
 ## 你可能这样搜到它（关键词）
 
@@ -98,7 +113,7 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒部署者。
 每次清理还会顺带删除**已过期的部署者会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
 
-首次部署新数据库时，按 `0001` ~ `0013` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
+首次部署新数据库时，按 `0001` ~ `0019` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
 
 1. [migrations/0002_storage_and_limits.sql](migrations/0002_storage_and_limits.sql)：创建 `device_tokens`（设备令牌签发登记）与 `rate_limits`（报名 / 取令牌的 IP 限速）并回填旧报名已绑定令牌。
 2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的部署者会话令牌。
@@ -108,10 +123,16 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 6. [migrations/0007_page_password_and_ban.sql](migrations/0007_page_password_and_ban.sql)：为 `custom_pages` 增加页面访问密码字段，并为 `managers` 增加相关字段（依赖 `0005`、`0006`）。
 7. [migrations/0008_page_ranks.sql](migrations/0008_page_ranks.sql) / [0009_page_th_options.sql](migrations/0009_page_th_options.sql) / [0010_page_clans.sql](migrations/0010_page_clans.sql)：让每个自定义页面拥有独立的段位 / 本数 / 部落。
 8. [migrations/0011_page_custom_font.sql](migrations/0011_page_custom_font.sql)：为 `custom_pages` 增加本页字体字段（`font_family` / `font_scale`），供创建页面后自定义本页字体。
-9. [migrations/0012_page_texts.sql](migrations/0012_page_texts.sql)：为 `custom_pages` 增加本页文案字段（`texts`），供按页自定义术语 / 文字（如把「部落」改成「galgame记录」），未覆盖的键回落全站与默认文案。
+9. [migrations/0012_page_texts.sql](migrations/0012_page_texts.sql)：为 `custom_pages` 增加本页文案字段（`texts`），供按页自定义术语 / 文字（如把「部落」改成「游戏记录」），未覆盖的键回落全站与默认文案。
 10. [migrations/0013_page_timezone_modules.sql](migrations/0013_page_timezone_modules.sql)：为 `custom_pages` 增加本页时区字段（`timezone`，留空跟随站点）与功能模块字段（`modules`，支持 `{"league":true,"war":true}`，默认关闭）。
+11. [migrations/0014_report.sql](migrations/0014_report.sql)：创建设备上报相关表（`report_devices` / `report_games` / `report_events`），把多台设备的游戏库汇总到本站。
+12. [migrations/0015_report_library.sql](migrations/0015_report_library.sql)：为设备增加归属页面字段（`page_id`），并为游戏增加人工标注列（状态 / 备注 / 评价 / 评分）。
+13. [migrations/0016_report_game_hidden.sql](migrations/0016_report_game_hidden.sql)：为游戏增加软删除标记（`hidden`），用于移除扫描错误 / 不是游戏的条目。
+14. [migrations/0017_report_game_cover.sql](migrations/0017_report_game_cover.sql)：为游戏增加「网页手动挑的封面」字段（`cover_override`），优先级高于手机上报的封面。
+15. [migrations/0018_report_game_tags.sql](migrations/0018_report_game_tags.sql)：把游戏的单值状态升级为多标签（`tags`，一条游戏可同时打多个标签）。
+16. [migrations/0019_report_game_cover_auto.sql](migrations/0019_report_game_cover_auto.sql)：为游戏增加「网站自动补的封面」字段（`cover_auto`），优先级最低、只填空位。
 
-> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0013` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
+> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0019` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
 
 可在 D1 控制台 **Console** 粘贴 SQL 执行，或在首次部署时运行：
 
@@ -129,6 +150,12 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0010_page_clan
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0011_page_custom_font.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0012_page_texts.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0013_page_timezone_modules.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0014_report.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0015_report_library.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0016_report_game_hidden.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0017_report_game_cover.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0018_report_game_tags.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0019_report_game_cover_auto.sql
 ```
 
 每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**未执行 `0002` 时，令牌登记与 IP 限流会降级放行**，因此不要把代码中的限流视为已生效，直到确认迁移完成。

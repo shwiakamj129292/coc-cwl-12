@@ -3256,7 +3256,7 @@
                 const autoBadge = g.coverAuto ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40" title="网站自动搜到的封面；可点旁边按钮换一张或恢复">自动封面</span>' : '';
                 const removeBtn = g.hidden
                     ? `<button type="button" onclick="setReportGameHidden('${escapeQuotes(g.id)}',false)" class="text-[11px] text-emerald-300 hover:text-emerald-200 px-2 py-1 rounded-lg border border-emerald-600/40" title="恢复显示"><i class="fa-solid fa-rotate-left"></i></button>`
-                    : `<button type="button" onclick="removeReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg border border-rose-600/40" title="移除（不是 galgame / 扫描错误）"><i class="fa-solid fa-trash-can"></i></button>`;
+                    : `<button type="button" onclick="removeReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg border border-rose-600/40" title="移除（不是游戏 / 扫描错误）"><i class="fa-solid fa-trash-can"></i></button>`;
                 return `<div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2${g.hidden ? ' opacity-70' : ''}">
                     <div class="flex items-start gap-3">
                         ${cover}
@@ -3276,9 +3276,9 @@
                 </div>`;
             }).join('');
         }
-        // 移除（隐藏）一条不是 galgame / 扫描错误的条目；隐藏标记不会被上报同步覆盖。
+        // 移除（隐藏）一条不是游戏 / 扫描错误的条目；隐藏标记不会被上报同步覆盖。
         function removeReportGame(id, title) {
-            if (!window.confirm('确定把「' + title + '」从游戏库移除？\n\n适用于扫描错误 / 不是 galgame 的条目。移除后不会随下次上报又出现，勾选「显示已移除」可随时恢复。')) return;
+            if (!window.confirm('确定把「' + title + '」从游戏库移除？\n\n适用于扫描错误 / 不是游戏的条目。移除后不会随下次上报又出现，勾选「显示已移除」可随时恢复。')) return;
             setReportGameHidden(id, true);
         }
         async function setReportGameHidden(id, hidden) {
