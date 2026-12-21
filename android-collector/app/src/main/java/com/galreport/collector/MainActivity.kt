@@ -57,9 +57,21 @@ class MainActivity : AppCompatActivity() {
             savePrefs()
             startActivity(Intent(this, LogActivity::class.java))
         }
+        findViewById<Button>(R.id.btnPickApps).setOnClickListener {
+            savePrefs()
+            startActivity(Intent(this, AppPickerActivity::class.java))
+        }
 
         ensurePermissions()
         tvStatus.text = prefs.lastStatus.ifBlank { "尚未上报。填写配置后点「立即扫描并上报」。" }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val n = prefs.selectedAppPackages.size
+        findViewById<Button>(R.id.btnPickApps).text =
+            if (n == 0) getString(R.string.btn_pick_apps)
+            else getString(R.string.btn_pick_apps) + "（已选 $n）"
     }
 
     private fun bindViews() {

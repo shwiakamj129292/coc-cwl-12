@@ -19,7 +19,7 @@ object GameCollector {
             }
         }
         if (prefs.scanApps) {
-            for (g in AppScanner.scan(context, prefs.keywords, prefs.onlyGameApps)) {
+            for (g in AppScanner.scan(context, prefs.keywords, prefs.onlyGameApps, prefs.selectedAppPackages)) {
                 byKey[g.key] = g
             }
         }

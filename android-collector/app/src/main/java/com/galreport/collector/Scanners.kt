@@ -136,7 +136,16 @@ object AppScanner {
         "com.hikari", "com.mtool", "ru.iiec", "com.aeris", "com.winlator"
     )
 
-    fun scan(context: Context, keywords: List<String>, onlyGames: Boolean): List<GameEntry> {
+    /**
+     * @param selected 用户在「选择要记录的 App」里勾选的包名集合。
+     *   非空 → 只录入勾选的 App（无视默认识别规则）；为空 → 按默认规则（已知模拟器 / 游戏分类 / 关键词）自动识别。
+     */
+    fun scan(
+        context: Context,
+        keywords: List<String>,
+        onlyGames: Boolean,
+        selected: Set<String>
+    ): List<GameEntry> {
         val pm = context.packageManager
         val result = ArrayList<GameEntry>()
         val apps = try {
@@ -145,6 +154,7 @@ object AppScanner {
             emptyList()
         }
         val self = context.packageName
+        val manual = selected.isNotEmpty()
         for (ai in apps) {
             if (ai.packageName == self) continue
             val label = try {
@@ -152,14 +162,19 @@ object AppScanner {
             } catch (_: Exception) {
                 ai.packageName
             }
-            val isSystem = (ai.flags and
-                (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
-            val knownRuntime = KNOWN_PREFIXES.any { ai.packageName.startsWith(it) }
-            val keywordHit = keywords.any { it.isNotBlank() && label.contains(it, ignoreCase = true) }
-            val declaredGame = ai.category == ApplicationInfo.CATEGORY_GAME
-            val looksGame = knownRuntime || keywordHit || declaredGame
-            if (onlyGames && !looksGame) continue
-            if (isSystem && !looksGame) continue
+            if (manual) {
+                // 只录入用户勾选的包名，其余一律不报。
+                if (!selected.contains(ai.packageName)) continue
+            } else {
+                val isSystem = (ai.flags and
+                    (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+                val knownRuntime = KNOWN_PREFIXES.any { ai.packageName.startsWith(it) }
+                val keywordHit = keywords.any { it.isNotBlank() && label.contains(it, ignoreCase = true) }
+                val declaredGame = ai.category == ApplicationInfo.CATEGORY_GAME
+                val looksGame = knownRuntime || keywordHit || declaredGame
+                if (onlyGames && !looksGame) continue
+                if (isSystem && !looksGame) continue
+            }
             result.add(
                 GameEntry(
                     key = "app:" + ai.packageName,

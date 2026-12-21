@@ -111,6 +111,12 @@
             android:layout_height="wrap_content"
             android:text="@string/cb_only_game_apps" />
 
+        <Button
+            android:id="@+id/btnPickApps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_pick_apps" />
+
         <CheckBox
             android:id="@+id/cbLookupCover"
             android:layout_width="match_parent"

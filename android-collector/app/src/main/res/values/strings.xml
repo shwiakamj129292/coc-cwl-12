@@ -28,4 +28,12 @@
     <string name="btn_ignore_battery">加入电池优化白名单（推荐）</string>
     <string name="btn_clear_log">清空运行记录</string>
     <string name="btn_back">返回</string>
+
+    <string name="btn_pick_apps">选择要记录的 App</string>
+    <string name="picker_title">选择要记录的 App</string>
+    <string name="picker_hint">勾选哪些应用，就只录入哪些；不勾选任何应用时，按默认规则（游戏分类 / 常见模拟器 / 关键词）自动识别。</string>
+    <string name="picker_search_hint">搜索应用名 / 包名</string>
+    <string name="picker_select_all">全选（当前列表）</string>
+    <string name="picker_clear">清空勾选</string>
+    <string name="picker_save">保存勾选</string>
 </resources>

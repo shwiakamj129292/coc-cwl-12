@@ -61,6 +61,11 @@ class Prefs(context: Context) {
         get() = splitComma(sp.getString(K_KEYWORDS, "") ?: "")
         set(v) { sp.edit().putString(K_KEYWORDS, v.joinToString(",")).apply() }
 
+    /** 用户手动勾选、要录入的 App 包名集合；为空表示按默认规则自动识别。 */
+    var selectedAppPackages: Set<String>
+        get() = sp.getStringSet(K_SELECTED_APPS, emptySet()) ?: emptySet()
+        set(v) { sp.edit().putStringSet(K_SELECTED_APPS, v).apply() }
+
     var lastStatus: String
         get() = sp.getString(K_LAST_STATUS, "") ?: ""
         set(v) { sp.edit().putString(K_LAST_STATUS, v).apply() }
@@ -115,6 +120,7 @@ class Prefs(context: Context) {
         private const val K_GAME_DIRS = "gameDirs"
         private const val K_DOWNLOAD_DIRS = "downloadDirs"
         private const val K_KEYWORDS = "keywords"
+        private const val K_SELECTED_APPS = "selectedAppPackages"
         private const val K_LAST_STATUS = "lastStatus"
         private const val K_LAST_SYNC = "lastSyncAt"
         private const val K_COVER_CACHE = "coverCache"
