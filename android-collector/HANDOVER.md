@@ -92,6 +92,27 @@
 
 ---
 
+## 接手须知 · 环境与提交流程（重要）
+
+本仓库无 git 身份配置，且沙箱无 Android SDK，按下面做才能直接提交：
+
+- **提交**：`git config user.*` 为空，提交时必须带环境变量，否则 commit 失败：
+  ```bash
+  GIT_AUTHOR_NAME=shwiakamj129292 GIT_AUTHOR_EMAIL=arnold20030921@gmail.com \
+  GIT_COMMITTER_NAME=shwiakamj129292 GIT_COMMITTER_EMAIL=arnold20030921@gmail.com \
+  git commit -m "..."
+  ```
+- **提 PR / 合并**（`gh` 登录的是 GitHub App 集成令牌：**能推分支、开 PR、合并，但不能 fork**）：
+  ```bash
+  git push -u origin <分支>
+  gh pr create --head <分支> --base main --title "..." --body "..."   # 必须带 --head
+  gh pr merge <PR号> --merge --delete-branch
+  git checkout main && git pull --ff-only
+  ```
+- **部署**：合并进 `main` 会触发 Cloudflare 自动部署；站点只用 `dist/`，`android-collector/` 不参与部署。
+- **本地限制**：沙箱**无 Android SDK**，`android-collector/` 不能在这里出 APK（要自己用 Android Studio 打开工程 `./gradlew assembleDebug`）。
+- **测试**：`npm test` 应 42 条全过（含设备上报用例）。`npm run build` 在沙箱会因缺 `node_modules`（`@fortawesome/...`）报 ENOENT，属既有现象，与本次改动无关。
+
 ## 快速验证 / 接手入口
 
 - 跑测试：`npm test`（应 42 条全过，其中包含设备上报用例）。
