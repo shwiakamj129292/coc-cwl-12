@@ -1117,6 +1117,7 @@
                 <select id="report-lib-device" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
                 <select id="report-lib-status" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
                 <input id="report-lib-q" type="text" placeholder="搜索游戏名…" onkeydown="if(event.key==='Enter'){event.preventDefault();loadReportLibrary();}" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[140px]">
+                <label class="flex items-center gap-1 text-slate-300 cursor-pointer select-none" title="显示被「移除」的条目，可在此恢复"><input id="report-lib-show-hidden" type="checkbox" onchange="loadReportLibrary()" class="accent-rose-500"> 显示已移除</label>
                 <button onclick="loadReportLibrary()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
             </div>
             <div id="report-library-list" class="overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 text-sm">
@@ -1125,6 +1126,15 @@
             <div class="flex justify-end pt-1 border-t border-slate-800">
                 <button type="button" onclick="closeReportLibraryModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Cover Lightbox（点封面看大图） -->
+    <div id="cover-lightbox" class="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-[95] hidden flex items-center justify-center p-4" onclick="closeCoverLightbox()">
+        <div class="text-center space-y-2">
+            <img id="cover-lightbox-img" src="" alt="" class="max-h-[80vh] max-w-[90vw] object-contain rounded-xl shadow-2xl border border-slate-700 mx-auto bg-slate-900">
+            <div id="cover-lightbox-title" class="text-sm text-slate-200 font-semibold"></div>
+            <div class="text-[11px] text-slate-500">点任意处关闭（Esc）</div>
         </div>
     </div>
 
@@ -2851,6 +2861,8 @@
             st.innerHTML = '<option value="">全部状态</option>' + Object.keys(REPORT_STATUS_LABELS).filter(k => k).map(v =>
                 `<option value="${escapeAttr(v)}">${escapeHtml(REPORT_STATUS_LABELS[v])}</option>`).join('');
             document.getElementById('report-lib-q').value = '';
+            const showHiddenBox = document.getElementById('report-lib-show-hidden');
+            if (showHiddenBox) showHiddenBox.checked = false;
             reportFillDeviceFilter();
             modal.classList.remove('hidden');
             loadReportLibrary();
@@ -2877,6 +2889,7 @@
             const deviceId = document.getElementById('report-lib-device').value;
             const status = document.getElementById('report-lib-status').value;
             const q = (document.getElementById('report-lib-q').value || '').trim();
+            const showHidden = !!(document.getElementById('report-lib-show-hidden') && document.getElementById('report-lib-show-hidden').checked);
             if (!isSiteOperator() && !pageId) {
                 list.innerHTML = '<p class="text-xs text-rose-400">请先选择要查看的页面。</p>';
                 return;
@@ -2886,6 +2899,7 @@
             if (deviceId) qs.push('device=' + encodeURIComponent(deviceId));
             if (status) qs.push('status=' + encodeURIComponent(status));
             if (q) qs.push('q=' + encodeURIComponent(q));
+            if (showHidden) qs.push('hidden=1');
             list.innerHTML = '<p class="text-xs text-slate-500">加载中...</p>';
             try {
                 const data = await api('/api/report/games' + (qs.length ? '?' + qs.join('&') : ''), { auth: true });
@@ -2894,32 +2908,97 @@
                 list.innerHTML = `<p class="text-xs text-rose-400">加载失败：${escapeHtml((e.data && e.data.error) || e.message)}</p>`;
             }
         }
+        // —— 封面 / 位置：外链封面经本站代理（过 CSP + 防防盗链），点开可看大图 ——
+        function reportCoverSrc(url) {
+            const s = String(url || '').trim();
+            if (!s) return '';
+            if (s.startsWith('/') || s.startsWith(location.origin)) return s;
+            return '/api/report/cover?u=' + encodeURIComponent(s);
+        }
+        // 游戏 key（App 生成）→ 人类可读的「在哪个文件 / 目录」。
+        function reportGamePath(key) {
+            const m = /^(archive|emulator|apkfile|apk|app):(.*)$/.exec(String(key || ''));
+            return m ? m[2] : String(key || '');
+        }
+        function reportGamePathLabel(key) {
+            const s = String(key || '');
+            if (s.startsWith('archive:')) return '压缩包';
+            if (s.startsWith('emulator:')) return '游戏目录';
+            if (s.startsWith('apkfile:')) return '安装包';
+            if (s.startsWith('apk:') || s.startsWith('app:')) return '包名';
+            return '位置';
+        }
+        function openCoverLightbox(src, title) {
+            if (!src) return;
+            const box = document.getElementById('cover-lightbox');
+            const img = document.getElementById('cover-lightbox-img');
+            const cap = document.getElementById('cover-lightbox-title');
+            if (!box || !img) return;
+            img.src = src;
+            img.alt = title || '';
+            if (cap) cap.textContent = title || '';
+            box.classList.remove('hidden');
+        }
+        function closeCoverLightbox() {
+            const box = document.getElementById('cover-lightbox');
+            const img = document.getElementById('cover-lightbox-img');
+            if (img) img.src = '';
+            if (box) box.classList.add('hidden');
+        }
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeCoverLightbox(); });
+
         function renderReportLibrary(games) {
             const list = document.getElementById('report-library-list');
             if (!list) return;
             if (!games.length) { list.innerHTML = '<p class="text-xs text-slate-500">没有符合条件的游戏。</p>'; return; }
             list.innerHTML = games.map(g => {
-                const cover = g.coverUrl
-                    ? `<img src="${escapeAttr(g.coverUrl)}" alt="" class="w-10 h-14 object-cover rounded border border-slate-700 shrink-0">`
-                    : `<div class="w-10 h-14 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0"><i class="fa-solid fa-gamepad"></i></div>`;
+                const coverSrc = reportCoverSrc(g.coverUrl);
+                const cover = coverSrc
+                    ? `<img src="${escapeAttr(coverSrc)}" alt="" loading="lazy" onclick="openCoverLightbox(this.src,'${escapeQuotes(g.title)}')" class="w-10 h-14 object-cover rounded border border-slate-700 shrink-0 cursor-zoom-in hover:border-sky-500 transition">`
+                    : `<div class="w-10 h-14 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0" title="没有封面"><i class="fa-solid fa-gamepad"></i></div>`;
                 const sub = [REPORT_SOURCE_LABELS[g.source] || g.source || '未知来源', g.engine || '', g.deviceName || '', g.installed ? '已安装' : '未安装']
                     .filter(Boolean).map(escapeHtml).join(' · ');
-                return `<div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2">
+                const path = reportGamePath(g.key);
+                const pathHtml = path
+                    ? `<div class="text-[11px] text-slate-500 truncate mt-0.5" title="${escapeAttr(path)}"><i class="fa-regular fa-folder-open"></i> ${escapeHtml(reportGamePathLabel(g.key))}：<span class="text-slate-400">${escapeHtml(path)}</span> <button type="button" onclick="reportCopy('${escapeQuotes(path)}')" class="text-slate-500 hover:text-sky-400" title="复制路径"><i class="fa-regular fa-copy"></i></button></div>`
+                    : '';
+                const hiddenBadge = g.hidden ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">已移除</span>' : '';
+                const removeBtn = g.hidden
+                    ? `<button type="button" onclick="setReportGameHidden('${escapeQuotes(g.id)}',false)" class="text-[11px] text-emerald-300 hover:text-emerald-200 px-2 py-1 rounded-lg border border-emerald-600/40" title="恢复显示"><i class="fa-solid fa-rotate-left"></i></button>`
+                    : `<button type="button" onclick="removeReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg border border-rose-600/40" title="移除（不是 galgame / 扫描错误）"><i class="fa-solid fa-trash-can"></i></button>`;
+                return `<div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2${g.hidden ? ' opacity-70' : ''}">
                     <div class="flex items-start gap-3">
                         ${cover}
                         <div class="min-w-0 flex-1">
-                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)}</div>
+                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)} ${hiddenBadge}</div>
                             <div class="text-[11px] text-slate-400 truncate">${sub} · <span class="text-slate-500">${escapeHtml(reportPageTitle(g.pageId))}</span></div>
+                            ${pathHtml}
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
                             <select onchange="saveReportGame('${escapeQuotes(g.id)}','status',this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${reportStatusOptionsHtml(g.status)}</select>
                             <select onchange="saveReportGame('${escapeQuotes(g.id)}','rating',this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${reportRatingOptionsHtml(g.rating)}</select>
+                            ${removeBtn}
                         </div>
                     </div>
                     <input type="text" maxlength="300" value="${escapeAttr(g.note || '')}" placeholder="备注（如：通关时间 / 版本 / 下载来源）" onchange="saveReportGame('${escapeQuotes(g.id)}','note',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
                     <textarea rows="2" maxlength="2000" placeholder="评价 / 感想…" onchange="saveReportGame('${escapeQuotes(g.id)}','review',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 resize-y">${escapeHtml(g.review || '')}</textarea>
                 </div>`;
             }).join('');
+        }
+        // 移除（隐藏）一条不是 galgame / 扫描错误的条目；隐藏标记不会被上报同步覆盖。
+        function removeReportGame(id, title) {
+            if (!window.confirm('确定把「' + title + '」从游戏库移除？\n\n适用于扫描错误 / 不是 galgame 的条目。移除后不会随下次上报又出现，勾选「显示已移除」可随时恢复。')) return;
+            setReportGameHidden(id, true);
+        }
+        async function setReportGameHidden(id, hidden) {
+            try {
+                if (hidden) await api('/api/report/games/' + encodeURIComponent(id), { method: 'DELETE', auth: true });
+                else await api('/api/report/games/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { hidden: false } });
+                reportLibPageCache = {};
+                loadReportLibrary();
+            } catch (e) {
+                alert((hidden ? '移除失败：' : '恢复失败：') + ((e.data && e.data.error) || e.message));
+            }
         }
         async function saveReportGame(id, field, value) {
             const body = {};
@@ -2962,9 +3041,10 @@
                 return;
             }
             const cards = games.map(g => {
-                const cover = g.coverUrl
-                    ? `<img src="${escapeAttr(g.coverUrl)}" alt="" class="w-9 h-12 object-cover rounded border border-slate-700 shrink-0">`
-                    : `<div class="w-9 h-12 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0"><i class="fa-solid fa-gamepad text-xs"></i></div>`;
+                const coverSrc = reportCoverSrc(g.coverUrl);
+                const cover = coverSrc
+                    ? `<img src="${escapeAttr(coverSrc)}" alt="" loading="lazy" onclick="openCoverLightbox(this.src,'${escapeQuotes(g.title)}')" class="w-9 h-12 object-cover rounded border border-slate-700 shrink-0 cursor-zoom-in hover:border-sky-500 transition">`
+                    : `<div class="w-9 h-12 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0" title="没有封面"><i class="fa-solid fa-gamepad text-xs"></i></div>`;
                 const badges = [];
                 const stMap = { playing: ['在玩', 'emerald'], cleared: ['已通关', 'sky'], uninstalled: ['已卸载', 'amber'], deleted: ['已删除', 'rose'] };
                 if (stMap[g.status]) badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-${stMap[g.status][1]}-500/20 text-${stMap[g.status][1]}-300 border border-${stMap[g.status][1]}-500/40">${stMap[g.status][0]}</span>`);
@@ -2980,6 +3060,7 @@
                             ${badges.join('')}
                         </div>
                         <div class="text-[10px] text-slate-500">${escapeHtml(REPORT_SOURCE_LABELS[g.source] || g.source || '')}${g.engine ? ' · ' + escapeHtml(g.engine) : ''}</div>
+                        ${reportGamePath(g.key) ? `<div class="text-[10px] text-slate-500 truncate" title="${escapeAttr(reportGamePath(g.key))}"><i class="fa-regular fa-folder-open"></i> ${escapeHtml(reportGamePath(g.key))}</div>` : ''}
                         ${note}${review}
                     </div>
                 </div>`;

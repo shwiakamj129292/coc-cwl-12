@@ -128,6 +128,8 @@ const MAX_REPORT_GAMES = 5000;
 const REPORT_GAME_STATUSES = new Set(["", "playing", "cleared", "uninstalled", "deleted"]);
 const MAX_REPORT_NOTE = 300;
 const MAX_REPORT_REVIEW = 2000;
+// 封面图代理白名单：只允许抓取这些已知图床（VNDB / Bangumi），避免变成任意 URL 的开放代理。
+const REPORT_COVER_HOSTS = new Set(["t.vndb.org", "lain.bgm.tv", "img.bgm.tv", "bgm.tv", "api.bgm.tv"]);
 
 // 异常大数据使用告警阈值（用于通知站点所有者）
 const ALERT_ENTRIES_24H = 200;   // 24 小时内新增报名超过该值 → 疑似异常刷量
@@ -321,7 +323,7 @@ const SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS report_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, page_id TEXT NOT NULL DEFAULT 'main', created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_devices_token ON report_devices(token)",
   // status/note/review/rating 为人工标注（网页上填），上报同步不会覆盖它们。
-  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_games_device_key ON report_games(device_id, game_key)",
   "CREATE INDEX IF NOT EXISTS idx_report_games_device ON report_games(device_id, installed)",
   "CREATE TABLE IF NOT EXISTS report_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')",
@@ -367,7 +369,9 @@ async function ensureSchema(db) {
     "ALTER TABLE report_games ADD COLUMN status TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE report_games ADD COLUMN note TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE report_games ADD COLUMN review TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE report_games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0"
+    "ALTER TABLE report_games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0",
+    // 移除（隐藏）扫描错误的条目（0016）：上报同步不覆盖隐藏标记，移除后不会又被加回来。
+    "ALTER TABLE report_games ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0"
   ];
   for (const sql of columnMigrations) {
     try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
@@ -470,6 +474,7 @@ function mapReportGame(row) {
     playtimeMs: row.playtime_ms,
     lastPlayedAt: row.last_played_at,
     // 人工标注（网页上维护，上报同步不覆盖）。
+    hidden: !!row.hidden,
     status: row.status || "",
     note: row.note || "",
     review: row.review || "",
@@ -607,9 +612,11 @@ async function reportListGames(db, url) {
   const pageId = url.searchParams.get("page") || "";
   const status = url.searchParams.get("status") || "";
   const installedOnly = url.searchParams.get("installed") === "1";
+  // 默认不显示被「移除（隐藏）」的条目；hidden=1 时只显示被移除的，便于恢复。
+  const showHidden = url.searchParams.get("hidden") === "1";
   const q = (url.searchParams.get("q") || "").trim();
-  let sql = "SELECT g.*, d.name AS device_name, d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE 1 = 1";
-  const values = [];
+  let sql = "SELECT g.*, d.name AS device_name, d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE g.hidden = ?";
+  const values = [showHidden ? 1 : 0];
   if (deviceId) { sql += " AND g.device_id = ?"; values.push(deviceId); }
   if (pageId) { sql += " AND d.page_id = ?"; values.push(pageId); }
   if (status && REPORT_GAME_STATUSES.has(status)) { sql += " AND g.status = ?"; values.push(status); }
@@ -645,11 +652,52 @@ async function reportGameUpdate(db, request, gameId) {
     const rating = Math.max(0, Math.min(10, Math.floor(num(body.rating))));
     sets.push("rating = ?"); values.push(rating);
   }
+  // 是否「移除（隐藏）」：隐藏后不再显示，且上报同步也不会把它重新加回来；可再次传 false 恢复。
+  if (typeof body.hidden === "boolean") {
+    sets.push("hidden = ?"); values.push(body.hidden ? 1 : 0);
+  }
   if (!sets.length) return json({ error: "没有可更新的字段" }, 400);
   sets.push("updated_at = ?"); values.push(Date.now());
   values.push(gameId);
   await stmt(db, `UPDATE report_games SET ${sets.join(", ")} WHERE id = ?`, ...values).run();
   return json({ ok: true, gameId, pageId: row.page_id || MAIN_PAGE_ID });
+}
+
+// 移除一条「扫描错误 / 不是 galgame」的游戏：软删除（hidden=1）。
+// 不物理删除，是因为整库上报会重新写入——隐藏标记不会被同步覆盖，所以移除后不会又冒出来。
+async function reportGameDelete(db, gameId) {
+  const row = await first(db, "SELECT g.id AS id, d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE g.id = ?", gameId);
+  if (!row) return json({ error: "游戏不存在" }, 404);
+  await stmt(db, "UPDATE report_games SET hidden = 1, updated_at = ? WHERE id = ?", Date.now(), gameId).run();
+  return json({ ok: true, gameId, hidden: true });
+}
+
+// 封面图代理：把 VNDB / Bangumi 的外链图片经本站同源转发，
+// 避开图床防盗链，也让它符合页面 CSP（img-src 'self'）。仅放行白名单图床。
+async function reportCoverProxy(request) {
+  const raw = new URL(request.url).searchParams.get("u") || "";
+  let target;
+  try { target = new URL(raw); } catch (error) { return json({ error: "非法的图片地址" }, 400); }
+  if (target.protocol !== "https:" || !REPORT_COVER_HOSTS.has(target.hostname)) {
+    return json({ error: "不允许的图片地址" }, 403);
+  }
+  let upstream;
+  try {
+    upstream = await fetch(target.toString(), {
+      headers: { "User-Agent": "GalCollector/1.0 (cover proxy)", "Accept": "image/*" }
+    });
+  } catch (error) {
+    return json({ error: "图片获取失败" }, 502);
+  }
+  if (!upstream.ok) return json({ error: "图片获取失败" }, 502);
+  const type = upstream.headers.get("content-type") || "image/jpeg";
+  if (!/^image\//i.test(type)) return json({ error: "非图片内容" }, 415);
+  const headers = new Headers();
+  headers.set("Content-Type", type);
+  headers.set("Cache-Control", "public, max-age=604800, immutable");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  return new Response(upstream.body, { status: 200, headers });
 }
 
 // 设备端（持有 #R- 令牌）读取 / 修改「我的游戏库归属哪个页面」。
@@ -3307,6 +3355,7 @@ async function handle(request, env) {
   const reportGameMatch = /^\/api\/report\/games\/([^/]+)$/.exec(path);
   const isReportRoute = path === "/api/report/sync" || path === "/api/report/games" || !!reportGameMatch
     || path === "/api/report/events" || path === "/api/report/pages"
+    || path === "/api/report/cover"
     || path === "/api/admin/report-devices" || !!reportDeviceMatch;
   if (isReportRoute) {
     // 设备端（#R- 令牌）自助读取 / 设置「我的游戏库归属哪个页面」，不要求站点登录。
@@ -3314,6 +3363,11 @@ async function handle(request, env) {
       if (method === "GET") return reportDevicePages(db, request);
       if (method === "PUT" || method === "POST") return reportDeviceBindPage(db, request);
       return json({ error: "method" }, 405);
+    }
+    // 封面图代理：<img> 无法带鉴权头，且需同源才能过 CSP，故公开访问（仅白名单图床）。
+    if (path === "/api/report/cover") {
+      if (method !== "GET") return json({ error: "method" }, 405);
+      return reportCoverProxy(request);
     }
 
     // 站点级操作者（站点所有者，或持有「全部页面」通配的最高管理员）才能读取 / 管理设备。
@@ -3339,9 +3393,8 @@ async function handle(request, env) {
       return reportListGames(db, url);
     }
     if (reportGameMatch) {
-      if (method !== "PUT" && method !== "POST") return json({ error: "method" }, 405);
       const gameId = reportGameMatch[1];
-      // 标注权限：站点级操作者，或被分配到该游戏所属页面的管理者。
+      // 权限：站点级操作者，或被分配到该游戏所属页面的管理者。
       if (!siteOperator) {
         const gameRow = await first(
           db,
@@ -3351,6 +3404,9 @@ async function handle(request, env) {
         if (!gameRow) return json({ error: "游戏不存在" }, 404);
         if (!managerScope.has(gameRow.page_id || MAIN_PAGE_ID)) return json({ error: "没有操作权限" }, 403);
       }
+      // DELETE：把「扫描错误 / 不是 galgame」的条目移除（软删除，隐藏）。
+      if (method === "DELETE") return reportGameDelete(db, gameId);
+      if (method !== "PUT" && method !== "POST") return json({ error: "method" }, 405);
       return reportGameUpdate(db, request, gameId);
     }
     if (path === "/api/report/events") {
