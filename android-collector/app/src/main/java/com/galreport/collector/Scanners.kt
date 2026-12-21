@@ -5,6 +5,10 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import java.io.File
 
+/** 条目名（文件夹名 / 压缩包名 / App 名）命中任意排除关键词即不录入。 */
+private fun isExcluded(name: String, exclude: List<String>): Boolean =
+    exclude.any { it.isNotBlank() && name.contains(it, ignoreCase = true) }
+
 /**
  * 三类采集，覆盖用户要求的全部来源：
  *  1) ArchiveScanner  —— 下载的游戏资源压缩包（记录压缩包文件名）
@@ -20,7 +24,7 @@ object ArchiveScanner {
     private const val MIN_BYTES = 1024L * 1024L // 小于 1MB 的多半不是游戏资源，过滤掉
     private const val MAX_DEPTH = 3
 
-    fun scan(dirs: List<File>, keywords: List<String>): List<GameEntry> {
+    fun scan(dirs: List<File>, keywords: List<String>, exclude: List<String>): List<GameEntry> {
         val result = ArrayList<GameEntry>()
         val seen = HashSet<String>()
         for (dir in dirs) {
@@ -36,13 +40,15 @@ object ArchiveScanner {
                 if (SUFFIXES.none { lower.endsWith(it) }) continue
                 if (f.length() < MIN_BYTES) continue
                 if (keywords.isNotEmpty() && keywords.none { lower.contains(it.lowercase()) }) continue
+                val title = stripExt(f.name)
+                if (isExcluded(title, exclude)) continue
                 // 压缩包以文件名作为稳定 key：重新下载同名文件仍视为同一个。
                 val key = "archive:" + lower
                 if (!seen.add(key)) continue
                 result.add(
                     GameEntry(
                         key = key,
-                        title = stripExt(f.name),
+                        title = title,
                         engine = "",
                         source = "archive"
                     )
@@ -62,34 +68,57 @@ object ArchiveScanner {
     }
 }
 
+/**
+ * 递归扫描配置的游戏根目录：从每个根目录向下最多 [EmulatorScanner] 层（scanDepth），
+ * 凡是「直接」包含游戏特征文件的文件夹就算一个游戏（不再只认一级子目录）。
+ * 命中一个游戏后不再深入其内部；名字命中排除关键词的文件夹整棵跳过。
+ * 并行保留旧行为：detectEngine 只看该目录的直接文件，避免把「父目录」误判成游戏。
+ */
 object EmulatorScanner {
-    private const val MAX_DEPTH = 2
-
-    /** 每个配置的根目录下，「一级子目录」若含游戏文件特征，即视为一个已解压的游戏。 */
-    fun scan(roots: List<File>): List<GameEntry> {
+    fun scan(roots: List<File>, depth: Int, exclude: List<String>): List<GameEntry> {
         val result = ArrayList<GameEntry>()
+        val seen = HashSet<String>()
         for (root in roots) {
             if (!root.isDirectory) continue
-            val children = root.listFiles() ?: continue
-            for (child in children) {
-                if (!child.isDirectory) continue
-                val engine = detectEngine(child) ?: continue
-                result.add(
-                    GameEntry(
-                        // 用绝对路径作 key：同一台设备上目录位置唯一且稳定。
-                        key = "emulator:" + child.absolutePath,
-                        title = child.name,
-                        engine = engine,
-                        source = "emulator"
-                    )
-                )
-            }
+            walk(root, depth.coerceIn(0, 12), exclude, seen, result)
         }
         return result
     }
 
-    /** 通过目录内文件后缀判断模拟器内核类型；都不匹配则返回 null（不当作游戏）。 */
+    private fun walk(
+        dir: File,
+        depthLeft: Int,
+        exclude: List<String>,
+        seen: MutableSet<String>,
+        out: MutableList<GameEntry>
+    ) {
+        if (isExcluded(dir.name, exclude)) return
+        val engine = detectEngine(dir)
+        if (engine != null) {
+            val key = "emulator:" + dir.absolutePath
+            if (seen.add(key)) {
+                out.add(GameEntry(key = key, title = dir.name, engine = engine, source = "emulator"))
+            }
+            return // 已认定为游戏根，内部不再翻
+        }
+        if (depthLeft <= 0) return
+        val children = try {
+            dir.listFiles()
+        } catch (_: Exception) {
+            null
+        } ?: return
+        for (child in children) {
+            if (child.isDirectory) walk(child, depthLeft - 1, exclude, seen, out)
+        }
+    }
+
+    /** 只看该目录「直接」包含的文件后缀判断引擎；都不匹配则返回 null（不当作游戏）。 */
     private fun detectEngine(dir: File): String? {
+        val files = try {
+            dir.listFiles()
+        } catch (_: Exception) {
+            null
+        } ?: return null
         var hasXp3 = false
         var hasKs = false
         var hasNsa = false
@@ -98,11 +127,6 @@ object EmulatorScanner {
         var hasPck = false
         var hasYpf = false
         var hasExe = false
-        val files = try {
-            dir.walkTopDown().maxDepth(MAX_DEPTH).toList()
-        } catch (_: Exception) {
-            emptyList()
-        }
         for (f in files) {
             if (!f.isFile) continue
             val n = f.name.lowercase()
@@ -144,7 +168,8 @@ object AppScanner {
         context: Context,
         keywords: List<String>,
         onlyGames: Boolean,
-        selected: Set<String>
+        selected: Set<String>,
+        exclude: List<String>
     ): List<GameEntry> {
         val pm = context.packageManager
         val result = ArrayList<GameEntry>()
@@ -163,9 +188,10 @@ object AppScanner {
                 ai.packageName
             }
             if (manual) {
-                // 只录入用户勾选的包名，其余一律不报。
+                // 只录入用户勾选的包名，其余一律不报；勾选的优先，不受排除关键词影响。
                 if (!selected.contains(ai.packageName)) continue
             } else {
+                if (isExcluded(label, exclude)) continue
                 val isSystem = (ai.flags and
                     (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
                 val knownRuntime = KNOWN_PREFIXES.any { ai.packageName.startsWith(it) }

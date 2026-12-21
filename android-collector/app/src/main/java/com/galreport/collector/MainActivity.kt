@@ -27,6 +27,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etGameDirs: EditText
     private lateinit var etDownloadDirs: EditText
     private lateinit var etKeywords: EditText
+    private lateinit var etExclude: EditText
+    private lateinit var etDepth: EditText
     private lateinit var etDailyTime: EditText
     private lateinit var cbEmulator: CheckBox
     private lateinit var cbArchives: CheckBox
@@ -61,6 +63,10 @@ class MainActivity : AppCompatActivity() {
             savePrefs()
             startActivity(Intent(this, AppPickerActivity::class.java))
         }
+        findViewById<Button>(R.id.btnPickFolders).setOnClickListener {
+            savePrefs()
+            startActivity(Intent(this, FolderPickerActivity::class.java))
+        }
 
         ensurePermissions()
         tvStatus.text = prefs.lastStatus.ifBlank { "尚未上报。填写配置后点「立即扫描并上报」。" }
@@ -68,10 +74,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 从「选择游戏文件夹」返回后，把最新选中的目录回填到文本框。
+        etGameDirs.setText(prefs.gameDirs.joinToString("\n"))
         val n = prefs.selectedAppPackages.size
         findViewById<Button>(R.id.btnPickApps).text =
             if (n == 0) getString(R.string.btn_pick_apps)
             else getString(R.string.btn_pick_apps) + "（已选 $n）"
+        val f = prefs.gameDirs.size
+        findViewById<Button>(R.id.btnPickFolders).text =
+            if (f == 0) getString(R.string.btn_pick_folders)
+            else getString(R.string.btn_pick_folders) + "（已选 $f）"
     }
 
     private fun bindViews() {
@@ -81,6 +93,8 @@ class MainActivity : AppCompatActivity() {
         etGameDirs = findViewById(R.id.etGameDirs)
         etDownloadDirs = findViewById(R.id.etDownloadDirs)
         etKeywords = findViewById(R.id.etKeywords)
+        etExclude = findViewById(R.id.etExclude)
+        etDepth = findViewById(R.id.etDepth)
         etDailyTime = findViewById(R.id.etDailyTime)
         cbEmulator = findViewById(R.id.cbEmulator)
         cbArchives = findViewById(R.id.cbArchives)
@@ -97,6 +111,8 @@ class MainActivity : AppCompatActivity() {
         etGameDirs.setText(prefs.gameDirs.joinToString("\n"))
         etDownloadDirs.setText(prefs.downloadDirs.joinToString("\n"))
         etKeywords.setText(prefs.keywords.joinToString(","))
+        etExclude.setText(prefs.excludeKeywords.joinToString(","))
+        etDepth.setText(prefs.scanDepth.toString())
         etDailyTime.setText(String.format("%02d:%02d", prefs.dailyHour, prefs.dailyMinute))
         cbEmulator.isChecked = prefs.scanEmulator
         cbArchives.isChecked = prefs.scanArchives
@@ -112,6 +128,8 @@ class MainActivity : AppCompatActivity() {
         prefs.gameDirs = etGameDirs.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.downloadDirs = etDownloadDirs.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.keywords = etKeywords.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+        prefs.excludeKeywords = etExclude.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+        prefs.scanDepth = (etDepth.text.toString().trim().toIntOrNull() ?: 4).coerceIn(0, 12)
         prefs.scanEmulator = cbEmulator.isChecked
         prefs.scanArchives = cbArchives.isChecked
         prefs.scanApps = cbApps.isChecked

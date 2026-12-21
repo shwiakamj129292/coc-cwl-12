@@ -61,6 +61,16 @@ class Prefs(context: Context) {
         get() = splitComma(sp.getString(K_KEYWORDS, "") ?: "")
         set(v) { sp.edit().putString(K_KEYWORDS, v.joinToString(",")).apply() }
 
+    /** 排除关键词：条目名（文件夹名 / 压缩包名 / App 名）命中任意一个就不录入。 */
+    var excludeKeywords: List<String>
+        get() = splitComma(sp.getString(K_EXCLUDE, "") ?: "")
+        set(v) { sp.edit().putString(K_EXCLUDE, v.joinToString(",")).apply() }
+
+    /** 每个游戏根目录向下扫描的层数（越大翻得越深、越耗电），默认 4。 */
+    var scanDepth: Int
+        get() = sp.getInt(K_SCAN_DEPTH, 4)
+        set(v) { sp.edit().putInt(K_SCAN_DEPTH, v).apply() }
+
     /** 用户手动勾选、要录入的 App 包名集合；为空表示按默认规则自动识别。 */
     var selectedAppPackages: Set<String>
         get() = sp.getStringSet(K_SELECTED_APPS, emptySet()) ?: emptySet()
@@ -120,6 +130,8 @@ class Prefs(context: Context) {
         private const val K_GAME_DIRS = "gameDirs"
         private const val K_DOWNLOAD_DIRS = "downloadDirs"
         private const val K_KEYWORDS = "keywords"
+        private const val K_EXCLUDE = "excludeKeywords"
+        private const val K_SCAN_DEPTH = "scanDepth"
         private const val K_SELECTED_APPS = "selectedAppPackages"
         private const val K_LAST_STATUS = "lastStatus"
         private const val K_LAST_SYNC = "lastSyncAt"

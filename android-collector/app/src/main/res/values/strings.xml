@@ -36,4 +36,17 @@
     <string name="picker_select_all">全选（当前列表）</string>
     <string name="picker_clear">清空勾选</string>
     <string name="picker_save">保存勾选</string>
+
+    <string name="btn_pick_folders">选择游戏文件夹</string>
+    <string name="folder_title">选择游戏文件夹</string>
+    <string name="folder_hint">像文件管理器一样进入目录，勾选要扫描的文件夹；勾选的文件夹（及其下若干层子目录）里直接放着游戏文件的，会被录入。未勾选的一律不扫。</string>
+    <string name="folder_up">上级目录</string>
+    <string name="folder_pick_current">选中当前文件夹</string>
+    <string name="folder_save">保存</string>
+    <string name="folder_selected_count">已选 %1$d 个文件夹</string>
+
+    <string name="label_exclude">排除关键词（命中就不录入，逗号分隔）</string>
+    <string name="hint_exclude">如：备份, 存档, 汉化补丁, 教程</string>
+    <string name="label_scan_depth">游戏目录扫描层数</string>
+    <string name="hint_scan_depth">默认 4（越大翻得越深、越耗电）</string>
 </resources>

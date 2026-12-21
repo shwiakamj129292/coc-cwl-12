@@ -53,5 +53,10 @@
             android:name=".AppPickerActivity"
             android:exported="false"
             android:label="@string/picker_title" />
+
+        <activity
+            android:name=".FolderPickerActivity"
+            android:exported="false"
+            android:label="@string/folder_title" />
     </application>
 </manifest>
