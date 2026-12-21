@@ -76,29 +76,45 @@ object ArchiveScanner {
  * 空的子文件夹跳过。名字命中排除关键词的跳过；已被单独勾选为「容器」的子文件夹跳过（避免同一游戏重复录入）。
  */
 object EmulatorScanner {
-    fun scan(roots: List<File>, depth: Int, exclude: List<String>): List<GameEntry> {
+    fun scan(
+        roots: List<File>,
+        depth: Int,
+        exclude: List<String>,
+        containers: List<String>
+    ): List<GameEntry> {
         val result = ArrayList<GameEntry>()
         val seen = HashSet<String>()
         val rootPaths = roots.map { it.absolutePath }.toHashSet()
         val maxDepth = depth.coerceIn(1, 12)
-        for (root in roots) {
-            if (!root.isDirectory) continue
+        val containerSet = containers.map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }.toHashSet()
+
+        fun walk(dir: File) {
             val children = try {
-                root.listFiles()
+                dir.listFiles()
             } catch (_: Exception) {
                 null
-            } ?: continue
+            } ?: return
             for (child in children) {
                 if (!child.isDirectory) continue
                 // 已经被用户当作独立容器单独勾选的文件夹，不再作为本层的「游戏」重复录入。
                 if (child.absolutePath in rootPaths) continue
                 if (isExcluded(child.name, exclude)) continue
+                // 分类 / 引擎层（如 tyranor 下的 kirikiri、ons）：再进一层，其子文件夹才是游戏。
+                if (child.name.lowercase() in containerSet) {
+                    walk(child)
+                    continue
+                }
                 val engine = probeEngine(child, maxDepth) ?: continue
                 val key = "emulator:" + child.absolutePath
                 if (seen.add(key)) {
                     result.add(GameEntry(key = key, title = child.name, engine = engine, source = "emulator"))
                 }
             }
+        }
+
+        for (root in roots) {
+            if (root.isDirectory) walk(root)
         }
         return result
     }

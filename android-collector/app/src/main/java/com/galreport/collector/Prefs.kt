@@ -76,6 +76,19 @@ class Prefs(context: Context) {
         get() = sp.getStringSet(K_SELECTED_APPS, emptySet()) ?: emptySet()
         set(v) { sp.edit().putStringSet(K_SELECTED_APPS, v).apply() }
 
+    /**
+     * 「分类 / 引擎层」文件夹名：像 tyranor 那样，游戏根目录里还夹着一层按引擎区分的文件夹，
+     * 名字命中这里的文件夹会「再进一层」（它下面的子文件夹才是游戏）。
+     * 未设置过时返回内置常见引擎名默认值，可自行增删。
+     */
+    var containerNames: List<String>
+        get() = if (sp.contains(K_CONTAINERS)) {
+            splitComma(sp.getString(K_CONTAINERS, "") ?: "")
+        } else {
+            DEFAULT_CONTAINERS
+        }
+        set(v) { sp.edit().putString(K_CONTAINERS, v.joinToString(",")).apply() }
+
     var lastStatus: String
         get() = sp.getString(K_LAST_STATUS, "") ?: ""
         set(v) { sp.edit().putString(K_LAST_STATUS, v).apply() }
@@ -132,10 +145,19 @@ class Prefs(context: Context) {
         private const val K_KEYWORDS = "keywords"
         private const val K_EXCLUDE = "excludeKeywords"
         private const val K_SCAN_DEPTH = "scanDepth"
+        private const val K_CONTAINERS = "containerNames"
         private const val K_SELECTED_APPS = "selectedAppPackages"
         private const val K_LAST_STATUS = "lastStatus"
         private const val K_LAST_SYNC = "lastSyncAt"
         private const val K_COVER_CACHE = "coverCache"
+
+        /** 常见模拟器 / 引擎 / 分类文件夹名（大小写不敏感）：这些文件夹要「再进一层」才是游戏。 */
+        val DEFAULT_CONTAINERS = listOf(
+            "kirikiri", "kirikiri2", "krkr", "krkr2", "kiri", "krkrz",
+            "ons", "onsyuri", "onscripter", "ponscripter", "nscripter", "nscripter2",
+            "pymo", "renpy", "yuris", "artemis", "reallive", "siglus",
+            "buriko", "majiro", "system40", "catness", "rlvm", "softpal"
+        )
 
         private fun splitLines(raw: String): List<String> =
             raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }

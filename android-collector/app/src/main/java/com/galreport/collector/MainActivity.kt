@@ -29,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etKeywords: EditText
     private lateinit var etExclude: EditText
     private lateinit var etDepth: EditText
+    private lateinit var etContainers: EditText
     private lateinit var etDailyTime: EditText
     private lateinit var cbEmulator: CheckBox
     private lateinit var cbArchives: CheckBox
@@ -95,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         etKeywords = findViewById(R.id.etKeywords)
         etExclude = findViewById(R.id.etExclude)
         etDepth = findViewById(R.id.etDepth)
+        etContainers = findViewById(R.id.etContainers)
         etDailyTime = findViewById(R.id.etDailyTime)
         cbEmulator = findViewById(R.id.cbEmulator)
         cbArchives = findViewById(R.id.cbArchives)
@@ -113,6 +115,7 @@ class MainActivity : AppCompatActivity() {
         etKeywords.setText(prefs.keywords.joinToString(","))
         etExclude.setText(prefs.excludeKeywords.joinToString(","))
         etDepth.setText(prefs.scanDepth.toString())
+        etContainers.setText(prefs.containerNames.joinToString(","))
         etDailyTime.setText(String.format("%02d:%02d", prefs.dailyHour, prefs.dailyMinute))
         cbEmulator.isChecked = prefs.scanEmulator
         cbArchives.isChecked = prefs.scanArchives
@@ -130,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         prefs.keywords = etKeywords.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.excludeKeywords = etExclude.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.scanDepth = (etDepth.text.toString().trim().toIntOrNull() ?: 4).coerceIn(1, 12)
+        prefs.containerNames = etContainers.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.scanEmulator = cbEmulator.isChecked
         prefs.scanArchives = cbArchives.isChecked
         prefs.scanApps = cbApps.isChecked

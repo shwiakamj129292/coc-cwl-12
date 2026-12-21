@@ -15,7 +15,12 @@ object GameCollector {
             }
         }
         if (prefs.scanEmulator) {
-            for (g in EmulatorScanner.scan(prefs.gameDirs.map { File(it) }, prefs.scanDepth, exclude)) {
+            for (g in EmulatorScanner.scan(
+                prefs.gameDirs.map { File(it) },
+                prefs.scanDepth,
+                exclude,
+                prefs.containerNames
+            )) {
                 byKey[g.key] = g
             }
         }

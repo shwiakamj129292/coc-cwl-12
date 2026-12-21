@@ -49,4 +49,7 @@
     <string name="hint_exclude">如：备份, 存档, 汉化补丁, 教程</string>
     <string name="label_scan_depth">子文件夹内查找游戏文件的层数</string>
     <string name="hint_scan_depth">用于判定子文件夹是不是游戏，默认 4（越大越深、越耗电）</string>
+
+    <string name="label_containers">分类 / 引擎层文件夹名（命中则再进一层，逗号分隔）</string>
+    <string name="hint_containers">如 tyranor 下的 kirikiri, ons；这些文件夹的子文件夹才是游戏</string>
 </resources>
