@@ -27,8 +27,8 @@ android {
         applicationId = "com.galreport.collector"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     // 只有始终用同一密钥签名，老用户才能「覆盖安装」升级，而不用先卸载。
