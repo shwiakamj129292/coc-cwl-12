@@ -63,6 +63,13 @@ const MAX_MANAGER_NAME = 24;
 const MANAGER_PASSWORD_MIN = 6;
 const MANAGER_PASSWORD_MAX = 128;
 const MANAGER_TAG_PREFIX = "#MGR-";
+// 内置「最高管理员」：站点所有者可在「管理者管理」里看到它、调整它的权限勾选，
+// 但它固定拥有「全部页面（含以后新增的页面）」的管理权，且不可删除 / 封禁。
+const SUPER_MANAGER_ID = "mgr_super";
+const SUPER_MANAGER_NAME = "最高管理员";
+const SUPER_MANAGER_TAG = "#MGR-SUPER";
+// 页面绑定里的通配符：出现在 page_ids 中即表示「全部页面」。
+const ALL_PAGES_WILDCARD = "*";
 // 可用权限：查看被授权页面数据 / 增删改这些页面的数据 / 代他人报名 / 管理主界面部落。
 // 基础默认打勾：查看 + 增删改页面数据（其余由站点所有者按需勾选）。
 const MANAGER_PERMISSIONS = new Set(["view", "manage_items", "submit", "manage_clans", "manage_ranks"]);
@@ -339,6 +346,8 @@ async function ensureSchema(db) {
   for (const sql of columnMigrations) {
     try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
   }
+  // 内置「最高管理员」：确保它存在且固定拥有全部页面管理权（幂等）。
+  await ensureSuperManager(db);
 }
 
 // 写入一条登入记录（站点所有者登录 / 访客访问）。
@@ -823,12 +832,18 @@ function normalizeManagerPermissions(input) {
 }
 
 // 清洗页面绑定：仅保留确实存在的页面 id，去重。
-function normalizeManagerPageIds(input, validIds) {
+// 通配符（*）表示「全部页面」：仅在 allowWildcard 为真（内置最高管理员）时保留。
+function normalizeManagerPageIds(input, validIds, allowWildcard = false) {
   const list = Array.isArray(input) ? input : [];
   const clean = [];
   for (const item of list) {
     const value = String(item || "").trim();
-    if (value && (!validIds || validIds.has(value)) && !clean.includes(value)) clean.push(value);
+    if (!value) continue;
+    if (value === ALL_PAGES_WILDCARD) {
+      if (allowWildcard && !clean.includes(value)) clean.push(value);
+      continue;
+    }
+    if ((!validIds || validIds.has(value)) && !clean.includes(value)) clean.push(value);
   }
   return clean;
 }
@@ -846,6 +861,20 @@ function managerPermissionsOf(row) {
   return parseStringArray(row && row.permissions);
 }
 
+// 管理者是否对某页面有管理权：被分配该页，或持有「全部页面」通配（*）。
+function managerHasPage(row, pageId) {
+  const ids = parseStringArray(row && row.page_ids);
+  return ids.includes(ALL_PAGES_WILDCARD) || ids.includes(pageId);
+}
+
+// 管理者的页面作用域：通配（*）时对任何页面都返回 true，否则按被分配的页面集合判断。
+function managerPageScope(row) {
+  const ids = parseStringArray(row && row.page_ids);
+  const wildcard = ids.includes(ALL_PAGES_WILDCARD);
+  const set = new Set(ids);
+  return { wildcard, has: (id) => wildcard || set.has(id) };
+}
+
 // 管理者自己看到的信息：不含「特别标签」，也不含他人的页面权限。
 function managerSelfView(row) {
   return {
@@ -854,6 +883,45 @@ function managerSelfView(row) {
     permissions: managerPermissionsOf(row),
     pageIds: parseStringArray(row.page_ids)
   };
+}
+
+// 内置「最高管理员」：站点所有者能看到它、可调整它的权限勾选，
+// 但它固定绑定「全部页面（含以后新增的页面）」，且不可删除 / 封禁 / 改名。
+// 幂等：首次调用时创建，之后若被误改则自愈（恢复通配页面绑定、解除封禁、改回固定名）。
+async function ensureSuperManager(db) {
+  try {
+    const existing = await first(db, "SELECT * FROM managers WHERE id = ?", SUPER_MANAGER_ID);
+    if (!existing) {
+      // 随机生成一个初始密码：站点所有者可在「管理者管理」里重置后查看 / 使用。
+      const password = randomHex(6);
+      const hash = await hashPassword(password, null, 10000);
+      const enc = await encryptManagerPassword(db, password);
+      const now = Date.now();
+      await stmt(
+        db,
+        "INSERT OR IGNORE INTO managers(id, name, password_hash, password_enc, tag, permissions, page_ids, disabled, created_at, updated_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+        SUPER_MANAGER_ID, SUPER_MANAGER_NAME, hash, enc, SUPER_MANAGER_TAG,
+        JSON.stringify([...MANAGER_PERMISSIONS]), JSON.stringify([ALL_PAGES_WILDCARD]), now, now
+      ).run();
+      return;
+    }
+    // 自愈：固定名 + 固定标签 + 固定通配页面绑定 + 解除封禁。
+    const ids = parseStringArray(existing.page_ids);
+    const nameOk = String(existing.name || "") === SUPER_MANAGER_NAME;
+    const tagOk = String(existing.tag || "") === SUPER_MANAGER_TAG;
+    const scopeOk = ids.includes(ALL_PAGES_WILDCARD);
+    const enabled = !num(existing.disabled);
+    if (nameOk && tagOk && scopeOk && enabled) return;
+    await stmt(
+      db,
+      "UPDATE managers SET name = ?, tag = ?, page_ids = ?, disabled = 0, updated_at = ? WHERE id = ?",
+      SUPER_MANAGER_NAME, SUPER_MANAGER_TAG, JSON.stringify([ALL_PAGES_WILDCARD]), Date.now(), SUPER_MANAGER_ID
+    ).run();
+  } catch (error) {
+    // 迁移未执行 / 表不存在时静默跳过。
+    console.warn("ensureSuperManager failed:", error && error.message);
+  }
 }
 
 // 管理者写入的数据其归属标记为「特别标签」（#MGR-XXXXXX）。
@@ -1446,7 +1514,7 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
     pageRows = []; // 迁移未执行时优雅降级为空列表
   }
   // 管理者只额外看到「被分配的页面」；其他页面权限一律不可见。
-  const managerPages = manager ? new Set(parseStringArray(manager.page_ids)) : new Set();
+  const managerPages = manager ? managerPageScope(manager) : { wildcard: false, has: () => false };
   const visible = pageRows.filter(page =>
     admin || page.access === "public" || managerPages.has(page.id)
   );
@@ -1797,7 +1865,8 @@ async function updateManagerAccount(request, env) {
   }
   const updates = [];
   const values = [];
-  if (Object.prototype.hasOwnProperty.call(body, "name")) {
+  // 内置「最高管理员」：不可自行改名（名字固定），但可自行改密码。
+  if (row.id !== SUPER_MANAGER_ID && Object.prototype.hasOwnProperty.call(body, "name")) {
     const name = String(body.name || "").trim().slice(0, MAX_MANAGER_NAME);
     if (!name) return json({ error: "用户名不能为空" }, 400);
     if (await first(db, "SELECT id FROM managers WHERE name = ? AND id <> ?", name, row.id)) {
@@ -1834,6 +1903,7 @@ async function updateManagerAccount(request, env) {
 
 // 站点所有者「管理者管理」：列出全部管理者（含其用户名、页面绑定与密码）。
 async function listManagers(db) {
+  await ensureSuperManager(db);
   let rows = [];
   try {
     rows = await all(db, "SELECT * FROM managers ORDER BY created_at ASC");
@@ -1850,9 +1920,13 @@ async function listManagers(db) {
       permissions: managerPermissionsOf(row),
       pageIds: parseStringArray(row.page_ids),
       disabled: !!num(row.disabled),
+      // 内置「最高管理员」：固定在列表首位显示，不可删除 / 封禁 / 改名（权限可勾选）。
+      builtin: row.id === SUPER_MANAGER_ID,
       createdAt: formatDateTime(row.created_at)
     });
   }
+  // 内置最高管理员排在列表最前，便于站点所有者一眼看到。
+  managers.sort((a, b) => (a.builtin === b.builtin ? 0 : a.builtin ? -1 : 1));
   let pages = [];
   try {
     pages = await all(db, "SELECT id, title, access FROM custom_pages ORDER BY sort ASC, created_at ASC");
@@ -1904,10 +1978,12 @@ async function updateManager(request, env, managerId) {
   const db = env.DB;
   const row = await first(db, "SELECT * FROM managers WHERE id = ?", managerId);
   if (!row) return json({ error: "管理者不存在" }, 404);
+  // 内置「最高管理员」：不可改名 / 不可封禁 / 不可改页面绑定（固定全部页面），但权限可勾选。
+  const isSuper = managerId === SUPER_MANAGER_ID;
   const body = await readJson(request);
   const updates = [];
   const values = [];
-  if (Object.prototype.hasOwnProperty.call(body, "name")) {
+  if (!isSuper && Object.prototype.hasOwnProperty.call(body, "name")) {
     const name = String(body.name || "").trim().slice(0, MAX_MANAGER_NAME);
     if (!name) return json({ error: "用户名不能为空" }, 400);
     if (await first(db, "SELECT id FROM managers WHERE name = ? AND id <> ?", name, managerId)) {
@@ -1932,12 +2008,16 @@ async function updateManager(request, env, managerId) {
     updates.push("permissions = ?");
     values.push(JSON.stringify(normalizeManagerPermissions(body.permissions)));
   }
-  if (Object.prototype.hasOwnProperty.call(body, "pageIds")) {
+  if (isSuper) {
+    // 固定绑定「全部页面（含以后新增的页面）」。
+    updates.push("page_ids = ?");
+    values.push(JSON.stringify([ALL_PAGES_WILDCARD]));
+  } else if (Object.prototype.hasOwnProperty.call(body, "pageIds")) {
     updates.push("page_ids = ?");
     values.push(JSON.stringify(normalizeManagerPageIds(body.pageIds, await currentPageIdSet(db))));
   }
   let disabledChanged = null;
-  if (Object.prototype.hasOwnProperty.call(body, "disabled")) {
+  if (!isSuper && Object.prototype.hasOwnProperty.call(body, "disabled")) {
     const disabled = body.disabled ? 1 : 0;
     updates.push("disabled = ?");
     values.push(disabled);
@@ -1964,6 +2044,9 @@ async function updateManager(request, env, managerId) {
 }
 
 async function deleteManager(db, managerId) {
+  if (managerId === SUPER_MANAGER_ID) {
+    return json({ error: "内置「最高管理员」不可删除" }, 400);
+  }
   const row = await first(db, "SELECT * FROM managers WHERE id = ?", managerId);
   if (!row) return json({ error: "管理者不存在" }, 404);
   await batch(db, [
@@ -2346,7 +2429,7 @@ async function handle(request, env) {
     const admin = !!(await adminToken(request, db));
     const manager = admin ? null : await managerSession(request, db);
     const managerPerms = manager ? managerPermissionsOf(manager) : [];
-    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    const assigned = !!manager && managerHasPage(manager, pageId);
     const managerCanSubmit = assigned && managerPerms.includes("submit");
     const managerCanManage = assigned && managerPerms.includes("manage_items");
 
@@ -2471,7 +2554,7 @@ async function handle(request, env) {
     if (!page) return json({ error: "页面不存在" }, 404);
     const isAdmin = !!(await adminToken(request, db));
     const manager = isAdmin ? null : await managerSession(request, db);
-    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    const assigned = !!manager && managerHasPage(manager, pageId);
     if (!isAdmin && !assigned) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
     const pw = await resolvePagePassword(env, body, page);
@@ -2504,7 +2587,7 @@ async function handle(request, env) {
     if (!page) return json({ error: "页面不存在" }, 404);
     const isAdmin = !!(await adminToken(request, db));
     const manager = isAdmin ? null : await managerSession(request, db);
-    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    const assigned = !!manager && managerHasPage(manager, pageId);
     const canManage = isAdmin || (assigned && managerPermissionsOf(manager).includes("manage_items"));
     if (!canManage) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
@@ -2532,7 +2615,7 @@ async function handle(request, env) {
     if (!page) return json({ error: "页面不存在" }, 404);
     const isAdmin = !!(await adminToken(request, db));
     const manager = isAdmin ? null : await managerSession(request, db);
-    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    const assigned = !!manager && managerHasPage(manager, pageId);
     const canManage = isAdmin || (assigned && managerPermissionsOf(manager).includes("manage_items"));
     if (!canManage) return json({ error: "没有操作权限" }, 403);
     const body = await readJson(request);
@@ -2558,7 +2641,7 @@ async function handle(request, env) {
     const pageId = decodePathPart(pageMatch[1]);
     const isAdmin = !!(await adminToken(request, db));
     const manager = isAdmin ? null : await managerSession(request, db);
-    const assigned = !!manager && parseStringArray(manager.page_ids).includes(pageId);
+    const assigned = !!manager && managerHasPage(manager, pageId);
     const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
     if (!page) return json({ error: "页面不存在" }, 404);
     if (method === "PUT") {
@@ -2616,7 +2699,7 @@ async function handle(request, env) {
     const clan = await first(db, "SELECT id, name, capacity, page_id FROM clans WHERE id = ?", clanId);
     if (!clan) return json({ error: "部落不存在" }, 404);
     // 管理者只对自己被分配页面的部落生效。
-    const managerCanClan = !!manager && parseStringArray(manager.page_ids).includes(clan.page_id);
+    const managerCanClan = !!manager && managerHasPage(manager, clan.page_id);
     let actor;
     let operatorName;
     if (adminActor) {
@@ -2687,7 +2770,7 @@ async function handle(request, env) {
     const admin = await adminToken(request, db);
     const manager = admin ? null : await managerSession(request, db);
     // 被分配到该报名所属页面的管理者，视同站点所有者对本页报名做运营操作。
-    const managerCanClan = !!manager && parseStringArray(manager.page_ids).includes(clan.page_id);
+    const managerCanClan = !!manager && managerHasPage(manager, clan.page_id);
     const canManage = !!admin || managerCanClan;
     // 归属判定同样要求令牌是服务端签发过的，伪造令牌无法认领/篡改报名。
     const candidateDevice = deviceToken(request);
@@ -2825,12 +2908,13 @@ async function handle(request, env) {
   const adminActor = token ? { name: "站点所有者", token: ADMIN_LOG_TOKEN } : null;
   const currentManager = adminActor ? null : await managerSession(request, db);
   const managerPerms = currentManager ? managerPermissionsOf(currentManager) : [];
-  // 管理者的页面归属：被分配到某页面的管理者，可管理该页面自身的部落 / 报名 / 导入 / 清空。
-  const managerPageIds = currentManager ? parseStringArray(currentManager.page_ids) : [];
+  // 管理者的页面归属：被分配到某页面的管理者（或持有「全部页面」通配的管理者），
+  // 可管理该页面自身的部落 / 报名 / 导入 / 清空。
+  const managerScope = currentManager ? managerPageScope(currentManager) : { wildcard: false, has: () => false };
   // 按页面解析写操作主体：站点所有者，或被分配到该页面的管理者。
   const pageActor = (pageId) => {
     if (adminActor) return adminActor;
-    if (currentManager && managerPageIds.includes(pageId)) {
+    if (currentManager && managerScope.has(pageId)) {
       return { name: "管理者", token: currentManager.tag || currentManager.id };
     }
     return null;

@@ -1024,7 +1024,7 @@
                 <h3 class="font-bold text-base text-sky-400"><i class="fa-solid fa-users-gear"></i> 管理者管理</h3>
                 <button onclick="closeManagerAdminModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">管理者可登入本站执行其被授权页面的基础管理（查看/增删报名等），但无法修改网站密码、看不到其他页面与特别标签。此处可查看其用户名、密码、绑定页面与权限。</p>
+            <p class="text-xs text-slate-400">管理者可登入本站执行其被授权页面的基础管理（查看/增删报名等），但无法修改网站密码、看不到其他页面与特别标签。此处可查看其用户名、密码、绑定页面与权限。<br>列表顶部的「<span class="text-amber-300">最高管理员</span>」是内置账号：固定管理全部页面（含以后新增的），可勾选其权限，但不可删除 / 封禁 / 改名。</p>
             <div id="manager-admin-list" class="overflow-y-auto space-y-3 pr-1 flex-1 min-h-0 text-sm">
                 <p class="text-xs text-slate-500">加载中...</p>
             </div>
@@ -2400,7 +2400,7 @@
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
             const visibleTabs = asAdmin
                 ? customPages.slice()
-                : customPages.filter(p => p.access === 'public' || (asManager && managerPages.includes(p.id)));
+                : customPages.filter(p => p.access === 'public' || (asManager && (managerPages.includes('*') || managerPages.includes(p.id))));
             const hasPublicPage = visibleTabs.some(p => p.access === 'public');
             const canOpenPortal = hasPublicPage || (asManager && visibleTabs.length > 0);
             if (canOpenPortal && currentView !== 'portal') pageBtns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
@@ -2412,7 +2412,15 @@
             const pageToolBtns = [];
             if (asManager) {
                 pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
-                if (page && canManagePage(page)) {
+                if (!asAdmin && currentView === 'main' && managerHasAllPages()) {
+                    // 主界面工具：持有「全部页面」通配的管理者（内置最高管理员）可在主界面管理部落 / 报名。
+                    if (canManageClans()) {
+                        pageToolBtns.push(barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'));
+                        pageToolBtns.push(barBtn('openImportModal()', 'fa-file-import', '主界面批量导入'));
+                        pageToolBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-broom', '清空名单', { warn: true }));
+                    }
+                    if (canManageRanks()) pageToolBtns.push(barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'));
+                } else if (page && canManagePage(page)) {
                     // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（站点所有者与页面管理者均可改）。
                     pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
                     pageToolBtns.push(barBtn(`openPageFontModal('${pid}')`, 'fa-font', '字体设置'));
@@ -3013,15 +3021,27 @@
             box.innerHTML = managers.map(m => {
                 const boundPages = Array.isArray(m.pageIds) ? m.pageIds : [];
                 const boundPerms = Array.isArray(m.permissions) ? m.permissions : [];
-                const pageChecks = pages.length
-                    ? pages.map(p => `<label class="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" class="mgr-page" data-id="${escapeAttr(m.id)}" value="${escapeAttr(p.id)}" ${boundPages.includes(p.id) ? 'checked' : ''}> ${escapeHtml(p.title)}${p.access === 'admin' ? '（隐藏）' : ''}</label>`).join('')
-                    : '<span class="text-[11px] text-slate-500">暂无自定义页面</span>';
+                // 内置「最高管理员」：固定拥有全部页面（含以后新增的），不可删除 / 封禁 / 改名，但权限可勾选。
+                const builtin = !!m.builtin;
+                const pageChecks = builtin
+                    ? '<label class="flex items-center gap-1 text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/40 rounded-lg px-2 py-1"><input type="checkbox" checked disabled> 全部页面（含以后新增的）</label>'
+                    : (pages.length
+                        ? pages.map(p => `<label class="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" class="mgr-page" data-id="${escapeAttr(m.id)}" value="${escapeAttr(p.id)}" ${boundPages.includes(p.id) ? 'checked' : ''}> ${escapeHtml(p.title)}${p.access === 'admin' ? '（隐藏）' : ''}</label>`).join('')
+                        : '<span class="text-[11px] text-slate-500">暂无自定义页面</span>');
                 const permChecks = perms.map(k => `<label class="flex items-center gap-1 text-[11px] text-slate-300"><input type="checkbox" class="mgr-perm" data-id="${escapeAttr(m.id)}" value="${escapeAttr(k)}" ${boundPerms.includes(k) ? 'checked' : ''}> ${escapeHtml(MANAGER_PERM_LABELS[k] || k)}</label>`).join('');
                 const banned = !!m.disabled;
+                const nameField = builtin
+                    ? `<input type="text" class="mgr-name bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-sm text-white" data-id="${escapeAttr(m.id)}" value="${escapeAttr(m.name)}" maxlength="24" disabled>
+                       <span class="text-[10px] font-bold text-amber-200 bg-amber-500/20 border border-amber-500/50 px-2 py-0.5 rounded"><i class="fa-solid fa-crown"></i> 内置最高管理员</span>`
+                    : `<input type="text" class="mgr-name bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-sm text-white" data-id="${escapeAttr(m.id)}" value="${escapeAttr(m.name)}" maxlength="24" ${banned ? 'disabled' : ''}>`;
+                const dangerBtns = builtin
+                    ? ''
+                    : `<button onclick="toggleManagerBan('${escapeQuotes(m.id)}', ${banned ? 'false' : 'true'}, '${escapeQuotes(m.name)}')" class="text-xs ${banned ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-amber-700 hover:bg-amber-600'} text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid ${banned ? 'fa-unlock' : 'fa-ban'}"></i> ${banned ? '解除封禁' : '封禁'}</button>
+                       <button onclick="deleteManagerAccount('${escapeQuotes(m.id)}', '${escapeQuotes(m.name)}')" class="text-xs bg-rose-700 hover:bg-rose-600 text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid fa-trash-can"></i> 删除</button>`;
                 return `
-                    <div class="bg-slate-800/70 border ${banned ? 'border-rose-600/60' : 'border-slate-700'} rounded-xl p-3 space-y-2" data-mgr="${escapeAttr(m.id)}">
+                    <div class="bg-slate-800/70 border ${builtin ? 'border-amber-500/50' : banned ? 'border-rose-600/60' : 'border-slate-700'} rounded-xl p-3 space-y-2" data-mgr="${escapeAttr(m.id)}">
                         <div class="flex flex-wrap items-center gap-2">
-                            <input type="text" class="mgr-name bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-sm text-white" data-id="${escapeAttr(m.id)}" value="${escapeAttr(m.name)}" maxlength="24" ${banned ? 'disabled' : ''}>
+                            ${nameField}
                             <span class="text-[10px] font-mono text-amber-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-700">${escapeHtml(m.tag || '')}</span>
                             <span class="text-[11px] text-emerald-300">密码：<span class="font-mono">${escapeHtml(m.password || '（不可查看）')}</span></span>
                             ${banned ? '<span class="text-[10px] font-bold text-rose-300 bg-rose-950/60 border border-rose-700/60 px-2 py-0.5 rounded"><i class="fa-solid fa-ban"></i> 已封禁</span>' : ''}
@@ -3038,8 +3058,7 @@
                         <div class="flex flex-wrap gap-2 pt-1">
                             <button onclick="saveManagerAccount('${escapeQuotes(m.id)}')" class="text-xs bg-sky-600 hover:bg-sky-500 text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid fa-floppy-disk"></i> 保存</button>
                             <button onclick="resetManagerPassword('${escapeQuotes(m.id)}')" class="text-xs bg-slate-700 hover:bg-slate-600 text-amber-300 px-3 py-1 rounded-lg font-medium"><i class="fa-solid fa-key"></i> 重置密码</button>
-                            <button onclick="toggleManagerBan('${escapeQuotes(m.id)}', ${banned ? 'false' : 'true'}, '${escapeQuotes(m.name)}')" class="text-xs ${banned ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-amber-700 hover:bg-amber-600'} text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid ${banned ? 'fa-unlock' : 'fa-ban'}"></i> ${banned ? '解除封禁' : '封禁'}</button>
-                            <button onclick="deleteManagerAccount('${escapeQuotes(m.id)}', '${escapeQuotes(m.name)}')" class="text-xs bg-rose-700 hover:bg-rose-600 text-white px-3 py-1 rounded-lg font-medium"><i class="fa-solid fa-trash-can"></i> 删除</button>
+                            ${dangerBtns}
                         </div>
                     </div>
                 `;
@@ -3497,6 +3516,11 @@
         // 决定登入后默认显示的页面：管理者优先进入其被分配的页面；站点所有者按默认首页；
         // 访客每次进入先显示「引导选择页」（只列公开页面），没有公开页面时才回退主界面。
         function applyInitialView() {
+            if (isManager && !isAdmin && managerHasAllPages()) {
+                // 内置最高管理员：默认进主界面，可自行切换 / 管理任意页面。
+                switchView('main');
+                return;
+            }
             if (isManager && !isAdmin && managerPages.length) {
                 const first = customPages.find(p => p.id === managerPages[0]);
                 if (first) { switchView(first.id); return; }
@@ -4113,7 +4137,7 @@
             // 访客只看到公开页面；已登录的页面管理者还能看到自己那页（含被设为「隐藏」的页）。
             const pages = isAdmin
                 ? customPages.slice()
-                : customPages.filter(p => p.access === 'public' || (isManager && managerPages.includes(p.id)));
+                : customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
             if (!pages.length) {
                 // 没有任何可选页面时，退回主界面。
                 switchView('main');
@@ -4148,10 +4172,22 @@
             `;
         }
 
+        // 管理者是否被授予「全部页面」：其页面绑定里含通配符 *（内置最高管理员固定如此）。
+        function managerHasAllPages() {
+            return isManager && managerPages.includes('*');
+        }
+
+        // 管理者是否可访问指定页面：真站点所有者，或被分配该页，或持有「全部页面」通配。
+        function managerCanAccessPage(pageId) {
+            if (isAdmin) return true;
+            if (!isManager) return false;
+            return managerHasAllPages() || managerPages.includes(pageId);
+        }
+
         // 是否可管理指定页面（真站点所有者，或该页面的管理者）。
         function canManagePage(page) {
             if (!page) return false;
-            return isAdmin || (isManager && managerPages.includes(page.id));
+            return managerCanAccessPage(page.id);
         }
 
         // 自定义页面：完全独立渲染。本页的段位 / 本数 / 记录 / 表单都只属于本页，
