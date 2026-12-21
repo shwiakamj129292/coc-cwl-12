@@ -28,8 +28,8 @@ android {
         applicationId = "com.galreport.translate"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
 
         // ML Kit 的 OCR / 翻译原生库会为 4 种 CPU 架构各打包一份，全部保留会让 APK 体积翻好几倍。
         // 手机基本都是 ARM，这里只保留两种 ARM 架构（x86 仅用于 PC 模拟器，不需要）。
