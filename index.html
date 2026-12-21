@@ -183,6 +183,14 @@
         .role-bubble.is-pinned.is-dragging { z-index: 60; }
         .role-bubble.is-pinned.is-dragging .role-bubble-bob,
         .role-bubble.is-pinned.is-dragging .role-bubble-core { cursor: grabbing; }
+        /* 底部「选择页面」快捷入口：固定在底部居中，沿用气泡按钮的玻璃质感，轻量不挡内容。 */
+        #page-shortcut {
+            position: fixed; left: 50%; bottom: 1rem; z-index: 35; transform: translateX(-50%);
+            padding: .55rem 1.1rem; font-size: .8rem;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 22px var(--shadow);
+        }
+        #page-shortcut:hover { transform: translateX(-50%) translateY(-2px); }
+        #page-shortcut:active { transform: translateX(-50%); }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 46px; height: 46px; border-radius: 50%;
@@ -621,6 +629,11 @@
 
         <!-- 进入引导：访客先看到本页，自行选择要报名联赛的页面（只列公开页面，隐藏页面不显示） -->
         <div id="portal-view" class="space-y-6 hidden"></div>
+
+        <!-- 底部「选择页面」快捷入口：任何页面一点即回到引导选择页，重新挑选要进入的页面 -->
+        <button id="page-shortcut" type="button" class="bub-btn hidden" onclick="switchView('portal')" title="回到「选择页面」入口，重新挑选要进入的页面">
+            <i class="fa-solid fa-house"></i><span>选择页面</span>
+        </button>
     </main>
 
     <!-- Modal for Signup -->
@@ -1790,6 +1803,7 @@
                     renderPortal();
                     renderManagerPanel();
                     applyTexts();
+                    updatePageShortcut();
                 }
             }
         }
@@ -4627,7 +4641,18 @@
             else { renderCustomPage(); }
             // 文案可能随页面变化（本页文案按页生效），切换后重新套用。
             applyTexts();
+            updatePageShortcut();
             window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // 底部「选择页面」快捷入口的显隐：只要存在可进入的页面、且当前不在引导选择页，就露出，
+        // 点一下即回到「选择页面」入口重新挑选。没有任何可选页面时不显示（此时引导页会自动回主界面）。
+        function updatePageShortcut() {
+            const btn = document.getElementById('page-shortcut');
+            if (!btn) return;
+            const pages = customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
+            const show = pages.length > 0 && currentView !== 'portal';
+            btn.classList.toggle('hidden', !show);
         }
 
         // 进入引导：列出可进入的页面，供访客自行选择要报名联赛的页面并进入。
