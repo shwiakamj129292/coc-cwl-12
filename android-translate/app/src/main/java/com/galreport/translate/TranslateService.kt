@@ -206,9 +206,10 @@ class TranslateService : Service() {
                     }
                     lastSourceSignature = signature
                     // 逐段翻译：人物名字、台词各自一段，字幕里换行分开，不会糊成一团。
+                    // 译文必须含中文，否则说明原文并非日文（多半是 OCR 误读），直接丢弃以免冒出乱码框。
                     val translated = blocks.mapNotNull { block ->
                         val chinese = runCatching { translateText(block.text) }.getOrDefault("")
-                        if (chinese.isBlank()) null else TranslatedBlock(chinese, block.box)
+                        if (chinese.isBlank() || !hasCjk(chinese)) null else TranslatedBlock(chinese, block.box)
                     }
                     // 没识别到文字时也把空结果传下去，让悬浮层把残留的旧译文收起来。
                     withContext(Dispatchers.Main) { overlay?.render(translated) }
@@ -307,7 +308,7 @@ class TranslateService : Service() {
                 val box = block.boundingBox
                 when {
                     text.isBlank() || box == null -> null
-                    !hasJapanese(text) -> null
+                    !looksLikeJapanese(text) -> null
                     box.height() < minHeight || box.height() > maxHeight -> null
                     else -> OcrBlock(
                         text = text,
@@ -352,13 +353,35 @@ class TranslateService : Service() {
         return sb.toString()
     }
 
-    /** 是否含日文（假名 / 半角片假名 / 汉字）：不含则基本是游戏 UI 的英文数字噪声，直接丢弃。 */
-    private fun hasJapanese(text: String): Boolean = text.any { ch ->
-        val c = ch.code
-        c in 0x3040..0x30FF ||   // 平假名 + 片假名
-            c in 0x4E00..0x9FFF || // 汉字
-            c in 0xFF66..0xFF9D || // 半角片假名
-            ch == '々'
+    /**
+     * 是否「像一句真正的日文」：要有足够的假名/汉字，且不能被英文字母、数字占多数。
+     *
+     * 游戏界面里的 SAVE / LOAD / BACK / SKIP、版本号、日期、文件名等纯英文数字串，
+     * 以及 OCR 误读出的零碎拉丁字符，都会被这里挡掉——它们是「没字的地方冒出黑框乱码」的主因。
+     */
+    private fun looksLikeJapanese(text: String): Boolean {
+        var jp = 0
+        var latin = 0
+        var digit = 0
+        for (ch in text) {
+            val c = ch.code
+            when {
+                c in 0x3040..0x30FF -> jp++          // 平假名 + 片假名
+                c in 0x4E00..0x9FFF -> jp++          // 汉字
+                c in 0xFF66..0xFF9D -> jp++          // 半角片假名
+                ch == '々' -> jp++                   // 重复记号
+                c in 0x41..0x5A || c in 0x61..0x7A -> latin++
+                c in 0x30..0x39 -> digit++
+            }
+        }
+        if (jp < 2) return false
+        return latin + digit <= jp
+    }
+
+    /** 译文是否含中文（汉字/假名）：不含说明原文根本不是日文，宁可丢弃也不要显示乱码。 */
+    private fun hasCjk(text: String): Boolean = text.any {
+        val c = it.code
+        c in 0x4E00..0x9FFF || c in 0x3040..0x30FF
     }
 
     /** 长边超过 1920 时等比缩小，减少识别耗时（分辨率过高对日文小字提升有限）。 */
