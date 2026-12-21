@@ -98,6 +98,16 @@ class Prefs(context: Context) {
         get() = sp.getString(K_LAST_STATUS, "") ?: ""
         set(v) { sp.edit().putString(K_LAST_STATUS, v).apply() }
 
+    /** 本设备游戏库在网站上归属的页面 id（默认主页面 main），由 App 内选择或网站后台指派。 */
+    var reportPageId: String
+        get() = sp.getString(K_REPORT_PAGE, "main") ?: "main"
+        set(v) { sp.edit().putString(K_REPORT_PAGE, v.trim()).apply() }
+
+    /** 上面那个页面的展示名，仅用于界面提示（可能被网站后台改动，每次选择时刷新）。 */
+    var reportPageTitle: String
+        get() = sp.getString(K_REPORT_PAGE_TITLE, "") ?: ""
+        set(v) { sp.edit().putString(K_REPORT_PAGE_TITLE, v.trim()).apply() }
+
     var lastSyncAt: Long
         get() = sp.getLong(K_LAST_SYNC, 0L)
         set(v) { sp.edit().putLong(K_LAST_SYNC, v).apply() }
@@ -156,6 +166,8 @@ class Prefs(context: Context) {
         private const val K_LAST_STATUS = "lastStatus"
         private const val K_LAST_SYNC = "lastSyncAt"
         private const val K_COVER_CACHE = "coverCache"
+        private const val K_REPORT_PAGE = "reportPageId"
+        private const val K_REPORT_PAGE_TITLE = "reportPageTitle"
 
         /** 常见模拟器 / 引擎 / 分类文件夹名（大小写不敏感）：这些文件夹要「再进一层」才是游戏。 */
         val DEFAULT_CONTAINERS = listOf(

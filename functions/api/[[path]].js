@@ -25,7 +25,7 @@ const MAX_TEXT_VALUE = 500;
 // 时区（自定义页面 / 站点可各设一份 IANA 时区名，如 Asia/Kuala_Lumpur）：留空表示跟随上层。
 const MAX_TIMEZONE = 64;
 // 页面功能模块开关：league=联赛报名倒计时，war=部落战可开时间。默认关闭，由页面管理者按页开启。
-const MODULE_KEYS = new Set(["league", "war"]);
+const MODULE_KEYS = new Set(["league", "war", "library"]);
 // 自定义页面：主界面之外可无限新增页面（不设数量上限），每页可设为「公开」或「仅站点所有者」。
 // 页内可选开启“数据填报表”，用于外人报名、填报表、记录游玩状态等。
 const MAX_PAGE_TITLE = 60;
@@ -124,6 +124,10 @@ const REPORT_SYNC_RATE_WINDOW_MS = 60 * 1000;
 // 上报体上限：游戏库可能较大，单独放宽（普通写操作仍受 MAX_BODY 限制）。
 const MAX_REPORT_BODY = 1024 * 1024;
 const MAX_REPORT_GAMES = 5000;
+// 游戏库人工标注：状态（留空=未标注）+ 备注 + 评价 + 评分（0-10，0=未评分）。
+const REPORT_GAME_STATUSES = new Set(["", "playing", "cleared", "uninstalled", "deleted"]);
+const MAX_REPORT_NOTE = 300;
+const MAX_REPORT_REVIEW = 2000;
 
 // 异常大数据使用告警阈值（用于通知站点所有者）
 const ALERT_ENTRIES_24H = 200;   // 24 小时内新增报名超过该值 → 疑似异常刷量
@@ -313,10 +317,11 @@ const SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS managers (id TEXT PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL, password_enc TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '[]', page_ids TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_managers_name ON managers(name)",
   "CREATE TABLE IF NOT EXISTS manager_sessions (token TEXT PRIMARY KEY, manager_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
-  // 设备上报（0014）：把多台设备的游戏库汇总到本站。
-  "CREATE TABLE IF NOT EXISTS report_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)",
+  // 设备上报（0014）：把多台设备的游戏库汇总到本站。page_id = 该设备游戏库归属的自定义页面。
+  "CREATE TABLE IF NOT EXISTS report_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, page_id TEXT NOT NULL DEFAULT 'main', created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_devices_token ON report_devices(token)",
-  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  // status/note/review/rating 为人工标注（网页上填），上报同步不会覆盖它们。
+  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_games_device_key ON report_games(device_id, game_key)",
   "CREATE INDEX IF NOT EXISTS idx_report_games_device ON report_games(device_id, installed)",
   "CREATE TABLE IF NOT EXISTS report_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')",
@@ -356,7 +361,13 @@ async function ensureSchema(db) {
     "ALTER TABLE custom_pages ADD COLUMN modules TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
-    "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)"
+    "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)",
+    // 设备上报（0015）：设备游戏库归属页面 + 每条游戏的人工标注（状态 / 备注 / 评价 / 评分）。
+    "ALTER TABLE report_devices ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
+    "ALTER TABLE report_games ADD COLUMN status TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE report_games ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE report_games ADD COLUMN review TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE report_games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0"
   ];
   for (const sql of columnMigrations) {
     try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
@@ -446,8 +457,10 @@ function clipStr(value, max) {
 
 function mapReportGame(row) {
   return {
+    id: row.id,
     deviceId: row.device_id,
     deviceName: row.device_name || "",
+    pageId: row.page_id || MAIN_PAGE_ID,
     key: row.game_key,
     title: row.title,
     engine: row.engine,
@@ -456,6 +469,11 @@ function mapReportGame(row) {
     coverUrl: row.cover_url,
     playtimeMs: row.playtime_ms,
     lastPlayedAt: row.last_played_at,
+    // 人工标注（网页上维护，上报同步不覆盖）。
+    status: row.status || "",
+    note: row.note || "",
+    review: row.review || "",
+    rating: num(row.rating),
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at
   };
@@ -467,6 +485,7 @@ function mapReportDevice(row) {
     name: row.name,
     token: row.token,
     enabled: !!row.enabled,
+    pageId: row.page_id || MAIN_PAGE_ID,
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
     lastSyncAt: row.last_sync_at,
@@ -585,16 +604,92 @@ async function reportSync(db, request) {
 
 async function reportListGames(db, url) {
   const deviceId = url.searchParams.get("device") || "";
+  const pageId = url.searchParams.get("page") || "";
+  const status = url.searchParams.get("status") || "";
   const installedOnly = url.searchParams.get("installed") === "1";
   const q = (url.searchParams.get("q") || "").trim();
-  let sql = "SELECT g.*, d.name AS device_name FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE 1 = 1";
+  let sql = "SELECT g.*, d.name AS device_name, d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE 1 = 1";
   const values = [];
   if (deviceId) { sql += " AND g.device_id = ?"; values.push(deviceId); }
+  if (pageId) { sql += " AND d.page_id = ?"; values.push(pageId); }
+  if (status && REPORT_GAME_STATUSES.has(status)) { sql += " AND g.status = ?"; values.push(status); }
   if (installedOnly) sql += " AND g.installed = 1";
   if (q) { sql += " AND g.title LIKE ?"; values.push(`%${q}%`); }
   sql += " ORDER BY g.installed DESC, g.last_played_at DESC, g.last_seen_at DESC LIMIT 2000";
   const rows = await all(db, sql, ...values);
   return json({ games: rows.map(mapReportGame) });
+}
+
+// 人工标注一条游戏（状态 / 备注 / 评价 / 评分）。上报同步不会覆盖这些字段。
+async function reportGameUpdate(db, request, gameId) {
+  const row = await first(
+    db,
+    "SELECT g.*, d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE g.id = ?",
+    gameId
+  );
+  if (!row) return json({ error: "游戏不存在" }, 404);
+  const body = await readJson(request);
+  const sets = [];
+  const values = [];
+  if (typeof body.status === "string") {
+    const status = REPORT_GAME_STATUSES.has(body.status) ? body.status : "";
+    sets.push("status = ?"); values.push(status);
+  }
+  if (typeof body.note === "string") {
+    sets.push("note = ?"); values.push(clipStr(body.note, MAX_REPORT_NOTE));
+  }
+  if (typeof body.review === "string") {
+    sets.push("review = ?"); values.push(clipStr(body.review, MAX_REPORT_REVIEW));
+  }
+  if (body.rating != null) {
+    const rating = Math.max(0, Math.min(10, Math.floor(num(body.rating))));
+    sets.push("rating = ?"); values.push(rating);
+  }
+  if (!sets.length) return json({ error: "没有可更新的字段" }, 400);
+  sets.push("updated_at = ?"); values.push(Date.now());
+  values.push(gameId);
+  await stmt(db, `UPDATE report_games SET ${sets.join(", ")} WHERE id = ?`, ...values).run();
+  return json({ ok: true, gameId, pageId: row.page_id || MAIN_PAGE_ID });
+}
+
+// 设备端（持有 #R- 令牌）读取 / 修改「我的游戏库归属哪个页面」。
+async function reportDevicePages(db, request) {
+  const token = reportToken(request);
+  if (!token) return json({ error: "缺少或非法的上报令牌" }, 401);
+  const device = await first(db, "SELECT * FROM report_devices WHERE token = ?", token);
+  if (!device) return json({ error: "上报令牌无效" }, 401);
+  let pages = [];
+  try {
+    pages = await all(db, "SELECT id, title, access FROM custom_pages ORDER BY sort ASC, created_at ASC");
+  } catch (error) {
+    pages = [];
+  }
+  return json({
+    ok: true,
+    deviceId: device.id,
+    deviceName: device.name || "",
+    pageId: device.page_id || MAIN_PAGE_ID,
+    pages: [
+      { id: MAIN_PAGE_ID, title: "主页面（默认）", access: "public" },
+      ...pages.map(p => ({ id: p.id, title: p.title, access: p.access }))
+    ]
+  });
+}
+
+async function reportDeviceBindPage(db, request) {
+  const token = reportToken(request);
+  if (!token) return json({ error: "缺少或非法的上报令牌" }, 401);
+  const device = await first(db, "SELECT * FROM report_devices WHERE token = ?", token);
+  if (!device) return json({ error: "上报令牌无效" }, 401);
+  if (!device.enabled) return json({ error: "该设备的上报令牌已被停用" }, 403);
+  const body = await readJson(request);
+  const pageId = clipStr(body.pageId, 80).trim() || MAIN_PAGE_ID;
+  if (pageId !== MAIN_PAGE_ID) {
+    const page = await first(db, "SELECT id FROM custom_pages WHERE id = ?", pageId);
+    if (!page) return json({ error: "目标页面不存在" }, 400);
+  }
+  await stmt(db, "UPDATE report_devices SET page_id = ? WHERE id = ?", pageId, device.id).run();
+  return json({ ok: true, pageId });
 }
 
 async function reportListEvents(db, url) {
@@ -628,16 +723,25 @@ async function reportDeviceList(db) {
   return json({ devices: rows.map(mapReportDevice) });
 }
 
+// 校验并解析设备要绑定的页面 id：只接受 'main' 或已存在的自定义页面，否则回退主页面。
+async function resolveDevicePageId(db, value) {
+  const pageId = clipStr(value, 80).trim();
+  if (!pageId || pageId === MAIN_PAGE_ID) return MAIN_PAGE_ID;
+  const page = await first(db, "SELECT id FROM custom_pages WHERE id = ?", pageId);
+  return page ? pageId : MAIN_PAGE_ID;
+}
+
 async function reportDeviceCreate(db, request) {
   const body = await readJson(request);
   const name = clipStr(body.name, 64).trim() || "未命名设备";
+  const pageId = await resolveDevicePageId(db, body.pageId);
   const now = Date.now();
   const id = `rdev_${randomHex(8)}`;
   const token = newReportToken();
   await stmt(
     db,
-    "INSERT INTO report_devices(id, name, token, enabled, created_at, last_seen_at, last_sync_at) VALUES(?, ?, ?, 1, ?, 0, 0)",
-    id, name, token, now
+    "INSERT INTO report_devices(id, name, token, enabled, page_id, created_at, last_seen_at, last_sync_at) VALUES(?, ?, ?, 1, ?, ?, 0, 0)",
+    id, name, token, pageId, now
   ).run();
   const row = await first(
     db,
@@ -660,6 +764,10 @@ async function reportDeviceUpdate(db, request, id) {
   if (typeof body.enabled === "boolean") {
     sets.push("enabled = ?");
     values.push(body.enabled ? 1 : 0);
+  }
+  if (body.pageId != null) {
+    sets.push("page_id = ?");
+    values.push(await resolveDevicePageId(db, body.pageId));
   }
   if (body.regenerateToken) {
     sets.push("token = ?");
@@ -3189,18 +3297,30 @@ async function handle(request, env) {
   // -------------------------------------------------------------------------
   // 设备上报：多台手机 / 平板的游戏库汇总。
   //   - /api/report/sync       上报（用设备上报令牌 #R-，不要求站点登录）
-  //   - /api/report/games      读取汇总游戏库（站点所有者 / 最高管理员）
+  //   - /api/report/games      读取游戏库（站点所有者 / 最高管理员；被分配的管理者可带 page= 读本页）
+  //   - /api/report/games/:id  人工标注一条游戏（状态 / 备注 / 评价 / 评分）
+  //   - /api/report/pages      设备端（#R- 令牌）读取 / 设置游戏库归属页面
   //   - /api/report/events     读取安装 / 卸载历史（同上）
-  //   - /api/admin/report-devices[/:id]  设备令牌的创建 / 列表 / 改名 / 停用 / 删除（同上）
+  //   - /api/admin/report-devices[/:id]  设备令牌的创建 / 列表 / 改名 / 停用 / 删除 / 绑定页面（同上）
   // -------------------------------------------------------------------------
   const reportDeviceMatch = /^\/api\/admin\/report-devices\/([^/]+)$/.exec(path);
-  const isReportRoute = path === "/api/report/sync" || path === "/api/report/games"
-    || path === "/api/report/events" || path === "/api/admin/report-devices" || !!reportDeviceMatch;
+  const reportGameMatch = /^\/api\/report\/games\/([^/]+)$/.exec(path);
+  const isReportRoute = path === "/api/report/sync" || path === "/api/report/games" || !!reportGameMatch
+    || path === "/api/report/events" || path === "/api/report/pages"
+    || path === "/api/admin/report-devices" || !!reportDeviceMatch;
   if (isReportRoute) {
+    // 设备端（#R- 令牌）自助读取 / 设置「我的游戏库归属哪个页面」，不要求站点登录。
+    if (path === "/api/report/pages") {
+      if (method === "GET") return reportDevicePages(db, request);
+      if (method === "PUT" || method === "POST") return reportDeviceBindPage(db, request);
+      return json({ error: "method" }, 405);
+    }
+
     // 站点级操作者（站点所有者，或持有「全部页面」通配的最高管理员）才能读取 / 管理设备。
     const ownerToken = await adminToken(request, db);
     const reportManager = ownerToken ? null : await managerSession(request, db);
-    const siteOperator = !!ownerToken || (reportManager && managerPageScope(reportManager).wildcard);
+    const managerScope = reportManager ? managerPageScope(reportManager) : { wildcard: false, has: () => false };
+    const siteOperator = !!ownerToken || (reportManager && managerScope.wildcard);
     const denied = siteOperator ? null : json({ error: "没有操作权限" }, 403);
 
     if (path === "/api/report/sync") {
@@ -3211,8 +3331,27 @@ async function handle(request, env) {
     }
     if (path === "/api/report/games") {
       if (method !== "GET") return json({ error: "method" }, 405);
-      if (denied) return denied;
+      // 站点级操作者可看全部；被分配到某页面的管理者只能看该页面（须带 page 参数）。
+      if (!siteOperator) {
+        const pageParam = url.searchParams.get("page") || "";
+        if (!pageParam || !managerScope.has(pageParam)) return denied || json({ error: "没有操作权限" }, 403);
+      }
       return reportListGames(db, url);
+    }
+    if (reportGameMatch) {
+      if (method !== "PUT" && method !== "POST") return json({ error: "method" }, 405);
+      const gameId = reportGameMatch[1];
+      // 标注权限：站点级操作者，或被分配到该游戏所属页面的管理者。
+      if (!siteOperator) {
+        const gameRow = await first(
+          db,
+          "SELECT d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE g.id = ?",
+          gameId
+        );
+        if (!gameRow) return json({ error: "游戏不存在" }, 404);
+        if (!managerScope.has(gameRow.page_id || MAIN_PAGE_ID)) return json({ error: "没有操作权限" }, 403);
+      }
+      return reportGameUpdate(db, request, gameId);
     }
     if (path === "/api/report/events") {
       if (method !== "GET") return json({ error: "method" }, 405);

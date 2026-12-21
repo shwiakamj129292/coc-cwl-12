@@ -14,6 +14,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -37,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbScanApkFiles: CheckBox
     private lateinit var cbOnlyGameApps: CheckBox
     private lateinit var cbLookupCover: CheckBox
+    private lateinit var btnPickPage: Button
     private lateinit var tvStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +71,10 @@ class MainActivity : AppCompatActivity() {
             savePrefs()
             startActivity(Intent(this, FolderPickerActivity::class.java))
         }
+        findViewById<Button>(R.id.btnPickPage).setOnClickListener {
+            savePrefs()
+            pickReportPage()
+        }
 
         ensurePermissions()
         tvStatus.text = prefs.lastStatus.ifBlank { "尚未上报。填写配置后点「立即扫描并上报」。" }
@@ -86,6 +92,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPickFolders).text =
             if (f == 0) getString(R.string.btn_pick_folders)
             else getString(R.string.btn_pick_folders) + "（已选 $f）"
+        refreshPickPageButton()
     }
 
     private fun bindViews() {
@@ -105,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         cbScanApkFiles = findViewById(R.id.cbScanApkFiles)
         cbOnlyGameApps = findViewById(R.id.cbOnlyGameApps)
         cbLookupCover = findViewById(R.id.cbLookupCover)
+        btnPickPage = findViewById(R.id.btnPickPage)
         tvStatus = findViewById(R.id.tvStatus)
     }
 
@@ -156,6 +164,92 @@ class MainActivity : AppCompatActivity() {
         val m = parts.getOrNull(1)?.trim()?.toIntOrNull()
         if (h == null || m == null || h !in 0..23 || m !in 0..59) return 3 to 0
         return h to m
+    }
+
+    /** 刷新「选择游戏库归属页面」按钮文案，显示当前归属。 */
+    private fun refreshPickPageButton() {
+        if (!::btnPickPage.isInitialized) return
+        btnPickPage.isEnabled = true
+        val title = prefs.reportPageTitle
+        val pageId = prefs.reportPageId
+        btnPickPage.text = if (title.isNotEmpty()) {
+            "选择游戏库归属页面（当前：$title）"
+        } else if (pageId == "main") {
+            getString(R.string.btn_pick_page) + "（当前：主页面）"
+        } else {
+            getString(R.string.btn_pick_page)
+        }
+    }
+
+    /** 从网站读取可选页面并在弹窗里让用户选一个，选中即把本设备游戏库归属到该页面。 */
+    private fun pickReportPage() {
+        val baseUrl = prefs.baseUrl.trim()
+        val token = prefs.token.trim()
+        if (baseUrl.isEmpty() || token.isEmpty()) {
+            toast("请先填写服务器地址与上报令牌")
+            return
+        }
+        btnPickPage.isEnabled = false
+        btnPickPage.text = "读取页面中…"
+        Thread {
+            try {
+                val result = ReportPagesClient(baseUrl, token).fetch()
+                runOnUiThread {
+                    prefs.reportPageTitle = result.pages.firstOrNull { it.id == result.pageId }?.title ?: ""
+                    prefs.reportPageId = result.pageId
+                    showPageChooser(result)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    toast("读取失败：${e.message}")
+                    refreshPickPageButton()
+                }
+            }
+        }.start()
+    }
+
+    private fun showPageChooser(result: ReportPages) {
+        if (result.pages.isEmpty()) {
+            toast("网站上还没有页面，请先在网站创建一个页面")
+            refreshPickPageButton()
+            return
+        }
+        val labels = result.pages.map { p ->
+            val prefix = if (p.id == result.pageId) "✓ " else ""
+            val lock = if (p.access == "admin") "（仅管理员可见）" else ""
+            "$prefix${p.title}$lock"
+        }.toTypedArray()
+        val checked = result.pages.indexOfFirst { it.id == result.pageId }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("游戏库归属页面")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                bindReportPage(result.pages[which])
+            }
+            .setNegativeButton("取消") { _, _ -> refreshPickPageButton() }
+            .setOnCancelListener { refreshPickPageButton() }
+            .show()
+    }
+
+    private fun bindReportPage(page: ReportPage) {
+        val baseUrl = prefs.baseUrl.trim()
+        val token = prefs.token.trim()
+        Thread {
+            try {
+                val pageId = ReportPagesClient(baseUrl, token).bind(page.id)
+                prefs.reportPageId = pageId
+                prefs.reportPageTitle = page.title
+                runOnUiThread {
+                    toast("已把本机游戏库归属到：${page.title}")
+                    refreshPickPageButton()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    toast("绑定失败：${e.message}")
+                    refreshPickPageButton()
+                }
+            }
+        }.start()
     }
 
     private fun scanNow() {

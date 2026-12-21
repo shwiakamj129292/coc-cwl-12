@@ -23,6 +23,7 @@
     <string name="btn_scan_now">立即扫描并上报（完成后自动关闭）</string>
     <string name="btn_grant">申请「所有文件访问」权限</string>
     <string name="btn_log">任务记录 / 诊断</string>
+    <string name="btn_pick_page">选择游戏库归属页面</string>
     <string name="log_title">任务记录 / 诊断</string>
     <string name="log_diag_title">诊断与解决办法</string>
     <string name="log_history_title">运行记录（最近 20 次）</string>

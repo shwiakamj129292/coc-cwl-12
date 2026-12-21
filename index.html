@@ -176,6 +176,13 @@
         }
         .role-bubble-bob { display: flex; flex-direction: column; align-items: center; gap: .22rem; pointer-events: auto; animation: floatBob 3.6s ease-in-out infinite; }
         @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+        /* 固定模式：泡泡不再自动漂，停在用户拖放的钉子位置；拖动时用抓手光标。 */
+        .role-bubble.is-pinned { animation: none; }
+        .role-bubble.is-pinned .role-bubble-bob { animation: none; cursor: grab; touch-action: none; }
+        .role-bubble.is-pinned .role-bubble-core { cursor: grab; }
+        .role-bubble.is-pinned.is-dragging { z-index: 60; }
+        .role-bubble.is-pinned.is-dragging .role-bubble-bob,
+        .role-bubble.is-pinned.is-dragging .role-bubble-core { cursor: grabbing; }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 46px; height: 46px; border-radius: 50%;
@@ -590,6 +597,9 @@
 
         <!-- Clans List Container -->
         <div id="clans-container" class="space-y-4"></div>
+
+        <!-- 主界面游戏库（设备上报）：由气泡里的「主界面游戏库」开关控制显示 -->
+        <div id="main-library-container" class="hidden"></div>
 
         <!-- Bottom Share Box -->
         <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center space-y-4 shadow-xl">
@@ -1077,6 +1087,56 @@
             <div class="flex space-x-3 pt-2 border-t border-slate-800">
                 <button type="button" onclick="runStoragePrune()" id="storage-prune-btn" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white py-2.5 rounded-xl text-sm font-bold transition" data-t="storage.prune">立即检查并清理</button>
                 <button type="button" onclick="closeStorageModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition" data-t="storage.close">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Report Library Modal (游戏库：展示设备上报的游戏 + 人工标注) -->
+    <div id="report-library-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[76] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-4xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-sky-400"><i class="fa-solid fa-gamepad"></i> 游戏库</h3>
+                <button onclick="closeReportLibraryModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">这里汇总手机上报的游戏。可给每条标注「状态 / 评分 / 备注 / 评价」——这些只保存在网站，手机下次上报<b>不会覆盖</b>。绑定到某页面的设备，其游戏只在该页面与站点级管理里可见。</p>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <select id="report-lib-page" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                <select id="report-lib-device" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                <select id="report-lib-status" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                <input id="report-lib-q" type="text" placeholder="搜索游戏名…" onkeydown="if(event.key==='Enter'){event.preventDefault();loadReportLibrary();}" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[140px]">
+                <button onclick="loadReportLibrary()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
+            </div>
+            <div id="report-library-list" class="overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 text-sm">
+                <p class="text-xs text-slate-500">加载中...</p>
+            </div>
+            <div class="flex justify-end pt-1 border-t border-slate-800">
+                <button type="button" onclick="closeReportLibraryModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Report Devices Modal (设备上报管理：创建令牌 / 改名 / 停用 / 删除 / 绑定页面) -->
+    <div id="report-devices-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[76] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-mobile-screen-button"></i> 设备上报管理</h3>
+                <button onclick="closeReportDevicesModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">每台手机一个上报令牌（<span class="text-emerald-400">#R-</span> 开头）。在这里可改名、停用 / 启用、删除，以及指定「这台的游戏库归属哪个页面」。绑定到某页面后，该页面的管理者也能看到这台的游戏库。</p>
+            <div id="report-devices-list" class="overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 text-sm">
+                <p class="text-xs text-slate-500">加载中...</p>
+            </div>
+            <div class="border-t border-slate-800 pt-3 space-y-2">
+                <div class="text-xs font-semibold text-slate-300">新增设备令牌</div>
+                <div class="flex flex-wrap gap-2">
+                    <input type="text" id="report-device-new-name" maxlength="64" placeholder="设备名（如：我的手机）" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500 flex-1 min-w-[150px]">
+                    <select id="report-device-new-page" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-2 text-sm text-white"></select>
+                    <button type="button" onclick="createReportDevice()" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-4 py-2 rounded-lg text-sm font-bold transition shadow">创建</button>
+                </div>
+                <p class="text-[11px] text-slate-500">创建后把生成的令牌填进手机 App 的上报令牌即可开始上报。</p>
+            </div>
+            <div class="flex justify-end pt-1">
+                <button type="button" onclick="closeReportDevicesModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
             </div>
         </div>
     </div>
@@ -2390,6 +2450,10 @@
             // 我的时区：三种气泡（访客 / 管理者 / 站点所有者）都有，各自改自己看到的时钟 / 同步时间显示。
             actionBtns.push(barBtn('openTimezoneModal(\'personal\')', 'fa-clock', '我的时区',
                 { title: '设置你本机看到的时区 / 国家时间（只影响显示，不影响联赛报名固定锚点）' }));
+            // 泡泡固定 / 自动漂：按「令牌主人」记忆；固定后拖动泡泡即可钉在喜欢的位置。
+            actionBtns.push(barBtn('toggleBubblePin()', bubblePinned ? 'fa-thumbtack' : 'fa-wind',
+                bubblePinned ? '泡泡已固定' : '固定泡泡',
+                { active: bubblePinned, title: bubblePinned ? '泡泡已固定在原位：可直接拖动泡泡改位置，点击此按钮恢复自动漂浮' : '把泡泡钉在固定位置：开启后拖动泡泡即可放置，设置按你的认证符号记住' }));
             // 自助建页：任何人都能给自己开一个页面（站点所有者可一键关闭）。
             if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
                 { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
@@ -2432,6 +2496,10 @@
                         { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }));
                     pageToolBtns.push(barBtn("toggleMainModule('war')", 'fa-shield-halved', '部落战状态',
                         { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }));
+                    pageToolBtns.push(barBtn("toggleMainModule('library')", 'fa-gamepad', '主界面游戏库',
+                        { id: 'main-mod-lib-btn', title: '在主界面显示设备上报的游戏库（归属「主页面」的设备）' }));
+                    pageToolBtns.push(barBtn("openReportLibraryModal('main')", 'fa-list-ul', '游戏库标注',
+                        { title: '查看并标注归属主页面的游戏（状态 / 评分 / 备注 / 评价）' }));
                 } else if (page && canManagePage(page)) {
                     // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（站点所有者与页面管理者均可改）。
                     pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
@@ -2452,6 +2520,11 @@
                         { id: 'page-mod-league-btn', title: '在本页显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }));
                     pageToolBtns.push(barBtn(`toggleModule('war')`, 'fa-shield-halved', '部落战状态',
                         { id: 'page-mod-war-btn', title: '在本页显示部落战能否开启（联赛报名期间显示被占用）' }));
+                    // 游戏库：开关本页内嵌的游戏库展示；标注在弹窗里做。
+                    pageToolBtns.push(barBtn(`toggleModule('library')`, 'fa-gamepad', '本页游戏库',
+                        { id: 'page-mod-lib-btn', title: '在本页显示设备上报的游戏库（可标注状态 / 评分 / 备注 / 评价）' }));
+                    pageToolBtns.push(barBtn(`openReportLibraryModal('${pid}')`, 'fa-list-ul', '游戏库标注',
+                        { title: '查看并标注本页游戏（状态 / 评分 / 备注 / 评价）' }));
                 }
             }
 
@@ -2472,6 +2545,8 @@
                 }
                 adminBtns.push(
                     barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'),
+                    barBtn('openReportDevicesModal()', 'fa-mobile-screen-button', '设备上报管理'),
+                    barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库'),
                     barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计')
                 );
                 if (!mainAsPage) {
@@ -2503,8 +2578,8 @@
             if (pteBtn) pteBtn.classList.toggle('bub-btn-active', !!pageTextEditId);
             // 功能模块开关按钮：已开启的模块在当前视图下点亮为强调色。
             const curMods = currentModules();
-            [['page-mod-league-btn', 'league'], ['page-mod-war-btn', 'war'],
-             ['main-mod-league-btn', 'league'], ['main-mod-war-btn', 'war']].forEach(([id, key]) => {
+            [['page-mod-league-btn', 'league'], ['page-mod-war-btn', 'war'], ['page-mod-lib-btn', 'library'],
+             ['main-mod-league-btn', 'league'], ['main-mod-war-btn', 'war'], ['main-mod-lib-btn', 'library']].forEach(([id, key]) => {
                 const b = document.getElementById(id);
                 if (b) b.classList.toggle('bub-btn-active', !!curMods[key]);
             });
@@ -2524,6 +2599,85 @@
         ];
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
         const roleBubblePos = {};    // 记住每个气泡的漂浮参数，重绘时不会乱跳
+
+        // ===== 泡泡固定 / 拖动（按「令牌主人」记忆）=====
+        // 每个令牌主人（deviceToken）各自记忆「自动漂」还是「固定某处」；
+        // 固定后把泡泡拖到喜欢的位置即钉住，刷新、下次进来仍按该令牌恢复。
+        const BUBBLE_PREF_PREFIX = 'coc-bubble-pref:';
+        let bubblePinned = false;        // true=固定模式，false=自动漂（默认）
+        let bubblePinnedPos = {};        // 固定模式下各角色坐标（视口百分比）：{ visitor: { l, t } }
+        function bubblePrefKey() { return BUBBLE_PREF_PREFIX + (deviceToken || 'guest'); }
+        // 固定模式的默认落点：靠右侧依次排开，用户可再拖动微调。
+        function defaultPinnedPos(roleId) {
+            const idx = Math.max(0, ROLE_DEFS.findIndex(r => r.id === roleId));
+            return { l: 82, t: 30 + idx * 16 };
+        }
+        function loadBubblePref() {
+            let raw = null;
+            try { raw = JSON.parse(localStorage.getItem(bubblePrefKey()) || 'null'); } catch (e) { raw = null; }
+            raw = raw && typeof raw === 'object' ? raw : {};
+            bubblePinned = !!raw.pin;
+            bubblePinnedPos = (raw.pos && typeof raw.pos === 'object') ? raw.pos : {};
+        }
+        function saveBubblePref() {
+            try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinned, pos: bubblePinnedPos })); } catch (e) { /* 隐私模式忽略 */ }
+        }
+        // 切换「自动漂 ↔ 固定」：固定后由用户拖动泡泡钉到喜欢的位置。
+        function toggleBubblePin() {
+            bubblePinned = !bubblePinned;
+            saveBubblePref();
+            const box = document.getElementById('floating-bubbles');
+            if (box) box.dataset.roles = '';   // 清掉缓存键，强制重建以应用新外观
+            renderRoleBubbles();
+            renderManagerPanel();
+            renderModules();
+        }
+        // 固定模式：拖动泡泡到任意位置即钉住（存为该角色的视口百分比坐标，随窗口缩放保持相对位置）。
+        function attachBubbleDrag(el) {
+            const roleId = el.getAttribute('data-role-id');
+            const bob = el.querySelector('.role-bubble-bob');
+            if (!bob) return;
+            let dragging = false, moved = false, sx = 0, sy = 0, sl = 0, st = 0;
+            const clampPct = (v, max) => Math.max(0, Math.min(max, v));
+            bob.addEventListener('pointerdown', (e) => {
+                if (e.button != null && e.button !== 0) return;
+                dragging = true; moved = false;
+                sx = e.clientX; sy = e.clientY;
+                const rect = el.getBoundingClientRect();
+                sl = rect.left; st = rect.top;
+                el.classList.add('is-dragging');
+                try { bob.setPointerCapture(e.pointerId); } catch (err) {}
+            });
+            bob.addEventListener('pointermove', (e) => {
+                if (!dragging) return;
+                const dx = e.clientX - sx, dy = e.clientY - sy;
+                if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) moved = true;
+                if (!moved) return;
+                const w = el.offsetWidth || 46, h = el.offsetHeight || 46;
+                const lPct = clampPct(((sl + dx) / window.innerWidth) * 100, 100 - (w / window.innerWidth) * 100);
+                const tPct = clampPct(((st + dy) / window.innerHeight) * 100, 100 - (h / window.innerHeight) * 100);
+                el.style.left = lPct.toFixed(2) + '%';
+                el.style.top = tPct.toFixed(2) + '%';
+                el.dataset.dragL = lPct.toFixed(2);
+                el.dataset.dragT = tPct.toFixed(2);
+            });
+            const finish = (e) => {
+                if (!dragging) return;
+                dragging = false;
+                el.classList.remove('is-dragging');
+                try { bob.releasePointerCapture(e.pointerId); } catch (err) {}
+                if (moved && el.dataset.dragL != null) {
+                    bubblePinnedPos[roleId] = { l: Number(el.dataset.dragL), t: Number(el.dataset.dragT) };
+                    saveBubblePref();
+                }
+            };
+            bob.addEventListener('pointerup', finish);
+            bob.addEventListener('pointercancel', finish);
+            // 拖动结束时浏览器仍会补发一次 click：只要拖过就不当作「点开菜单」。
+            bob.addEventListener('click', (e) => {
+                if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; }
+            }, true);
+        }
 
         function visibleRoles() {
             return ROLE_DEFS.filter(r =>
@@ -2548,7 +2702,8 @@
             if (!box) return;
             const roles = visibleRoles();
             if (activeRole && !roles.some(r => r.id === activeRole)) { activeRole = null; }
-            const key = roles.map(r => r.id).join(',');
+            // 固定 / 自动漂两种模式也纳入缓存键：切换模式时强制重建 DOM，应用对应外观。
+            const key = roles.map(r => r.id).join(',') + (bubblePinned ? '|pin' : '|float');
             if (box.dataset.roles === key) {
                 box.querySelectorAll('.role-bubble-core').forEach(el => {
                     el.classList.toggle('is-open', el.getAttribute('data-role') === activeRole);
@@ -2557,13 +2712,24 @@
             }
             box.dataset.roles = key;
             box.innerHTML = roles.map(r => {
-                const pos = roleBubblePos[r.id] || (roleBubblePos[r.id] = randomBubblePos());
                 const open = activeRole === r.id ? ' is-open' : '';
+                if (bubblePinned) {
+                    const p = bubblePinnedPos[r.id] || (bubblePinnedPos[r.id] = defaultPinnedPos(r.id));
+                    return `<div class="role-bubble is-pinned" data-role-id="${r.id}" style="left:${p.l}%;top:${p.t}%;--b1:${r.b1};--b2:${r.b2}">`
+                        + `<div class="role-bubble-bob">`
+                        + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="菜单（拖动可固定位置）" aria-label="菜单"></button>`
+                        + `</div></div>`;
+                }
+                const pos = roleBubblePos[r.id] || (roleBubblePos[r.id] = randomBubblePos());
                 return `<div class="role-bubble" style="left:${pos.left};top:${pos.top};--b1:${r.b1};--b2:${r.b2};--dx:${pos.dx}px;--dy:${pos.dy}px;--dur:${pos.dur}s">`
                     + `<div class="role-bubble-bob">`
                     + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="菜单" aria-label="菜单"></button>`
                     + `</div></div>`;
             }).join('');
+            if (bubblePinned) {
+                box.querySelectorAll('.role-bubble.is-pinned').forEach(attachBubbleDrag);
+                saveBubblePref();   // 落盘首次生成的默认落点，保证下次进来位置一致
+            }
         }
         function setRolePanelOpen(visible) {
             const panel = document.getElementById('topbar-panel');
@@ -2597,6 +2763,288 @@
             if (path.some(el => el && typeof el.id === 'string' && el.id.endsWith('-modal'))) return;
             closeRolePanel();
         });
+
+        // ===== 游戏库（设备上报）：展示手机上报的游戏 + 网页上人工标注 =====
+        // 标注字段（状态 / 评分 / 备注 / 评价）只存在网站；手机下次上报只更新「上报字段」，不会覆盖它们。
+        const REPORT_STATUS_LABELS = { '': '未标注', playing: '在玩', cleared: '已通关', uninstalled: '已卸载', deleted: '已删除' };
+        const REPORT_SOURCE_LABELS = { archive: '压缩包', emulator: '模拟器', app: '应用', apk: '未安装包' };
+        let reportLibPageCache = {};   // 页面内嵌游戏库的缓存：{ pageId: { at, games } }
+
+        function reportClock(ms) {
+            const n = Number(ms) || 0;
+            if (!n) return '—';
+            try { return new Date(n).toLocaleString([], { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+            catch (e) { return '—'; }
+        }
+        function reportCopy(text) {
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); return; }
+            } catch (e) {}
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text; document.body.appendChild(ta); ta.select();
+                document.execCommand('copy'); document.body.removeChild(ta);
+            } catch (e) {}
+        }
+        // 页面下拉选项：主页面 + 全部自定义页面。
+        function reportPageOptions() {
+            return [{ id: 'main', title: '主页面（默认）' }].concat(customPages.map(p => ({ id: p.id, title: p.title })));
+        }
+        function reportPageTitle(id) {
+            const found = reportPageOptions().find(p => p.id === (id || 'main'));
+            return found ? found.title : (id || '主页面');
+        }
+        function reportFillPageSelect(sel, cur) {
+            if (!sel) return;
+            sel.innerHTML = reportPageOptions().map(p =>
+                `<option value="${escapeAttr(p.id)}"${p.id === (cur || 'main') ? ' selected' : ''}>${escapeHtml(p.title)}</option>`).join('');
+        }
+        function reportStatusOptionsHtml(cur) {
+            return Object.keys(REPORT_STATUS_LABELS).map(v =>
+                `<option value="${escapeAttr(v)}"${v === (cur || '') ? ' selected' : ''}>${escapeHtml(REPORT_STATUS_LABELS[v])}</option>`).join('');
+        }
+        function reportRatingOptionsHtml(cur) {
+            cur = Number(cur) || 0;
+            let out = `<option value="0"${!cur ? ' selected' : ''}>无评分</option>`;
+            for (let i = 1; i <= 10; i++) out += `<option value="${i}"${i === cur ? ' selected' : ''}>${i} 分</option>`;
+            return out;
+        }
+
+        // —— 游戏库弹窗 ——
+        function openReportLibraryModal(pageId) {
+            if (!isSiteOperator() && !isManager) return;
+            const modal = document.getElementById('report-library-modal');
+            if (!modal) return;
+            const accessible = reportPageOptions().filter(p => isSiteOperator() || managerCanAccessPage(p.id));
+            const sel = document.getElementById('report-lib-page');
+            sel.innerHTML = (isSiteOperator() ? '<option value="">全部页面</option>' : '') +
+                accessible.map(p => `<option value="${escapeAttr(p.id)}">${escapeHtml(p.title)}</option>`).join('');
+            if (pageId && accessible.some(p => p.id === pageId)) sel.value = pageId;
+            else if (!isSiteOperator()) sel.value = (accessible[0] && accessible[0].id) || '';
+            else sel.value = '';
+            const st = document.getElementById('report-lib-status');
+            st.innerHTML = '<option value="">全部状态</option>' + Object.keys(REPORT_STATUS_LABELS).filter(k => k).map(v =>
+                `<option value="${escapeAttr(v)}">${escapeHtml(REPORT_STATUS_LABELS[v])}</option>`).join('');
+            document.getElementById('report-lib-q').value = '';
+            reportFillDeviceFilter();
+            modal.classList.remove('hidden');
+            loadReportLibrary();
+        }
+        function closeReportLibraryModal() {
+            const m = document.getElementById('report-library-modal');
+            if (m) m.classList.add('hidden');
+        }
+        async function reportFillDeviceFilter() {
+            const sel = document.getElementById('report-lib-device');
+            if (!sel) return;
+            sel.innerHTML = '<option value="">全部设备</option>';
+            if (!isSiteOperator()) return;
+            try {
+                const data = await api('/api/admin/report-devices', { auth: true });
+                sel.innerHTML += (data.devices || []).map(d =>
+                    `<option value="${escapeAttr(d.id)}">${escapeHtml(d.name)}</option>`).join('');
+            } catch (e) {}
+        }
+        async function loadReportLibrary() {
+            const list = document.getElementById('report-library-list');
+            if (!list) return;
+            const pageId = document.getElementById('report-lib-page').value;
+            const deviceId = document.getElementById('report-lib-device').value;
+            const status = document.getElementById('report-lib-status').value;
+            const q = (document.getElementById('report-lib-q').value || '').trim();
+            if (!isSiteOperator() && !pageId) {
+                list.innerHTML = '<p class="text-xs text-rose-400">请先选择要查看的页面。</p>';
+                return;
+            }
+            const qs = [];
+            if (pageId) qs.push('page=' + encodeURIComponent(pageId));
+            if (deviceId) qs.push('device=' + encodeURIComponent(deviceId));
+            if (status) qs.push('status=' + encodeURIComponent(status));
+            if (q) qs.push('q=' + encodeURIComponent(q));
+            list.innerHTML = '<p class="text-xs text-slate-500">加载中...</p>';
+            try {
+                const data = await api('/api/report/games' + (qs.length ? '?' + qs.join('&') : ''), { auth: true });
+                renderReportLibrary(data.games || []);
+            } catch (e) {
+                list.innerHTML = `<p class="text-xs text-rose-400">加载失败：${escapeHtml((e.data && e.data.error) || e.message)}</p>`;
+            }
+        }
+        function renderReportLibrary(games) {
+            const list = document.getElementById('report-library-list');
+            if (!list) return;
+            if (!games.length) { list.innerHTML = '<p class="text-xs text-slate-500">没有符合条件的游戏。</p>'; return; }
+            list.innerHTML = games.map(g => {
+                const cover = g.coverUrl
+                    ? `<img src="${escapeAttr(g.coverUrl)}" alt="" class="w-10 h-14 object-cover rounded border border-slate-700 shrink-0">`
+                    : `<div class="w-10 h-14 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0"><i class="fa-solid fa-gamepad"></i></div>`;
+                const sub = [REPORT_SOURCE_LABELS[g.source] || g.source || '未知来源', g.engine || '', g.deviceName || '', g.installed ? '已安装' : '未安装']
+                    .filter(Boolean).map(escapeHtml).join(' · ');
+                return `<div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2">
+                    <div class="flex items-start gap-3">
+                        ${cover}
+                        <div class="min-w-0 flex-1">
+                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)}</div>
+                            <div class="text-[11px] text-slate-400 truncate">${sub} · <span class="text-slate-500">${escapeHtml(reportPageTitle(g.pageId))}</span></div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <select onchange="saveReportGame('${escapeQuotes(g.id)}','status',this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${reportStatusOptionsHtml(g.status)}</select>
+                            <select onchange="saveReportGame('${escapeQuotes(g.id)}','rating',this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${reportRatingOptionsHtml(g.rating)}</select>
+                        </div>
+                    </div>
+                    <input type="text" maxlength="300" value="${escapeAttr(g.note || '')}" placeholder="备注（如：通关时间 / 版本 / 下载来源）" onchange="saveReportGame('${escapeQuotes(g.id)}','note',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
+                    <textarea rows="2" maxlength="2000" placeholder="评价 / 感想…" onchange="saveReportGame('${escapeQuotes(g.id)}','review',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 resize-y">${escapeHtml(g.review || '')}</textarea>
+                </div>`;
+            }).join('');
+        }
+        async function saveReportGame(id, field, value) {
+            const body = {};
+            if (field === 'rating') body.rating = parseInt(value, 10) || 0;
+            else body[field] = value;
+            try {
+                await api('/api/report/games/' + encodeURIComponent(id), { method: 'PUT', auth: true, body });
+                reportLibPageCache = {};   // 标注变了，页面内嵌库下次重新拉取
+            } catch (e) {
+                alert('保存失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+
+        // —— 页面内嵌游戏库（只读展示 + 打开弹窗标注）——
+        async function loadPageLibrary(pageId, boxId) {
+            const targetId = boxId || 'page-library-container';
+            const box = document.getElementById(targetId);
+            if (!box) return;
+            const cached = reportLibPageCache[pageId];
+            if (cached && Date.now() - cached.at < 30000) { renderPageLibrary(box, cached.games, pageId); return; }
+            box.innerHTML = '<p class="text-xs text-slate-500 p-4">游戏库加载中...</p>';
+            try {
+                const data = await api('/api/report/games?page=' + encodeURIComponent(pageId), { auth: true });
+                reportLibPageCache[pageId] = { at: Date.now(), games: data.games || [] };
+                renderPageLibrary(document.getElementById(targetId), data.games || [], pageId);
+            } catch (e) {
+                if (document.getElementById(targetId) === box) {
+                    box.innerHTML = `<p class="text-xs text-rose-400 p-4">游戏库加载失败：${escapeHtml((e.data && e.data.error) || e.message)}</p>`;
+                }
+            }
+        }
+        function renderPageLibrary(box, games, pageId) {
+            if (!box) return;
+            const head = `<div class="flex items-center justify-between gap-2">
+                    <h3 class="text-sm font-bold text-sky-300 flex items-center gap-2"><i class="fa-solid fa-gamepad"></i> 本页游戏库（${games.length}）</h3>
+                    <button onclick="openReportLibraryModal('${escapeQuotes(pageId)}')" class="text-[11px] bg-sky-600 hover:bg-sky-500 text-white px-3 py-1 rounded-lg"><i class="fa-solid fa-pen-to-square"></i> 打开标注</button>
+                </div>`;
+            if (!games.length) {
+                box.innerHTML = `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">${head}<p class="text-xs text-slate-400">还没有设备把游戏归到这个页面。可在「设备上报管理」里把设备归属设为本页。</p></div>`;
+                return;
+            }
+            const cards = games.map(g => {
+                const cover = g.coverUrl
+                    ? `<img src="${escapeAttr(g.coverUrl)}" alt="" class="w-9 h-12 object-cover rounded border border-slate-700 shrink-0">`
+                    : `<div class="w-9 h-12 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0"><i class="fa-solid fa-gamepad text-xs"></i></div>`;
+                const badges = [];
+                const stMap = { playing: ['在玩', 'emerald'], cleared: ['已通关', 'sky'], uninstalled: ['已卸载', 'amber'], deleted: ['已删除', 'rose'] };
+                if (stMap[g.status]) badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-${stMap[g.status][1]}-500/20 text-${stMap[g.status][1]}-300 border border-${stMap[g.status][1]}-500/40">${stMap[g.status][0]}</span>`);
+                if (g.rating) badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">${g.rating} 分</span>`);
+                if (!g.installed) badges.push('<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-600/30 text-slate-300 border border-slate-500/40">未安装</span>');
+                const note = g.note ? `<div class="text-[11px] text-slate-300 mt-0.5">备注：${escapeHtml(g.note)}</div>` : '';
+                const review = g.review ? `<div class="text-[11px] text-slate-400 mt-0.5 whitespace-pre-wrap break-words">${escapeHtml(g.review)}</div>` : '';
+                return `<div class="flex items-start gap-2 bg-slate-900/60 border border-slate-700/70 rounded-xl p-2">
+                    ${cover}
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-xs font-semibold text-white truncate">${escapeHtml(g.title)}</span>
+                            ${badges.join('')}
+                        </div>
+                        <div class="text-[10px] text-slate-500">${escapeHtml(REPORT_SOURCE_LABELS[g.source] || g.source || '')}${g.engine ? ' · ' + escapeHtml(g.engine) : ''}</div>
+                        ${note}${review}
+                    </div>
+                </div>`;
+            }).join('');
+            box.innerHTML = `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">${head}
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cards}</div></div>`;
+        }
+
+        // —— 设备上报管理弹窗（站点级操作者）——
+        function openReportDevicesModal() {
+            if (!isSiteOperator()) { alert('只有站点所有者或最高管理员可管理设备。'); return; }
+            const modal = document.getElementById('report-devices-modal');
+            if (!modal) return;
+            reportFillPageSelect(document.getElementById('report-device-new-page'), 'main');
+            modal.classList.remove('hidden');
+            loadReportDevices();
+        }
+        function closeReportDevicesModal() {
+            const m = document.getElementById('report-devices-modal');
+            if (m) m.classList.add('hidden');
+        }
+        async function loadReportDevices() {
+            const list = document.getElementById('report-devices-list');
+            if (!list) return;
+            list.innerHTML = '<p class="text-xs text-slate-500">加载中...</p>';
+            try {
+                const data = await api('/api/admin/report-devices', { auth: true });
+                renderReportDevices(data.devices || []);
+            } catch (e) {
+                list.innerHTML = `<p class="text-xs text-rose-400">加载失败：${escapeHtml((e.data && e.data.error) || e.message)}</p>`;
+            }
+        }
+        function renderReportDevices(devices) {
+            const list = document.getElementById('report-devices-list');
+            if (!list) return;
+            if (!devices.length) { list.innerHTML = '<p class="text-xs text-slate-500">还没有设备，先在下方创建一台。</p>'; return; }
+            list.innerHTML = devices.map(d => `<div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2 ${d.enabled ? '' : 'opacity-60'}">
+                <div class="flex items-center gap-2">
+                    <input type="text" value="${escapeAttr(d.name)}" maxlength="64" onchange="updateReportDevice('${escapeQuotes(d.id)}', {name:this.value})" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-sm text-white flex-1 min-w-0 focus:outline-none focus:border-amber-500">
+                    <label class="flex items-center gap-1 text-[11px] text-slate-300 shrink-0"><input type="checkbox" ${d.enabled ? 'checked' : ''} onchange="updateReportDevice('${escapeQuotes(d.id)}', {enabled:this.checked})"> 启用</label>
+                    <button onclick="deleteReportDevice('${escapeQuotes(d.id)}','${escapeQuotes(d.name)}')" class="text-rose-400 hover:text-rose-300 px-2 shrink-0" title="删除设备（连同其游戏记录）"><i class="fa-solid fa-trash"></i></button>
+                </div>
+                <div class="flex items-center gap-2 text-[11px]">
+                    <span class="text-slate-400 shrink-0">归属页面</span>
+                    <select onchange="updateReportDevice('${escapeQuotes(d.id)}', {pageId:this.value})" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white flex-1 min-w-0">
+                        ${reportPageOptions().map(p => `<option value="${escapeAttr(p.id)}"${p.id === (d.pageId || 'main') ? ' selected' : ''}>${escapeHtml(p.title)}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="flex items-center gap-2 text-[11px] flex-wrap">
+                    <span class="text-slate-400 shrink-0">上报令牌</span>
+                    <code class="text-emerald-400 bg-slate-950/60 px-2 py-0.5 rounded border border-emerald-500/30 select-all break-all">${escapeHtml(d.token)}</code>
+                    <button onclick="reportCopy('${escapeQuotes(d.token)}')" class="text-slate-300 hover:text-white px-1" title="复制令牌"><i class="fa-regular fa-copy"></i></button>
+                    <button onclick="updateReportDevice('${escapeQuotes(d.id)}', {regenerateToken:true})" class="text-amber-300 hover:text-amber-200 px-1" title="重新生成令牌（旧令牌立即失效）"><i class="fa-solid fa-rotate"></i></button>
+                </div>
+                <div class="text-[10px] text-slate-500">游戏 ${d.gameCount || 0} 个 · 已安装 ${d.installedCount || 0} · 最近上报 ${reportClock(d.lastSyncAt)}</div>
+            </div>`).join('');
+        }
+        async function createReportDevice() {
+            const name = (document.getElementById('report-device-new-name').value || '').trim();
+            const pageId = document.getElementById('report-device-new-page').value;
+            try {
+                const data = await api('/api/admin/report-devices', { method: 'POST', auth: true, body: { name, pageId } });
+                document.getElementById('report-device-new-name').value = '';
+                loadReportDevices();
+                if (data.device) alert('设备已创建。上报令牌：\n' + data.device.token + '\n\n把它填进手机 App 的「上报令牌」即可开始上报。');
+            } catch (e) {
+                alert('创建失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+        async function updateReportDevice(id, patch) {
+            try {
+                await api('/api/admin/report-devices/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: patch });
+                if (patch && patch.regenerateToken) alert('已重新生成令牌，旧令牌立即失效。');
+                loadReportDevices();
+                reportLibPageCache = {};
+            } catch (e) {
+                alert('操作失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+        async function deleteReportDevice(id, name) {
+            if (!window.confirm('确定删除设备「' + name + '」？它的游戏库记录也会一并删除，无法恢复。')) return;
+            try {
+                await api('/api/admin/report-devices/' + encodeURIComponent(id), { method: 'DELETE' });
+                loadReportDevices();
+                reportLibPageCache = {};
+            } catch (e) {
+                alert('删除失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+
         // ===== 外观：主题 / 时段 / 季节 / 特效，都可手动切换，并各带「自动」跟随系统与当前日期时间 =====
         const FX_KEY = 'coc-fx';              // lite | full
         const THEME_KEY = 'coc-theme-mode';   // auto | light | dark
@@ -4105,6 +4553,13 @@
             });
             const statsEl = document.getElementById('total-stats');
             if (statsEl) statsEl.innerHTML = `<span data-t="stats.main">正选</span>：${totalSigned}/${totalCap} | <span data-t="stats.sub">替补</span>：${totalSubs} 人`;
+            // 主界面游戏库：站点所有者 / 最高管理员开启「主界面游戏库」模块后内嵌展示。
+            const libBox = document.getElementById('main-library-container');
+            if (libBox) {
+                const showLib = !!currentModules().library && isSiteOperator();
+                libBox.classList.toggle('hidden', !showLib);
+                if (showLib) loadPageLibrary('main', 'main-library-container');
+            }
         }
 
         // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅站点所有者 =====
@@ -4262,6 +4717,9 @@
             const contentCard = page.content
                 ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                 : '';
+            // 本页游戏库：仅当本页开启了「游戏库」模块、且当前身份可管理该页（站点级操作者 / 本页管理者）时展示。
+            const showLibrary = !!(page.modules && page.modules.library) && (isSiteOperator() || managerCanAccessPage(page.id));
+            const librarySection = showLibrary ? `<div id="page-library-container"></div>` : '';
             // 页面底部：与主界面一致的「专属认证隔离 · 防篡改多号绑定」说明卡（含本页简报导出）。
             const footerCard = `
                 <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center space-y-4 shadow-xl">
@@ -4277,6 +4735,7 @@
                 </div>`;
             wrap.innerHTML = `
                 ${contentCard}
+                ${librarySection}
                 ${filterBar}
                 ${clansSection}
                 ${footerCard}
@@ -4285,6 +4744,8 @@
                 pageId: page.id, manage: !!page.canManageClans, filter: pageFilters[page.id] || 'all'
             });
             renderPageStats(page);
+            // 本页游戏库：异步拉取后填充（带 30 秒缓存，避免频繁刷新）。
+            if (showLibrary) loadPageLibrary(page.id);
             // 重绘后立即恢复本页同步徽标（刷新按钮旁的实时同步时间）。
             paintSyncBadge(document.getElementById('page-sync-badge'));
         }
@@ -5228,6 +5689,7 @@
 
         window.onload = async function() {
             initTheme();
+            loadBubblePref();   // 先按本地已存令牌恢复泡泡固定 / 自动漂偏好
             renderSystemMeta();
             renderClock();
             renderManagerPanel();
@@ -5245,6 +5707,9 @@
             // 1. 申请/读取设备令牌（服务端签发，报名归属依据）
             try { await ensureDeviceToken(); }
             catch (e) { console.warn('设备令牌获取失败:', e); }
+            // 拿到（或更新）设备令牌后，按「令牌主人」重新载入泡泡偏好并重绘。
+            loadBubblePref();
+            renderManagerPanel();
 
             // 2. 校验已保存的管理端会话（站点所有者或管理者）
             await checkStaffSession();
