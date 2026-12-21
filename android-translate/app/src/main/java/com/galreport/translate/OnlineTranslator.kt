@@ -6,8 +6,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedOutputStream
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 /**
  * 在线翻译：走「OpenAI 兼容」的 /chat/completions 接口。
@@ -32,10 +35,25 @@ object OnlineTranslator {
     /** 默认模型：glm-4-flash（免费）。 */
     const val DEFAULT_MODEL = "glm-4-flash"
 
+    /** 测试连接用的一句日文（正常应译成「你好，今天天气真不错。」）。 */
+    const val TEST_SENTENCE = "こんにちは、今日はいい天気ですね。"
+
+    /** 常见服务商预设：一键把接口地址与模型名填好，用户只需再粘上自己的 API Key。 */
+    data class Preset(val label: String, val baseUrl: String, val model: String)
+
+    val presets: List<Preset> = listOf(
+        Preset("智谱 GLM（免费）", "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash"),
+        Preset("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        Preset("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-2.0-flash"),
+    )
+
     data class Config(val baseUrl: String, val apiKey: String, val model: String) {
         val usable: Boolean
             get() = apiKey.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
     }
+
+    /** 测试连接的结果：ok=true 时 message 是译文；ok=false 时 message 是「为什么没通」。 */
+    data class TestResult(val ok: Boolean, val message: String)
 
     fun load(context: Context): Config {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -58,15 +76,36 @@ object OnlineTranslator {
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
-    /** 翻译一句；成功返回译文，失败（未启用 / 未配置 / 网络或接口出错）返回 null。 */
+    /** 翻译一句；成功返回译文，失败（未启用 / 未配置 / 网络或接口出错）返回 null，由调用方回退离线模型。 */
     suspend fun translate(context: Context, text: String): String? = withContext(Dispatchers.IO) {
         if (!isEnabled(context)) return@withContext null
         val cfg = load(context)
         if (!cfg.usable) return@withContext null
-        runCatching { request(cfg, text) }.getOrNull()
+        runCatching { requestOrThrow(cfg, text) }.getOrNull()
     }
 
-    private fun request(cfg: Config, text: String): String? {
+    /**
+     * 测试连接：拿「当前输入框里的」配置真发一次翻译请求，直接告诉用户到底通不通。
+     * 这样用户不用开游戏、不用猜，点一下就知道在线翻译有没有配成功。
+     */
+    suspend fun test(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        sample: String = TEST_SENTENCE,
+    ): TestResult = withContext(Dispatchers.IO) {
+        if (baseUrl.isBlank() || apiKey.isBlank() || model.isBlank()) {
+            return@withContext TestResult(false, "接口地址、API Key、模型名都得填上才能测")
+        }
+        try {
+            TestResult(true, requestOrThrow(Config(baseUrl.trim(), apiKey.trim(), model.trim()), sample))
+        } catch (e: Exception) {
+            TestResult(false, friendlyError(e))
+        }
+    }
+
+    /** 发一次 /chat/completions：成功返回译文；失败抛出「带中文原因」的异常，好让测试按钮说清楚哪一步错了。 */
+    private fun requestOrThrow(cfg: Config, text: String): String {
         val url = URL(cfg.baseUrl.trimEnd('/') + "/chat/completions")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -98,18 +137,43 @@ object OnlineTranslator {
             BufferedOutputStream(conn.outputStream).use {
                 it.write(payload.toString().toByteArray(Charsets.UTF_8))
             }
-            if (conn.responseCode !in 200..299) return null
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val detail = runCatching {
+                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+                throw IllegalStateException("接口返回 HTTP $code${errorDetail(detail)}")
+            }
             val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val content = JSONObject(raw)
+            JSONObject(raw)
                 .optJSONArray("choices")
                 ?.optJSONObject(0)
                 ?.optJSONObject("message")
                 ?.optString("content")
                 ?.trim()
-            content?.takeIf { it.isNotBlank() }
+                ?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("接口没返回译文（多半是模型名写错，或该模型没开通）")
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** 从接口的错误响应里抠出最有用的那句话，拼在 HTTP 码后面，方便定位问题。 */
+    private fun errorDetail(body: String?): String {
+        if (body.isNullOrBlank()) return ""
+        val msg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: runCatching { JSONObject(body).optString("message") }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: body
+        return "：" + msg.trim().take(120)
+    }
+
+    /** 把网络异常翻译成用户看得懂的话。 */
+    private fun friendlyError(e: Exception): String = when (e) {
+        is UnknownHostException -> "连不上这个接口地址（域名解析失败），检查地址有没有写错、手机能不能上网"
+        is SocketTimeoutException -> "连接超时：网络太慢，或接口地址不对"
+        is ConnectException -> "连接被拒绝：接口地址可能写错了"
+        else -> e.message ?: e.javaClass.simpleName
     }
 
     private const val SYSTEM_PROMPT =
