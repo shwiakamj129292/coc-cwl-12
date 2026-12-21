@@ -1104,6 +1104,23 @@
         </div>
     </div>
 
+    <!-- Signing Key Vault Modal (采集 App 签名密钥保险箱，仅站点所有者 / 最高管理员) -->
+    <div id="signing-vault-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[77] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-vault"></i> 签名密钥保险箱</h3>
+                <button onclick="closeSigningVaultModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">App 的签名密钥（keystore）与口令<b>加密保存</b>在服务器，<b>仅站点所有者 / 最高管理员</b>可见。换电脑或重装环境时用它重新签出可覆盖升级的 App。密钥文件不会公开，也不进代码仓库。</p>
+            <div id="signing-vault-body" class="overflow-y-auto space-y-3 pr-1 flex-1 min-h-0 text-sm">
+                <p class="text-xs text-slate-400">加载中...</p>
+            </div>
+            <div class="flex space-x-3 pt-2 border-t border-slate-800">
+                <button type="button" onclick="closeSigningVaultModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">关闭</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Report Library Modal (游戏库：展示设备上报的游戏 + 人工标注) -->
     <div id="report-library-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[76] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-4xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
@@ -2660,6 +2677,8 @@
                     );
                 }
                 adminBtns.push(barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' }));
+                adminBtns.push(barBtn('openSigningVaultModal()', 'fa-vault', '签名密钥保险箱',
+                    { title: '托管 App 签名密钥与口令（仅站点所有者 / 最高管理员可见），换环境时可取回，保证 App 能持续覆盖升级' }));
                 // 站点所有者专属：改登录密码（身份凭证）与清空名单。最高管理员的清空名单在「本页工具」里。
                 if (asOwner) {
                     adminBtns.push(barBtn('openChangePasswordModal()', 'fa-key', '修改登录密码'));
@@ -5922,6 +5941,100 @@
             await loadStorageStats();
         }
         function closeStorageModal() { document.getElementById('storage-modal').classList.add('hidden'); }
+
+        // ===== 采集 App 签名密钥保险箱（仅站点所有者 / 最高管理员）=====
+        // App 的签名密钥（keystore）与口令加密托管在服务器 settings 表，只有站点级操作者能读取，
+        // 密钥文件本身不入代码仓库。换电脑 / 重装环境时在此取回即可，保证 App 可持续覆盖升级。
+        async function openSigningVaultModal() {
+            if (!isSiteOperator()) return;
+            document.getElementById('signing-vault-modal').classList.remove('hidden');
+            await loadSigningVault();
+        }
+        function closeSigningVaultModal() { document.getElementById('signing-vault-modal').classList.add('hidden'); }
+        async function loadSigningVault() {
+            const body = document.getElementById('signing-vault-body');
+            body.innerHTML = '<p class="text-xs text-slate-400">加载中...</p>';
+            try {
+                const data = await api('/api/admin/signing-key', { auth: true });
+                body.innerHTML = renderSigningVaultHtml(data || {});
+            } catch (e) {
+                body.innerHTML = `<p class="text-xs text-rose-400">${escapeHtml(e.message || '加载失败')}</p>`;
+            }
+        }
+        function renderSigningVaultHtml(data) {
+            const configured = !!data.configured;
+            const alias = data.keyAlias || 'galcollector';
+            const updated = data.updatedAt ? new Date(Number(data.updatedAt)).toLocaleString('zh-CN') : '';
+            const head = configured
+                ? `<div class="bg-slate-800/60 border border-slate-700 rounded-xl p-3 space-y-2">
+                    <div class="flex items-center gap-2 text-emerald-400 text-sm font-bold"><i class="fa-solid fa-circle-check"></i> 已托管签名密钥</div>
+                    <div class="text-xs text-slate-400">别名：<span class="text-slate-200">${escapeHtml(alias)}</span>${updated ? `　更新时间：${escapeHtml(updated)}` : ''}</div>
+                    <div class="space-y-1">
+                        <div class="text-xs text-slate-400">密钥库口令（storePassword）</div>
+                        <div class="flex items-center gap-2">
+                            <code class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-amber-300 break-all">${escapeHtml(data.storePassword || '')}</code>
+                            <button onclick="copyText('${escapeAttr(data.storePassword || '')}')" class="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-slate-200 shrink-0"><i class="fa-solid fa-copy"></i> 复制</button>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="text-xs text-slate-400">密钥口令（keyPassword）</div>
+                        <div class="flex items-center gap-2">
+                            <code class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-amber-300 break-all">${escapeHtml(data.keyPassword || '')}</code>
+                            <button onclick="copyText('${escapeAttr(data.keyPassword || '')}')" class="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-slate-200 shrink-0"><i class="fa-solid fa-copy"></i> 复制</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-2 pt-1">
+                        <button onclick="downloadVaultKeystore()" class="text-xs bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 rounded-lg text-white"><i class="fa-solid fa-download"></i> 下载 .keystore</button>
+                        <button onclick="clearSigningVault()" class="text-xs bg-rose-700 hover:bg-rose-600 px-3 py-1.5 rounded-lg text-white"><i class="fa-solid fa-trash"></i> 清除托管</button>
+                    </div>
+                </div>`
+                : `<div class="bg-amber-900/20 border border-amber-700/50 rounded-xl p-3 text-xs text-amber-300">尚未托管签名密钥。把 keystore 文件（base64）、别名与口令填到下方导入，之后即可随时取回。</div>`;
+            return head + `
+                <div class="border-t border-slate-800 pt-3 space-y-2">
+                    <div class="text-sm font-bold text-slate-200">${configured ? '替换 / 更新密钥' : '导入密钥'}</div>
+                    <p class="text-[11px] text-slate-400">keystore 文件转成 base64 后粘贴，例如命令行执行 <code>base64 -w0 release.keystore</code>（Windows 可用 <code>certutil -encode</code>）。</p>
+                    <input id="vault-alias" type="text" placeholder="密钥别名（默认 galcollector）" value="${escapeAttr(alias)}" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                    <input id="vault-store-pass" type="text" placeholder="密钥库口令 storePassword" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                    <input id="vault-key-pass" type="text" placeholder="密钥口令 keyPassword（一般同 storePassword，可留空）" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                    <textarea id="vault-keystore-b64" rows="3" placeholder="keystore 文件的 base64 内容" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono"></textarea>
+                    <button onclick="saveSigningVault()" class="text-xs bg-amber-600 hover:bg-amber-500 px-3 py-1.5 rounded-lg text-slate-900 font-bold"><i class="fa-solid fa-floppy-disk"></i> 保存到保险箱</button>
+                </div>`;
+        }
+        async function saveSigningVault() {
+            const keystoreBase64 = (document.getElementById('vault-keystore-b64').value || '').trim();
+            if (!keystoreBase64) { alert('请先粘贴 keystore 的 base64 内容'); return; }
+            const storePassword = document.getElementById('vault-store-pass').value || '';
+            if (!storePassword) { alert('请填写密钥库口令'); return; }
+            const keyPassword = document.getElementById('vault-key-pass').value || storePassword;
+            const keyAlias = (document.getElementById('vault-alias').value || '').trim() || 'galcollector';
+            try {
+                await api('/api/admin/signing-key', { method: 'PUT', auth: true, body: { keyAlias, storePassword, keyPassword, keystoreBase64 } });
+                alert('已保存到保险箱');
+                await loadSigningVault();
+            } catch (e) { alert(e.message || '保存失败'); }
+        }
+        async function clearSigningVault() {
+            if (!confirm('确定清除保险箱托管的签名密钥？清除后若未另行备份，将无法再取回该密钥。')) return;
+            try {
+                await api('/api/admin/signing-key', { method: 'DELETE', auth: true });
+                alert('已清除');
+                await loadSigningVault();
+            } catch (e) { alert(e.message || '清除失败'); }
+        }
+        async function downloadVaultKeystore() {
+            try {
+                const data = await api('/api/admin/signing-key', { auth: true });
+                if (!data.keystoreBase64) { alert('保险箱里没有密钥文件'); return; }
+                const bin = atob(data.keystoreBase64);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+                const a = document.createElement('a');
+                a.href = url; a.download = 'release.keystore';
+                document.body.appendChild(a); a.click(); a.remove();
+                URL.revokeObjectURL(url);
+            } catch (e) { alert(e.message || '下载失败'); }
+        }
         async function loadStorageStats() {
             const body = document.getElementById('storage-body');
             try {
