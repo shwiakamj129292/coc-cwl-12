@@ -17,6 +17,14 @@
             android:textSize="18sp"
             android:textStyle="bold" />
 
+        <!-- 当前安装的版本号（代码里从 packageManager 读取），用于对照网站上的「最新版本」。 -->
+        <TextView
+            android:id="@+id/tvVersion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="#6b7280" />
+
         <Button
             android:id="@+id/btnGuide"
             android:layout_width="match_parent"

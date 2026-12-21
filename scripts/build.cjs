@@ -48,9 +48,42 @@ if (fs.existsSync(scenesSrc)) {
 }
 const daisyThemesCss = fs.readFileSync(path.join(root, "styles", "daisyui-themes.css"), "utf8");
 const bundledStyles = `<style>${daisyThemesCss}\n${tailwindCss}\n${fontAwesomeCss}</style>`;
+
+// —— 采集 App 的版本号与「本次更新」：从 Android 工程读取后注入页面 ——
+// 版本号来自 app/build.gradle.kts 的 versionName（唯一来源），更新日志取 CHANGELOG.md 最上面的一个小节，
+// 这样网站显示的版本 / 更新内容永远和实际发布的 APK 一致，不会出现「更新了却还是旧版本号」。
+const apkGradle = fs.readFileSync(
+  path.join(root, "android-collector", "app", "build.gradle.kts"),
+  "utf8"
+);
+const apkVersion = (apkGradle.match(/versionName\s*=\s*"([^"]+)"/) || [])[1] || "未知";
+function escapeHtml(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function readApkChangelogHtml() {
+  const changelogPath = path.join(root, "android-collector", "CHANGELOG.md");
+  if (!fs.existsSync(changelogPath)) return "";
+  const items = [];
+  let insideFirstSection = false;
+  for (const line of fs.readFileSync(changelogPath, "utf8").split(/\r?\n/)) {
+    const heading = /^##\s+(.+)$/.exec(line);
+    if (heading) {
+      if (insideFirstSection) break;   // 进入第二个二级标题 → 最新一段结束
+      insideFirstSection = true;       // 第一个二级标题即「最新版本」
+      continue;
+    }
+    if (!insideFirstSection) continue;
+    const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+    if (bullet) items.push(bullet[1].trim());
+  }
+  return items.map(text => `<div>• ${escapeHtml(text)}</div>`).join("");
+}
+
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8")
   .replace('<link href="/assets/app.css" rel="stylesheet">', "")
   .replace('<link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet">', "")
+  .replace("__APK_VERSION__", escapeHtml(apkVersion))
+  .replace("__APK_CHANGELOG__", readApkChangelogHtml())
   .replace("</head>", `${bundledStyles}\n</head>`);
 fs.writeFileSync(path.join(dist, "index.html"), html);
 

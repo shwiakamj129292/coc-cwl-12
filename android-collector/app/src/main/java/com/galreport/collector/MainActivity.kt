@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbLookupCover: CheckBox
     private lateinit var btnPickPage: Button
     private lateinit var tvStatus: TextView
+    private lateinit var tvVersion: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         prefs = Prefs(this)
         bindViews()
         loadPrefs()
+        showVersion()
 
         // 打开 App 时顺手把「每天定时扫描」重新登记一遍（幂等）：万一计划被系统清掉，也能自动恢复。
         if (prefs.baseUrl.isNotBlank() && prefs.token.isNotBlank()) {
@@ -143,6 +145,7 @@ class MainActivity : AppCompatActivity() {
         cbLookupCover = findViewById(R.id.cbLookupCover)
         btnPickPage = findViewById(R.id.btnPickPage)
         tvStatus = findViewById(R.id.tvStatus)
+        tvVersion = findViewById(R.id.tvVersion)
     }
 
     private fun loadPrefs() {
@@ -351,6 +354,16 @@ class MainActivity : AppCompatActivity() {
                 1001
             )
         }
+    }
+
+    /** 显示当前安装的版本号，便于对照网站上的「最新版本」判断是否需要更新。 */
+    private fun showVersion() {
+        val name = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (_: Exception) {
+            null
+        }
+        tvVersion.text = "当前版本 v${name ?: "未知"}　—　对照网站上的「最新版本」即可判断是否有更新"
     }
 
     private fun toast(message: String) {
