@@ -5,6 +5,10 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import java.io.File
 
+/** 条目名（文件夹名 / 压缩包名 / App 名）命中任意排除关键词即不录入。 */
+private fun isExcluded(name: String, exclude: List<String>): Boolean =
+    exclude.any { it.isNotBlank() && name.contains(it, ignoreCase = true) }
+
 /**
  * 三类采集，覆盖用户要求的全部来源：
  *  1) ArchiveScanner  —— 下载的游戏资源压缩包（记录压缩包文件名）
@@ -20,7 +24,7 @@ object ArchiveScanner {
     private const val MIN_BYTES = 1024L * 1024L // 小于 1MB 的多半不是游戏资源，过滤掉
     private const val MAX_DEPTH = 3
 
-    fun scan(dirs: List<File>, keywords: List<String>): List<GameEntry> {
+    fun scan(dirs: List<File>, keywords: List<String>, exclude: List<String>): List<GameEntry> {
         val result = ArrayList<GameEntry>()
         val seen = HashSet<String>()
         for (dir in dirs) {
@@ -36,13 +40,15 @@ object ArchiveScanner {
                 if (SUFFIXES.none { lower.endsWith(it) }) continue
                 if (f.length() < MIN_BYTES) continue
                 if (keywords.isNotEmpty() && keywords.none { lower.contains(it.lowercase()) }) continue
+                val title = stripExt(f.name)
+                if (isExcluded(title, exclude)) continue
                 // 压缩包以文件名作为稳定 key：重新下载同名文件仍视为同一个。
                 val key = "archive:" + lower
                 if (!seen.add(key)) continue
                 result.add(
                     GameEntry(
                         key = key,
-                        title = stripExt(f.name),
+                        title = title,
                         engine = "",
                         source = "archive"
                     )
@@ -62,34 +68,63 @@ object ArchiveScanner {
     }
 }
 
+/**
+ * 解压目录扫描 —— 按用户实际目录结构设计：
+ *   勾选一个「游戏目录」后，它的**直接子文件夹就是一个游戏**（子文件夹名 = 游戏名）；
+ *   再往里是游戏自带的内部文件夹，不再当作新游戏。
+ * 判定条件：该子文件夹内（含 [depth] 层子目录）**只要含有文件**就算一个游戏（引擎类型尽力识别，识别不出则为空）；
+ * 空的子文件夹跳过。名字命中排除关键词的跳过；已被单独勾选为「容器」的子文件夹跳过（避免同一游戏重复录入）。
+ */
 object EmulatorScanner {
-    private const val MAX_DEPTH = 2
-
-    /** 每个配置的根目录下，「一级子目录」若含游戏文件特征，即视为一个已解压的游戏。 */
-    fun scan(roots: List<File>): List<GameEntry> {
+    fun scan(
+        roots: List<File>,
+        depth: Int,
+        exclude: List<String>,
+        containers: List<String>
+    ): List<GameEntry> {
         val result = ArrayList<GameEntry>()
-        for (root in roots) {
-            if (!root.isDirectory) continue
-            val children = root.listFiles() ?: continue
+        val seen = HashSet<String>()
+        val rootPaths = roots.map { it.absolutePath }.toHashSet()
+        val maxDepth = depth.coerceIn(1, 12)
+        val containerSet = containers.map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }.toHashSet()
+
+        fun walk(dir: File) {
+            val children = try {
+                dir.listFiles()
+            } catch (_: Exception) {
+                null
+            } ?: return
             for (child in children) {
                 if (!child.isDirectory) continue
-                val engine = detectEngine(child) ?: continue
-                result.add(
-                    GameEntry(
-                        // 用绝对路径作 key：同一台设备上目录位置唯一且稳定。
-                        key = "emulator:" + child.absolutePath,
-                        title = child.name,
-                        engine = engine,
-                        source = "emulator"
-                    )
-                )
+                // 已经被用户当作独立容器单独勾选的文件夹，不再作为本层的「游戏」重复录入。
+                if (child.absolutePath in rootPaths) continue
+                if (isExcluded(child.name, exclude)) continue
+                // 分类 / 引擎层（如 tyranor 下的 kirikiri、ons）：再进一层，其子文件夹才是游戏。
+                if (child.name.lowercase() in containerSet) {
+                    walk(child)
+                    continue
+                }
+                val engine = probeEngine(child, maxDepth) ?: continue
+                val key = "emulator:" + child.absolutePath
+                if (seen.add(key)) {
+                    result.add(GameEntry(key = key, title = child.name, engine = engine, source = "emulator"))
+                }
             }
+        }
+
+        for (root in roots) {
+            if (root.isDirectory) walk(root)
         }
         return result
     }
 
-    /** 通过目录内文件后缀判断模拟器内核类型；都不匹配则返回 null（不当作游戏）。 */
-    private fun detectEngine(dir: File): String? {
+    /**
+     * 在 dir 内向下最多 maxDepth 层探测：完全没有文件返回 null（空目录不算游戏）；
+     * 否则返回识别到的引擎类型（识别不出返回空串）。
+     */
+    private fun probeEngine(dir: File, maxDepth: Int): String? {
+        var hasFile = false
         var hasXp3 = false
         var hasKs = false
         var hasNsa = false
@@ -99,12 +134,13 @@ object EmulatorScanner {
         var hasYpf = false
         var hasExe = false
         val files = try {
-            dir.walkTopDown().maxDepth(MAX_DEPTH).toList()
+            dir.walkTopDown().maxDepth(maxDepth).toList()
         } catch (_: Exception) {
             emptyList()
         }
         for (f in files) {
             if (!f.isFile) continue
+            hasFile = true
             val n = f.name.lowercase()
             when {
                 n.endsWith(".xp3") -> hasXp3 = true
@@ -117,6 +153,7 @@ object EmulatorScanner {
                 n.endsWith(".exe") -> hasExe = true
             }
         }
+        if (!hasFile) return null
         return when {
             hasXp3 -> "kirikiri"
             hasRpa || hasRpy -> "renpy"
@@ -124,8 +161,67 @@ object EmulatorScanner {
             hasYpf -> "yuris"
             hasPck -> "godot"
             hasExe -> "pc"
-            else -> null
+            else -> ""
         }
+    }
+}
+
+/**
+ * 未安装的安卓包扫描 —— 在指定目录里找出 .apk 文件并录入（installed=false）。
+ * 尽力从包的清单里读出真实应用名与包名：读得到就用应用名当标题、包名当稳定 key；
+ * 读不到就退回文件名。已经安装在机器上的包会被跳过（那属于 AppScanner 的来源，避免重复）。
+ */
+object ApkFileScanner {
+    private const val MAX_DEPTH = 3
+
+    fun scan(context: Context, dirs: List<File>, exclude: List<String>): List<GameEntry> {
+        val pm = context.packageManager
+        val installed = try {
+            pm.getInstalledPackages(0).map { it.packageName }.toHashSet()
+        } catch (_: Exception) {
+            HashSet()
+        }
+        val result = ArrayList<GameEntry>()
+        val seen = HashSet<String>()
+        for (dir in dirs) {
+            if (!dir.isDirectory) continue
+            val files = try {
+                dir.walkTopDown().maxDepth(MAX_DEPTH).toList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (f in files) {
+                if (!f.isFile) continue
+                if (!f.name.lowercase().endsWith(".apk")) continue
+                val info = try {
+                    pm.getPackageArchiveInfo(f.absolutePath, 0)
+                } catch (_: Exception) {
+                    null
+                }
+                val pkg = info?.packageName
+                if (pkg != null && pkg in installed) continue // 已装好的算 App 来源，跳过
+                if (pkg != null && pkg == context.packageName) continue
+                val label = try {
+                    info?.applicationInfo?.let { pm.getApplicationLabel(it).toString() }
+                } catch (_: Exception) {
+                    null
+                }
+                val title = label?.ifBlank { null } ?: f.name.dropLast(4)
+                if (isExcluded(title, exclude)) continue
+                val key = "apk:" + (pkg ?: f.absolutePath.lowercase())
+                if (!seen.add(key)) continue
+                result.add(
+                    GameEntry(
+                        key = key,
+                        title = title,
+                        engine = "android",
+                        source = "apk",
+                        installed = false
+                    )
+                )
+            }
+        }
+        return result
     }
 }
 
@@ -136,7 +232,17 @@ object AppScanner {
         "com.hikari", "com.mtool", "ru.iiec", "com.aeris", "com.winlator"
     )
 
-    fun scan(context: Context, keywords: List<String>, onlyGames: Boolean): List<GameEntry> {
+    /**
+     * @param selected 用户在「选择要记录的 App」里勾选的包名集合。
+     *   非空 → 只录入勾选的 App（无视默认识别规则）；为空 → 按默认规则（已知模拟器 / 游戏分类 / 关键词）自动识别。
+     */
+    fun scan(
+        context: Context,
+        keywords: List<String>,
+        onlyGames: Boolean,
+        selected: Set<String>,
+        exclude: List<String>
+    ): List<GameEntry> {
         val pm = context.packageManager
         val result = ArrayList<GameEntry>()
         val apps = try {
@@ -145,6 +251,7 @@ object AppScanner {
             emptyList()
         }
         val self = context.packageName
+        val manual = selected.isNotEmpty()
         for (ai in apps) {
             if (ai.packageName == self) continue
             val label = try {
@@ -152,14 +259,20 @@ object AppScanner {
             } catch (_: Exception) {
                 ai.packageName
             }
-            val isSystem = (ai.flags and
-                (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
-            val knownRuntime = KNOWN_PREFIXES.any { ai.packageName.startsWith(it) }
-            val keywordHit = keywords.any { it.isNotBlank() && label.contains(it, ignoreCase = true) }
-            val declaredGame = ai.category == ApplicationInfo.CATEGORY_GAME
-            val looksGame = knownRuntime || keywordHit || declaredGame
-            if (onlyGames && !looksGame) continue
-            if (isSystem && !looksGame) continue
+            if (manual) {
+                // 只录入用户勾选的包名，其余一律不报；勾选的优先，不受排除关键词影响。
+                if (!selected.contains(ai.packageName)) continue
+            } else {
+                if (isExcluded(label, exclude)) continue
+                val isSystem = (ai.flags and
+                    (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+                val knownRuntime = KNOWN_PREFIXES.any { ai.packageName.startsWith(it) }
+                val keywordHit = keywords.any { it.isNotBlank() && label.contains(it, ignoreCase = true) }
+                val declaredGame = ai.category == ApplicationInfo.CATEGORY_GAME
+                val looksGame = knownRuntime || keywordHit || declaredGame
+                if (onlyGames && !looksGame) continue
+                if (isSystem && !looksGame) continue
+            }
             result.add(
                 GameEntry(
                     key = "app:" + ai.packageName,

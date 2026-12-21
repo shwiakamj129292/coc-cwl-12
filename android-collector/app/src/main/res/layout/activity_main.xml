@@ -42,6 +42,13 @@
             android:inputType="text"
             android:maxLines="1" />
 
+        <Button
+            android:id="@+id/btnPickPage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/btn_pick_page" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -56,6 +63,12 @@
             android:hint="@string/hint_game_dirs"
             android:inputType="textMultiLine"
             android:minLines="3" />
+
+        <Button
+            android:id="@+id/btnPickFolders"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_pick_folders" />
 
         <TextView
             android:layout_width="match_parent"
@@ -86,6 +99,48 @@
             android:inputType="text"
             android:maxLines="1" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/label_exclude" />
+
+        <EditText
+            android:id="@+id/etExclude"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/hint_exclude"
+            android:inputType="text"
+            android:maxLines="1" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/label_scan_depth" />
+
+        <EditText
+            android:id="@+id/etDepth"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/hint_scan_depth"
+            android:inputType="number"
+            android:maxLines="1" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/label_containers" />
+
+        <EditText
+            android:id="@+id/etContainers"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/hint_containers"
+            android:inputType="text"
+            android:maxLines="2" />
+
         <CheckBox
             android:id="@+id/cbEmulator"
             android:layout_width="match_parent"
@@ -106,10 +161,22 @@
             android:text="@string/cb_scan_apps" />
 
         <CheckBox
+            android:id="@+id/cbScanApkFiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/cb_scan_apk_files" />
+
+        <CheckBox
             android:id="@+id/cbOnlyGameApps"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/cb_only_game_apps" />
+
+        <Button
+            android:id="@+id/btnPickApps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_pick_apps" />
 
         <CheckBox
             android:id="@+id/cbLookupCover"
@@ -121,13 +188,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="@string/label_interval" />
+            android:text="@string/label_daily_time" />
 
         <EditText
-            android:id="@+id/etInterval"
+            android:id="@+id/etDailyTime"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="number"
+            android:hint="@string/hint_daily_time"
+            android:inputType="text"
             android:maxLines="1" />
 
         <Button
@@ -148,6 +216,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/btn_grant" />
+
+        <Button
+            android:id="@+id/btnLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_log" />
 
         <TextView
             android:id="@+id/tvStatus"

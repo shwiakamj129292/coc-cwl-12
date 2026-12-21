@@ -36,13 +36,23 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_ONLY_GAME_APPS, true)
         set(v) { sp.edit().putBoolean(K_ONLY_GAME_APPS, v).apply() }
 
+    /** 采集「未安装的安卓包」：在下载目录里找出 .apk 文件录入（installed=false）。 */
+    var scanApkFiles: Boolean
+        get() = sp.getBoolean(K_SCAN_APK, true)
+        set(v) { sp.edit().putBoolean(K_SCAN_APK, v).apply() }
+
     var lookupCover: Boolean
         get() = sp.getBoolean(K_LOOKUP_COVER, true)
         set(v) { sp.edit().putBoolean(K_LOOKUP_COVER, v).apply() }
 
-    var intervalMinutes: Int
-        get() = sp.getInt(K_INTERVAL, 60)
-        set(v) { sp.edit().putInt(K_INTERVAL, v).apply() }
+    /** 每天自动扫描的时刻（小时 / 分钟），默认 03:00。 */
+    var dailyHour: Int
+        get() = sp.getInt(K_DAILY_HOUR, 3)
+        set(v) { sp.edit().putInt(K_DAILY_HOUR, v).apply() }
+
+    var dailyMinute: Int
+        get() = sp.getInt(K_DAILY_MINUTE, 0)
+        set(v) { sp.edit().putInt(K_DAILY_MINUTE, v).apply() }
 
     var gameDirs: List<String>
         get() = splitLines(sp.getString(K_GAME_DIRS, "") ?: "")
@@ -56,9 +66,47 @@ class Prefs(context: Context) {
         get() = splitComma(sp.getString(K_KEYWORDS, "") ?: "")
         set(v) { sp.edit().putString(K_KEYWORDS, v.joinToString(",")).apply() }
 
+    /** 排除关键词：条目名（文件夹名 / 压缩包名 / App 名）命中任意一个就不录入。 */
+    var excludeKeywords: List<String>
+        get() = splitComma(sp.getString(K_EXCLUDE, "") ?: "")
+        set(v) { sp.edit().putString(K_EXCLUDE, v.joinToString(",")).apply() }
+
+    /** 每个游戏根目录向下扫描的层数（越大翻得越深、越耗电），默认 4。 */
+    var scanDepth: Int
+        get() = sp.getInt(K_SCAN_DEPTH, 4)
+        set(v) { sp.edit().putInt(K_SCAN_DEPTH, v).apply() }
+
+    /** 用户手动勾选、要录入的 App 包名集合；为空表示按默认规则自动识别。 */
+    var selectedAppPackages: Set<String>
+        get() = sp.getStringSet(K_SELECTED_APPS, emptySet()) ?: emptySet()
+        set(v) { sp.edit().putStringSet(K_SELECTED_APPS, v).apply() }
+
+    /**
+     * 「分类 / 引擎层」文件夹名：像 tyranor 那样，游戏根目录里还夹着一层按引擎区分的文件夹，
+     * 名字命中这里的文件夹会「再进一层」（它下面的子文件夹才是游戏）。
+     * 未设置过时返回内置常见引擎名默认值，可自行增删。
+     */
+    var containerNames: List<String>
+        get() = if (sp.contains(K_CONTAINERS)) {
+            splitComma(sp.getString(K_CONTAINERS, "") ?: "")
+        } else {
+            DEFAULT_CONTAINERS
+        }
+        set(v) { sp.edit().putString(K_CONTAINERS, v.joinToString(",")).apply() }
+
     var lastStatus: String
         get() = sp.getString(K_LAST_STATUS, "") ?: ""
         set(v) { sp.edit().putString(K_LAST_STATUS, v).apply() }
+
+    /** 本设备游戏库在网站上归属的页面 id（默认主页面 main），由 App 内选择或网站后台指派。 */
+    var reportPageId: String
+        get() = sp.getString(K_REPORT_PAGE, "main") ?: "main"
+        set(v) { sp.edit().putString(K_REPORT_PAGE, v.trim()).apply() }
+
+    /** 上面那个页面的展示名，仅用于界面提示（可能被网站后台改动，每次选择时刷新）。 */
+    var reportPageTitle: String
+        get() = sp.getString(K_REPORT_PAGE_TITLE, "") ?: ""
+        set(v) { sp.edit().putString(K_REPORT_PAGE_TITLE, v.trim()).apply() }
 
     var lastSyncAt: Long
         get() = sp.getLong(K_LAST_SYNC, 0L)
@@ -103,15 +151,31 @@ class Prefs(context: Context) {
         private const val K_SCAN_EMULATOR = "scanEmulator"
         private const val K_SCAN_ARCHIVES = "scanArchives"
         private const val K_SCAN_APPS = "scanApps"
+        private const val K_SCAN_APK = "scanApkFiles"
         private const val K_ONLY_GAME_APPS = "onlyGameApps"
         private const val K_LOOKUP_COVER = "lookupCover"
-        private const val K_INTERVAL = "intervalMinutes"
+        private const val K_DAILY_HOUR = "dailyHour"
+        private const val K_DAILY_MINUTE = "dailyMinute"
         private const val K_GAME_DIRS = "gameDirs"
         private const val K_DOWNLOAD_DIRS = "downloadDirs"
         private const val K_KEYWORDS = "keywords"
+        private const val K_EXCLUDE = "excludeKeywords"
+        private const val K_SCAN_DEPTH = "scanDepth"
+        private const val K_CONTAINERS = "containerNames"
+        private const val K_SELECTED_APPS = "selectedAppPackages"
         private const val K_LAST_STATUS = "lastStatus"
         private const val K_LAST_SYNC = "lastSyncAt"
         private const val K_COVER_CACHE = "coverCache"
+        private const val K_REPORT_PAGE = "reportPageId"
+        private const val K_REPORT_PAGE_TITLE = "reportPageTitle"
+
+        /** 常见模拟器 / 引擎 / 分类文件夹名（大小写不敏感）：这些文件夹要「再进一层」才是游戏。 */
+        val DEFAULT_CONTAINERS = listOf(
+            "kirikiri", "kirikiri2", "krkr", "krkr2", "kiri", "krkrz",
+            "ons", "onsyuri", "onscripter", "ponscripter", "nscripter", "nscripter2",
+            "pymo", "renpy", "yuris", "artemis", "reallive", "siglus",
+            "buriko", "majiro", "system40", "catness", "rlvm", "softpal"
+        )
 
         private fun splitLines(raw: String): List<String> =
             raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }

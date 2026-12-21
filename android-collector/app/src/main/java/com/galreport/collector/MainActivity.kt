@@ -7,12 +7,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Process
 import android.provider.Settings
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -26,12 +28,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etGameDirs: EditText
     private lateinit var etDownloadDirs: EditText
     private lateinit var etKeywords: EditText
-    private lateinit var etInterval: EditText
+    private lateinit var etExclude: EditText
+    private lateinit var etDepth: EditText
+    private lateinit var etContainers: EditText
+    private lateinit var etDailyTime: EditText
     private lateinit var cbEmulator: CheckBox
     private lateinit var cbArchives: CheckBox
     private lateinit var cbApps: CheckBox
+    private lateinit var cbScanApkFiles: CheckBox
     private lateinit var cbOnlyGameApps: CheckBox
     private lateinit var cbLookupCover: CheckBox
+    private lateinit var btnPickPage: Button
     private lateinit var tvStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,17 +51,48 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             savePrefs()
-            SyncScheduler.schedule(this, prefs.intervalMinutes)
-            toast("已保存，并启动每 ${prefs.intervalMinutes} 分钟的定时上报")
+            SyncScheduler.scheduleDaily(this, prefs.dailyHour, prefs.dailyMinute)
+            toast(String.format("已保存：本机每天 %02d:%02d 自动扫描上报一次", prefs.dailyHour, prefs.dailyMinute))
         }
         findViewById<Button>(R.id.btnScanNow).setOnClickListener {
             savePrefs()
             scanNow()
         }
         findViewById<Button>(R.id.btnGrant).setOnClickListener { requestAllFilesAccess() }
+        findViewById<Button>(R.id.btnLog).setOnClickListener {
+            savePrefs()
+            startActivity(Intent(this, LogActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnPickApps).setOnClickListener {
+            savePrefs()
+            startActivity(Intent(this, AppPickerActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnPickFolders).setOnClickListener {
+            savePrefs()
+            startActivity(Intent(this, FolderPickerActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnPickPage).setOnClickListener {
+            savePrefs()
+            pickReportPage()
+        }
 
         ensurePermissions()
         tvStatus.text = prefs.lastStatus.ifBlank { "尚未上报。填写配置后点「立即扫描并上报」。" }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从「选择游戏文件夹」返回后，把最新选中的目录回填到文本框。
+        etGameDirs.setText(prefs.gameDirs.joinToString("\n"))
+        val n = prefs.selectedAppPackages.size
+        findViewById<Button>(R.id.btnPickApps).text =
+            if (n == 0) getString(R.string.btn_pick_apps)
+            else getString(R.string.btn_pick_apps) + "（已选 $n）"
+        val f = prefs.gameDirs.size
+        findViewById<Button>(R.id.btnPickFolders).text =
+            if (f == 0) getString(R.string.btn_pick_folders)
+            else getString(R.string.btn_pick_folders) + "（已选 $f）"
+        refreshPickPageButton()
     }
 
     private fun bindViews() {
@@ -64,12 +102,17 @@ class MainActivity : AppCompatActivity() {
         etGameDirs = findViewById(R.id.etGameDirs)
         etDownloadDirs = findViewById(R.id.etDownloadDirs)
         etKeywords = findViewById(R.id.etKeywords)
-        etInterval = findViewById(R.id.etInterval)
+        etExclude = findViewById(R.id.etExclude)
+        etDepth = findViewById(R.id.etDepth)
+        etContainers = findViewById(R.id.etContainers)
+        etDailyTime = findViewById(R.id.etDailyTime)
         cbEmulator = findViewById(R.id.cbEmulator)
         cbArchives = findViewById(R.id.cbArchives)
         cbApps = findViewById(R.id.cbApps)
+        cbScanApkFiles = findViewById(R.id.cbScanApkFiles)
         cbOnlyGameApps = findViewById(R.id.cbOnlyGameApps)
         cbLookupCover = findViewById(R.id.cbLookupCover)
+        btnPickPage = findViewById(R.id.btnPickPage)
         tvStatus = findViewById(R.id.tvStatus)
     }
 
@@ -80,10 +123,14 @@ class MainActivity : AppCompatActivity() {
         etGameDirs.setText(prefs.gameDirs.joinToString("\n"))
         etDownloadDirs.setText(prefs.downloadDirs.joinToString("\n"))
         etKeywords.setText(prefs.keywords.joinToString(","))
-        etInterval.setText(prefs.intervalMinutes.toString())
+        etExclude.setText(prefs.excludeKeywords.joinToString(","))
+        etDepth.setText(prefs.scanDepth.toString())
+        etContainers.setText(prefs.containerNames.joinToString(","))
+        etDailyTime.setText(String.format("%02d:%02d", prefs.dailyHour, prefs.dailyMinute))
         cbEmulator.isChecked = prefs.scanEmulator
         cbArchives.isChecked = prefs.scanArchives
         cbApps.isChecked = prefs.scanApps
+        cbScanApkFiles.isChecked = prefs.scanApkFiles
         cbOnlyGameApps.isChecked = prefs.onlyGameApps
         cbLookupCover.isChecked = prefs.lookupCover
     }
@@ -95,27 +142,137 @@ class MainActivity : AppCompatActivity() {
         prefs.gameDirs = etGameDirs.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.downloadDirs = etDownloadDirs.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.keywords = etKeywords.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+        prefs.excludeKeywords = etExclude.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+        prefs.scanDepth = (etDepth.text.toString().trim().toIntOrNull() ?: 4).coerceIn(1, 12)
+        prefs.containerNames = etContainers.text.toString().split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
         prefs.scanEmulator = cbEmulator.isChecked
         prefs.scanArchives = cbArchives.isChecked
         prefs.scanApps = cbApps.isChecked
+        prefs.scanApkFiles = cbScanApkFiles.isChecked
         prefs.onlyGameApps = cbOnlyGameApps.isChecked
         prefs.lookupCover = cbLookupCover.isChecked
-        prefs.intervalMinutes = (etInterval.text.toString().toIntOrNull() ?: 60).coerceAtLeast(15)
-        etInterval.setText(prefs.intervalMinutes.toString())
+        val (hour, minute) = parseDailyTime(etDailyTime.text.toString())
+        prefs.dailyHour = hour
+        prefs.dailyMinute = minute
+        etDailyTime.setText(String.format("%02d:%02d", hour, minute))
+    }
+
+    /** 解析「HH:mm」；非法或空则回落到默认 03:00。 */
+    private fun parseDailyTime(raw: String): Pair<Int, Int> {
+        val parts = raw.trim().replace("：", ":").split(":")
+        val h = parts.getOrNull(0)?.trim()?.toIntOrNull()
+        val m = parts.getOrNull(1)?.trim()?.toIntOrNull()
+        if (h == null || m == null || h !in 0..23 || m !in 0..59) return 3 to 0
+        return h to m
+    }
+
+    /** 刷新「选择游戏库归属页面」按钮文案，显示当前归属。 */
+    private fun refreshPickPageButton() {
+        if (!::btnPickPage.isInitialized) return
+        btnPickPage.isEnabled = true
+        val title = prefs.reportPageTitle
+        val pageId = prefs.reportPageId
+        btnPickPage.text = if (title.isNotEmpty()) {
+            "选择游戏库归属页面（当前：$title）"
+        } else if (pageId == "main") {
+            getString(R.string.btn_pick_page) + "（当前：主页面）"
+        } else {
+            getString(R.string.btn_pick_page)
+        }
+    }
+
+    /** 从网站读取可选页面并在弹窗里让用户选一个，选中即把本设备游戏库归属到该页面。 */
+    private fun pickReportPage() {
+        val baseUrl = prefs.baseUrl.trim()
+        val token = prefs.token.trim()
+        if (baseUrl.isEmpty() || token.isEmpty()) {
+            toast("请先填写服务器地址与上报令牌")
+            return
+        }
+        btnPickPage.isEnabled = false
+        btnPickPage.text = "读取页面中…"
+        Thread {
+            try {
+                val result = ReportPagesClient(baseUrl, token).fetch()
+                runOnUiThread {
+                    prefs.reportPageTitle = result.pages.firstOrNull { it.id == result.pageId }?.title ?: ""
+                    prefs.reportPageId = result.pageId
+                    showPageChooser(result)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    toast("读取失败：${e.message}")
+                    refreshPickPageButton()
+                }
+            }
+        }.start()
+    }
+
+    private fun showPageChooser(result: ReportPages) {
+        if (result.pages.isEmpty()) {
+            toast("网站上还没有页面，请先在网站创建一个页面")
+            refreshPickPageButton()
+            return
+        }
+        val labels = result.pages.map { p ->
+            val prefix = if (p.id == result.pageId) "✓ " else ""
+            val lock = if (p.access == "admin") "（仅管理员可见）" else ""
+            "$prefix${p.title}$lock"
+        }.toTypedArray()
+        val checked = result.pages.indexOfFirst { it.id == result.pageId }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("游戏库归属页面")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                bindReportPage(result.pages[which])
+            }
+            .setNegativeButton("取消") { _, _ -> refreshPickPageButton() }
+            .setOnCancelListener { refreshPickPageButton() }
+            .show()
+    }
+
+    private fun bindReportPage(page: ReportPage) {
+        val baseUrl = prefs.baseUrl.trim()
+        val token = prefs.token.trim()
+        Thread {
+            try {
+                val pageId = ReportPagesClient(baseUrl, token).bind(page.id)
+                prefs.reportPageId = pageId
+                prefs.reportPageTitle = page.title
+                runOnUiThread {
+                    toast("已把本机游戏库归属到：${page.title}")
+                    refreshPickPageButton()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    toast("绑定失败：${e.message}")
+                    refreshPickPageButton()
+                }
+            }
+        }.start()
     }
 
     private fun scanNow() {
         val button = findViewById<Button>(R.id.btnScanNow)
         button.isEnabled = false
-        tvStatus.text = "扫描中…"
+        tvStatus.text = "扫描中…（完成后会自动关闭 App 以省电）"
         Thread {
-            val status = SyncRunner.run(this, prefs)
-            prefs.lastStatus = status
+            val outcome = SyncRunner.run(this, prefs)
+            prefs.lastStatus = outcome.summary // 结果已持久化，下次打开仍可看到
             runOnUiThread {
-                tvStatus.text = status
+                tvStatus.text = outcome.summary
                 button.isEnabled = true
+                toast(outcome.summary.substringBefore('\n'))
+                // 采集 + 上传完成、网站接收录入后，主动关闭本机进程，不常驻后台。
+                tvStatus.postDelayed({ closeToSavePower() }, 2500)
             }
         }.start()
+    }
+
+    /** 关掉界面与进程：手动跑完一轮就退出，不留任何后台耗电。 */
+    private fun closeToSavePower() {
+        finishAndRemoveTask()
+        Process.killProcess(Process.myPid())
     }
 
     private fun ensurePermissions() {
