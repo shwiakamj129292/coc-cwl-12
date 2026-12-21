@@ -34,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbEmulator: CheckBox
     private lateinit var cbArchives: CheckBox
     private lateinit var cbApps: CheckBox
+    private lateinit var cbScanApkFiles: CheckBox
     private lateinit var cbOnlyGameApps: CheckBox
     private lateinit var cbLookupCover: CheckBox
     private lateinit var tvStatus: TextView
@@ -101,6 +102,7 @@ class MainActivity : AppCompatActivity() {
         cbEmulator = findViewById(R.id.cbEmulator)
         cbArchives = findViewById(R.id.cbArchives)
         cbApps = findViewById(R.id.cbApps)
+        cbScanApkFiles = findViewById(R.id.cbScanApkFiles)
         cbOnlyGameApps = findViewById(R.id.cbOnlyGameApps)
         cbLookupCover = findViewById(R.id.cbLookupCover)
         tvStatus = findViewById(R.id.tvStatus)
@@ -120,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         cbEmulator.isChecked = prefs.scanEmulator
         cbArchives.isChecked = prefs.scanArchives
         cbApps.isChecked = prefs.scanApps
+        cbScanApkFiles.isChecked = prefs.scanApkFiles
         cbOnlyGameApps.isChecked = prefs.onlyGameApps
         cbLookupCover.isChecked = prefs.lookupCover
     }
@@ -137,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         prefs.scanEmulator = cbEmulator.isChecked
         prefs.scanArchives = cbArchives.isChecked
         prefs.scanApps = cbApps.isChecked
+        prefs.scanApkFiles = cbScanApkFiles.isChecked
         prefs.onlyGameApps = cbOnlyGameApps.isChecked
         prefs.lookupCover = cbLookupCover.isChecked
         val (hour, minute) = parseDailyTime(etDailyTime.text.toString())

@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_ONLY_GAME_APPS, true)
         set(v) { sp.edit().putBoolean(K_ONLY_GAME_APPS, v).apply() }
 
+    /** 采集「未安装的安卓包」：在下载目录里找出 .apk 文件录入（installed=false）。 */
+    var scanApkFiles: Boolean
+        get() = sp.getBoolean(K_SCAN_APK, true)
+        set(v) { sp.edit().putBoolean(K_SCAN_APK, v).apply() }
+
     var lookupCover: Boolean
         get() = sp.getBoolean(K_LOOKUP_COVER, true)
         set(v) { sp.edit().putBoolean(K_LOOKUP_COVER, v).apply() }
@@ -136,6 +141,7 @@ class Prefs(context: Context) {
         private const val K_SCAN_EMULATOR = "scanEmulator"
         private const val K_SCAN_ARCHIVES = "scanArchives"
         private const val K_SCAN_APPS = "scanApps"
+        private const val K_SCAN_APK = "scanApkFiles"
         private const val K_ONLY_GAME_APPS = "onlyGameApps"
         private const val K_LOOKUP_COVER = "lookupCover"
         private const val K_DAILY_HOUR = "dailyHour"

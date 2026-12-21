@@ -154,6 +154,12 @@
             android:text="@string/cb_scan_apps" />
 
         <CheckBox
+            android:id="@+id/cbScanApkFiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/cb_scan_apk_files" />
+
+        <CheckBox
             android:id="@+id/cbOnlyGameApps"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

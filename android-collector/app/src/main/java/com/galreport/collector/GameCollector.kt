@@ -14,6 +14,11 @@ object GameCollector {
                 byKey[g.key] = g
             }
         }
+        if (prefs.scanApkFiles) {
+            for (g in ApkFileScanner.scan(context, prefs.downloadDirs.map { File(it) }, exclude)) {
+                byKey[g.key] = g
+            }
+        }
         if (prefs.scanEmulator) {
             for (g in EmulatorScanner.scan(
                 prefs.gameDirs.map { File(it) },

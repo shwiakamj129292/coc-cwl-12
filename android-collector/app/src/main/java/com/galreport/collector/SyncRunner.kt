@@ -66,7 +66,7 @@ object SyncRunner {
         return SyncOutcome(ok, reason, summary)
     }
 
-    private fun needsStorage(prefs: Prefs) = prefs.scanEmulator || prefs.scanArchives
+    private fun needsStorage(prefs: Prefs) = prefs.scanEmulator || prefs.scanArchives || prefs.scanApkFiles
 
     private fun hasStorageAccess(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= 30) {

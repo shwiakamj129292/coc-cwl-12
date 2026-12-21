@@ -166,6 +166,65 @@ object EmulatorScanner {
     }
 }
 
+/**
+ * 未安装的安卓包扫描 —— 在指定目录里找出 .apk 文件并录入（installed=false）。
+ * 尽力从包的清单里读出真实应用名与包名：读得到就用应用名当标题、包名当稳定 key；
+ * 读不到就退回文件名。已经安装在机器上的包会被跳过（那属于 AppScanner 的来源，避免重复）。
+ */
+object ApkFileScanner {
+    private const val MAX_DEPTH = 3
+
+    fun scan(context: Context, dirs: List<File>, exclude: List<String>): List<GameEntry> {
+        val pm = context.packageManager
+        val installed = try {
+            pm.getInstalledPackages(0).map { it.packageName }.toHashSet()
+        } catch (_: Exception) {
+            HashSet()
+        }
+        val result = ArrayList<GameEntry>()
+        val seen = HashSet<String>()
+        for (dir in dirs) {
+            if (!dir.isDirectory) continue
+            val files = try {
+                dir.walkTopDown().maxDepth(MAX_DEPTH).toList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (f in files) {
+                if (!f.isFile) continue
+                if (!f.name.lowercase().endsWith(".apk")) continue
+                val info = try {
+                    pm.getPackageArchiveInfo(f.absolutePath, 0)
+                } catch (_: Exception) {
+                    null
+                }
+                val pkg = info?.packageName
+                if (pkg != null && pkg in installed) continue // 已装好的算 App 来源，跳过
+                if (pkg != null && pkg == context.packageName) continue
+                val label = try {
+                    info?.applicationInfo?.let { pm.getApplicationLabel(it).toString() }
+                } catch (_: Exception) {
+                    null
+                }
+                val title = label?.ifBlank { null } ?: f.name.dropLast(4)
+                if (isExcluded(title, exclude)) continue
+                val key = "apk:" + (pkg ?: f.absolutePath.lowercase())
+                if (!seen.add(key)) continue
+                result.add(
+                    GameEntry(
+                        key = key,
+                        title = title,
+                        engine = "android",
+                        source = "apk",
+                        installed = false
+                    )
+                )
+            }
+        }
+        return result
+    }
+}
+
 object AppScanner {
     // 已知的 galgame / 视觉小说 / PC 模拟器包名前缀（Android 上常见的「独立 App 游戏」）。
     private val KNOWN_PREFIXES = listOf(
