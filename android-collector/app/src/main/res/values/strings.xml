@@ -40,8 +40,12 @@
     <string name="picker_save">保存勾选</string>
 
     <string name="btn_pick_folders">选择游戏文件夹</string>
+    <string name="btn_pick_download_dirs">选择下载 / 资源目录</string>
     <string name="folder_title">选择游戏文件夹</string>
-    <string name="folder_hint">进入目录，勾选「装着游戏文件夹的那一层」：它的每个子文件夹会被当成一个游戏（子文件夹名即游戏名），游戏文件夹内部的文件夹不会再被算成游戏。若某些游戏嵌在更深的多层文件夹里，把相应那几层所在的文件夹也一并勾上即可。</string>
+    <string name="folder_title_download">选择下载 / 资源目录</string>
+    <string name="folder_hint">首层可选择「内置存储」或「存储卡 / U 盘」；进入目录，勾选「装着游戏文件夹的那一层」：它的每个子文件夹会被当成一个游戏（子文件夹名即游戏名），游戏文件夹内部的文件夹不会再被算成游戏。若某些游戏嵌在更深的多层文件夹里，把相应那几层所在的文件夹也一并勾上即可。</string>
+    <string name="folder_hint_download">首层可选择「内置存储」或「存储卡 / U 盘」；勾选放着资源压缩包 / 未安装 .apk 的目录，扫描时会连同其下子目录一起识别。</string>
+    <string name="folder_volumes">存储空间（点进去选择内置存储或存储卡 / U 盘）</string>
     <string name="folder_up">上级目录</string>
     <string name="folder_pick_current">选中当前文件夹</string>
     <string name="folder_save">保存</string>

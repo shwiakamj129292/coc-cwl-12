@@ -85,6 +85,12 @@
             android:inputType="textMultiLine"
             android:minLines="2" />
 
+        <Button
+            android:id="@+id/btnPickDownloadDirs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_pick_download_dirs" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

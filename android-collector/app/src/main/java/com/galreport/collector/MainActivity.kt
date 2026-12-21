@@ -69,7 +69,17 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnPickFolders).setOnClickListener {
             savePrefs()
-            startActivity(Intent(this, FolderPickerActivity::class.java))
+            startActivity(
+                Intent(this, FolderPickerActivity::class.java)
+                    .putExtra(FolderPickerActivity.EXTRA_TARGET, FolderPickerActivity.TARGET_GAME)
+            )
+        }
+        findViewById<Button>(R.id.btnPickDownloadDirs).setOnClickListener {
+            savePrefs()
+            startActivity(
+                Intent(this, FolderPickerActivity::class.java)
+                    .putExtra(FolderPickerActivity.EXTRA_TARGET, FolderPickerActivity.TARGET_DOWNLOAD)
+            )
         }
         findViewById<Button>(R.id.btnPickPage).setOnClickListener {
             savePrefs()
@@ -84,6 +94,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // 从「选择游戏文件夹」返回后，把最新选中的目录回填到文本框。
         etGameDirs.setText(prefs.gameDirs.joinToString("\n"))
+        etDownloadDirs.setText(prefs.downloadDirs.joinToString("\n"))
         val n = prefs.selectedAppPackages.size
         findViewById<Button>(R.id.btnPickApps).text =
             if (n == 0) getString(R.string.btn_pick_apps)
@@ -92,6 +103,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPickFolders).text =
             if (f == 0) getString(R.string.btn_pick_folders)
             else getString(R.string.btn_pick_folders) + "（已选 $f）"
+        val d = prefs.downloadDirs.size
+        findViewById<Button>(R.id.btnPickDownloadDirs).text =
+            if (d == 0) getString(R.string.btn_pick_download_dirs)
+            else getString(R.string.btn_pick_download_dirs) + "（已选 $d）"
         refreshPickPageButton()
     }
 
