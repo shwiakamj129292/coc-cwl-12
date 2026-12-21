@@ -23,7 +23,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="把游戏画面里的日文实时识别并翻译成中文，贴着原文显示。识别与翻译都在本机完成。"
+            android:text="把游戏画面里的日文实时识别并翻译成中文，贴着原文显示。识别始终在本机完成；翻译默认本机离线，也可开启在线大模型让译文更自然。"
             android:textColor="#B9C4D6"
             android:textSize="14sp" />
 
@@ -75,7 +75,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
-            android:text="在线翻译（可选）"
+            android:text="在线翻译（可选，译文更自然）"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -84,7 +84,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="默认用手机本机的离线模型翻译。开启在线翻译后改用大模型（质量明显更好，需要联网），失败会自动回退到离线。填「OpenAI 兼容」接口即可，例如智谱 GLM（有免费额度）、Google Gemini、DeepSeek 等——填接口地址 + API Key + 模型名。"
+            android:text="默认用手机本机模型离线翻译。开启在线后改用大模型（译文更通顺，需要联网）；没配好 / 没网会自动回退离线，不影响使用。三步搞定：① 勾选启用　② 点一个服务商一键填入　③ 粘上你的 API Key，点「测试连接」看到中文译文就表示成功了。"
             android:lineSpacingExtra="4dp"
             android:textColor="#B9C4D6"
             android:textSize="14sp" />
@@ -94,16 +94,31 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="启用在线翻译"
+            android:text="① 启用在线翻译"
             android:textColor="#E6ECF5"
             android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="② 选服务商，一键填入接口地址与模型（推荐智谱 GLM，免费）"
+            android:textColor="#8FA3BF"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:id="@+id/preset_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal" />
 
         <EditText
             android:id="@+id/edt_base_url"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="接口地址，如 https://open.bigmodel.cn/api/paas/v4"
+            android:hint="接口地址（选服务商后自动填）"
             android:inputType="textUri"
             android:textColor="#FFFFFF"
             android:textColorHint="#6B7688"
@@ -114,7 +129,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="API Key"
+            android:hint="③ API Key（粘贴你申请到的那串）"
             android:inputType="textPassword"
             android:textColor="#FFFFFF"
             android:textColorHint="#6B7688"
@@ -125,18 +140,43 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="模型名，如 glm-4-flash"
+            android:hint="模型名（选服务商后自动填）"
             android:inputType="text"
             android:textColor="#FFFFFF"
             android:textColorHint="#6B7688"
             android:textSize="14sp" />
 
-        <Button
-            android:id="@+id/btn_save_online"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="保存在线翻译设置"
-            android:textSize="15sp" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_test_online"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_weight="1"
+                android:text="测试连接"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/btn_save_online"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="保存并启用"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/txt_online_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:lineSpacingExtra="3dp"
+            android:textColor="#B9C4D6"
+            android:textSize="13sp" />
     </LinearLayout>
 </ScrollView>
