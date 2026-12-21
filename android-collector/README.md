@@ -3,6 +3,8 @@
 把多台手机 / 平板上「下载过 / 已安装 / 已卸载」的游戏汇总到你的站点。是三步方案里的第 2 步，
 上报接口用的是站点已有的 `POST /api/report/sync`（见 `functions/api/[[path]].js`）。
 
+> 三步方案的完整进度、接口契约与后续接手方式见 [HANDOVER.md](file:///workspace/android-collector/HANDOVER.md)。
+
 ## 采集哪三类
 
 用户要求的全部来源都在这里，一次扫描一并上报：
