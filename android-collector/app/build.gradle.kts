@@ -1,7 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// 签名密钥与口令不入库（见 android-collector/HANDOVER.md）：
+// 优先读本地的 android-collector/keystore.properties，其次读环境变量 GAL_KEYSTORE_*，
+// 都没有时退化为「无签名构建」（不会把密钥写死在仓库里）。密钥本体放 android-collector/release.keystore。
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
+}
+fun signingValue(key: String, env: String): String? =
+    (keystoreProps.getProperty(key) ?: System.getenv(env))?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = rootProject.file("release.keystore")
+val releaseSigningAvailable =
+    releaseStoreFile.exists() && signingValue("storePassword", "GAL_KEYSTORE_STORE_PASSWORD") != null
 
 android {
     namespace = "com.galreport.collector"
@@ -11,26 +27,29 @@ android {
         applicationId = "com.galreport.collector"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
-    // 固定签名密钥（故意纳入版本库，见 android-collector/HANDOVER.md）：
-    // 只有始终用同一个密钥签名，老用户才能「覆盖安装」升级，而不用先卸载。
-    // 密钥丢失 = 以后所有版本都无法覆盖升级，所以务必不要删。
+    // 只有始终用同一密钥签名，老用户才能「覆盖安装」升级，而不用先卸载。
+    // 密钥/口令不再入库：本地用 keystore.properties + release.keystore，CI 用环境变量。
     signingConfigs {
-        create("release") {
-            storeFile = rootProject.file("release.keystore")
-            storePassword = "galcollector2026"
-            keyAlias = "galcollector"
-            keyPassword = "galcollector2026"
+        if (releaseSigningAvailable) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = signingValue("storePassword", "GAL_KEYSTORE_STORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "GAL_KEYSTORE_KEY_ALIAS") ?: "galcollector"
+                keyPassword = signingValue("keyPassword", "GAL_KEYSTORE_KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseSigningAvailable) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
