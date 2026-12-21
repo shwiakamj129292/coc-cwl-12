@@ -128,8 +128,22 @@ const MAX_REPORT_GAMES = 5000;
 const REPORT_GAME_STATUSES = new Set(["", "playing", "cleared", "uninstalled", "deleted"]);
 const MAX_REPORT_NOTE = 300;
 const MAX_REPORT_REVIEW = 2000;
-// 封面图代理白名单：只允许抓取这些已知图床（VNDB / Bangumi），避免变成任意 URL 的开放代理。
-const REPORT_COVER_HOSTS = new Set(["t.vndb.org", "lain.bgm.tv", "img.bgm.tv", "bgm.tv", "api.bgm.tv"]);
+// 封面图代理白名单：只允许抓取这些已知图床（VNDB / Bangumi / Steam / 未萌 NextMoe），
+// 避免变成任意 URL 的开放代理。
+const REPORT_COVER_HOSTS = new Set([
+  "t.vndb.org",
+  "lain.bgm.tv", "img.bgm.tv", "bgm.tv", "api.bgm.tv",
+  "image.kungal.iloveren.link", "image.kungal.com", "img.kungal.com",
+  "shared.akamai.steamstatic.com", "cdn.akamai.steamstatic.com",
+  "cdn.cloudflare.steamstatic.com", "shared.fastly.steamstatic.com"
+]);
+// 网站端封面搜索来源：
+//  - nextmoe：未萌（聚合站，一次查询对齐 VNDB / Bangumi / Steam / DLsite / 批评空间 六源，匿名可用）
+//  - vndb / bangumi / steam：单源兜底
+// Hikarinagi 无公开搜索接口，故不支持。
+const COVER_SEARCH_SOURCES = new Set(["nextmoe", "vndb", "bangumi", "steam"]);
+const COVER_SEARCH_LIMIT = 12;
+const COVER_SEARCH_TIMEOUT_MS = 9000;
 // 网站端「手动添加」的游戏挂在每页一个虚拟设备下（id = manual:<pageId>）。
 // 虚拟设备的令牌不符合上报令牌格式，永远不会被上报同步覆盖，也不会出现在设备列表里。
 const MANUAL_DEVICE_PREFIX = "manual:";
@@ -326,7 +340,7 @@ const SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS report_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, page_id TEXT NOT NULL DEFAULT 'main', created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_devices_token ON report_devices(token)",
   // status/note/review/rating 为人工标注（网页上填），上报同步不会覆盖它们。
-  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', cover_override TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_games_device_key ON report_games(device_id, game_key)",
   "CREATE INDEX IF NOT EXISTS idx_report_games_device ON report_games(device_id, installed)",
   "CREATE TABLE IF NOT EXISTS report_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')",
@@ -374,7 +388,10 @@ async function ensureSchema(db) {
     "ALTER TABLE report_games ADD COLUMN review TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE report_games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0",
     // 移除（隐藏）扫描错误的条目（0016）：上报同步不覆盖隐藏标记，移除后不会又被加回来。
-    "ALTER TABLE report_games ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0"
+    "ALTER TABLE report_games ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+    // 手动指定的封面（0017）：网页上挑的封面写在这里，上报同步只改 cover_url、不碰这一列，
+    // 因此「已有封面不会被同步覆盖，除非手动改」。置空即恢复用上报的封面。
+    "ALTER TABLE report_games ADD COLUMN cover_override TEXT NOT NULL DEFAULT ''"
   ];
   for (const sql of columnMigrations) {
     try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
@@ -473,7 +490,9 @@ function mapReportGame(row) {
     engine: row.engine,
     source: row.source,
     installed: !!row.installed,
-    coverUrl: row.cover_url,
+    // 手动挑的封面优先于上报封面（同步不覆盖 cover_override）。
+    coverUrl: row.cover_override || row.cover_url,
+    coverOverridden: !!row.cover_override,
     playtimeMs: row.playtime_ms,
     lastPlayedAt: row.last_played_at,
     // 人工标注（网页上维护，上报同步不覆盖）。
@@ -668,6 +687,13 @@ async function reportGameUpdate(db, request, gameId) {
   if (typeof body.hidden === "boolean") {
     sets.push("hidden = ?"); values.push(body.hidden ? 1 : 0);
   }
+  // 手动指定封面（网页上挑的封面）：写入 cover_override。空字符串 = 清除，恢复用上报的封面。
+  // 上报同步只写 cover_url，不会覆盖这一列，所以挑好的封面不会被手机同步冲掉。
+  if (typeof body.coverUrl === "string") {
+    const cover = clipStr(body.coverUrl, 500).trim();
+    if (cover && !/^https:\/\//i.test(cover)) return json({ error: "封面地址必须是 https 链接" }, 400);
+    sets.push("cover_override = ?"); values.push(cover);
+  }
   if (!sets.length) return json({ error: "没有可更新的字段" }, 400);
   sets.push("updated_at = ?"); values.push(Date.now());
   values.push(gameId);
@@ -709,13 +735,15 @@ async function reportGameCreate(db, request, siteOperator, managerScope) {
   const key = `manual:${randomHex(8)}`;
   const status = REPORT_GAME_STATUSES.has(body.status) ? body.status : "";
   const rating = Math.max(0, Math.min(10, Math.floor(num(body.rating))));
+  const cover = clipStr(body.coverUrl, 500).trim();
   await stmt(
     db,
-    `INSERT INTO report_games(id, device_id, game_key, title, engine, source, installed, cover_url,
+    `INSERT INTO report_games(id, device_id, game_key, title, engine, source, installed, cover_url, cover_override,
         status, note, review, rating, hidden, first_seen_at, last_seen_at, updated_at)
-     VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+     VALUES(?, ?, ?, ?, ?, ?, 1, '', ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
     id, deviceId, key, title,
-    clipStr(body.engine, 64), clipStr(body.source, 32) || "manual", clipStr(body.coverUrl, 500),
+    clipStr(body.engine, 64), clipStr(body.source, 32) || "manual",
+    /^https:\/\//i.test(cover) ? cover : "",
     status, clipStr(body.note, MAX_REPORT_NOTE), clipStr(body.review, MAX_REPORT_REVIEW), rating,
     now, now, now
   ).run();
@@ -748,6 +776,107 @@ async function reportCoverProxy(request) {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");
   return new Response(upstream.body, { status: 200, headers });
+}
+
+// 网站端「按名字搜封面」：把各来源的搜索接口收敛成统一格式 [{title, coverUrl, source, note}]。
+// 站点级操作者 / 被分配页面的管理者才能调用（避免本站被当成公开搜索代理刷额度）。
+async function reportCoverSearch(request, env) {
+  const url = new URL(request.url);
+  const source = (url.searchParams.get("source") || "nextmoe").trim();
+  if (!COVER_SEARCH_SOURCES.has(source)) return json({ error: "不支持的封面来源" }, 400);
+  const q = clipStr(url.searchParams.get("q"), 120).trim();
+  if (!q) return json({ error: "请输入要搜索的游戏名" }, 400);
+  let items;
+  try {
+    items = await coverSearchSource(source, q, env);
+  } catch (error) {
+    return json({ error: `搜索失败：${(error && error.message) || "网络错误"}` }, 502);
+  }
+  return json({ ok: true, source, query: q, items });
+}
+
+// 带超时的 fetch：上游图站偶发慢响应，避免拖垮 Worker。
+async function coverSearchFetch(url, init) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), COVER_SEARCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function coverSearchSource(source, q, env) {
+  // 未萌（聚合站）：匿名即可用，一次查询对齐 VNDB / Bangumi / Steam / DLsite / 批评空间 六源。
+  // nsfw=true 才能搜到 R18 作品（galgame 多为 R18，故默认带上）。
+  if (source === "nextmoe") {
+    const headers = { Accept: "application/json", "User-Agent": "GalCollector/1.0" };
+    if (env && env.NEXTMOE_API_KEY) headers.Authorization = `Bearer ${env.NEXTMOE_API_KEY}`;
+    const resp = await coverSearchFetch(
+      `https://api.nextmoe.dev/v2/catalog/works?q=${encodeURIComponent(q)}&limit=${COVER_SEARCH_LIMIT}&nsfw=true`,
+      { headers }
+    );
+    if (!resp.ok) throw new Error(`未萌返回 ${resp.status}`);
+    const data = await resp.json();
+    return (Array.isArray(data.items) ? data.items : []).map(it => {
+      const cover = it.cover || it.cover_sfw || null;
+      return {
+        title: it.display_name || "",
+        coverUrl: (cover && cover.url) || "",
+        source: "nextmoe",
+        note: cover && cover.source ? `未萌 · ${cover.source}` : "未萌"
+      };
+    }).filter(it => it.coverUrl);
+  }
+  if (source === "vndb") {
+    const resp = await coverSearchFetch("https://api.vndb.org/kana/vn", {
+      method: "POST",
+      headers: { "content-type": "application/json", "User-Agent": "GalCollector/1.0" },
+      body: JSON.stringify({ filters: ["search", "=", q], fields: "id,title,image.url", results: COVER_SEARCH_LIMIT })
+    });
+    if (!resp.ok) throw new Error(`VNDB 返回 ${resp.status}`);
+    const data = await resp.json();
+    return (Array.isArray(data.results) ? data.results : []).map(it => ({
+      title: it.title || "",
+      coverUrl: (it.image && it.image.url) || "",
+      source: "vndb",
+      note: "VNDB"
+    })).filter(it => it.coverUrl);
+  }
+  if (source === "bangumi") {
+    const resp = await coverSearchFetch("https://api.bgm.tv/v0/search/subjects", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "User-Agent": "GalCollector/1.0 (https://coccwlarn09.de5.net)"
+      },
+      body: JSON.stringify({ keyword: q, filter: { type: [4] }, limit: COVER_SEARCH_LIMIT })
+    });
+    if (!resp.ok) throw new Error(`Bangumi 返回 ${resp.status}`);
+    const data = await resp.json();
+    return (Array.isArray(data.data) ? data.data : []).map(it => {
+      const img = it.images || {};
+      return {
+        title: it.name_cn || it.name || "",
+        coverUrl: img.large || img.common || img.medium || "",
+        source: "bangumi",
+        note: it.date ? `Bangumi · ${it.date}` : "Bangumi"
+      };
+    }).filter(it => it.coverUrl);
+  }
+  // Steam：storesearch 只给横版小图，改用竖版库封面（个别条目缺图时前端显示占位）。
+  const resp = await coverSearchFetch(
+    `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&cc=cn&l=schinese`,
+    { headers: { Accept: "application/json", "User-Agent": "GalCollector/1.0" } }
+  );
+  if (!resp.ok) throw new Error(`Steam 返回 ${resp.status}`);
+  const data = await resp.json();
+  return (Array.isArray(data.items) ? data.items : []).map(it => ({
+    title: it.name || "",
+    coverUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${it.id}/library_600x900.jpg`,
+    source: "steam",
+    note: "Steam"
+  }));
 }
 
 // 设备端（持有 #R- 令牌）读取 / 修改「我的游戏库归属哪个页面」。
@@ -3406,7 +3535,7 @@ async function handle(request, env) {
   const reportGameMatch = /^\/api\/report\/games\/([^/]+)$/.exec(path);
   const isReportRoute = path === "/api/report/sync" || path === "/api/report/games" || !!reportGameMatch
     || path === "/api/report/events" || path === "/api/report/pages"
-    || path === "/api/report/cover"
+    || path === "/api/report/cover" || path === "/api/report/cover-search"
     || path === "/api/admin/report-devices" || !!reportDeviceMatch;
   if (isReportRoute) {
     // 设备端（#R- 令牌）自助读取 / 设置「我的游戏库归属哪个页面」，不要求站点登录。
@@ -3427,6 +3556,13 @@ async function handle(request, env) {
     const managerScope = reportManager ? managerPageScope(reportManager) : { wildcard: false, has: () => false };
     const siteOperator = !!ownerToken || (reportManager && managerScope.wildcard);
     const denied = siteOperator ? null : json({ error: "没有操作权限" }, 403);
+
+    // 「按名字搜封面」：仅站点级操作者 / 最高管理员可用（避免本站被当成公开搜索代理刷上游额度）。
+    if (path === "/api/report/cover-search") {
+      if (method !== "GET") return json({ error: "method" }, 405);
+      if (denied) return denied;
+      return reportCoverSearch(request, env);
+    }
 
     if (path === "/api/report/sync") {
       if (method !== "POST") return json({ error: "method" }, 405);
