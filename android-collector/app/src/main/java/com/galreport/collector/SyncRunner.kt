@@ -25,7 +25,14 @@ data class SyncOutcome(val ok: Boolean, val reason: SyncReason, val summary: Str
 
 /** 采集 + 差分 + 上报的可复用例程：定时任务与「立即扫描」共用；每次结果写入 RunLog。 */
 object SyncRunner {
-    fun run(context: Context, prefs: Prefs): SyncOutcome {
+    /** 距离上次「完整扫描」超过这个间隔，就自动做一次完整扫描；其余日常走快速对照。 */
+    private const val FULL_SCAN_INTERVAL_MS = 7L * 24 * 3600 * 1000
+
+    /**
+     * @param forceFull 手动触发时传 true，强制完整扫描；自动任务传 false（日常快速对照，约每周自动完整一次）。
+     *   注意：无论哪种模式，**新出现的游戏都会完整扫描**，只有「缓存里已存在且名字 / 大小没变」的才走快速对照跳过。
+     */
+    fun run(context: Context, prefs: Prefs, forceFull: Boolean = false): SyncOutcome {
         if (prefs.baseUrl.isBlank() || prefs.token.isBlank()) {
             return finish(context, SyncReason.NOT_CONFIGURED,
                 "未配置：请先填写服务器地址与 #R- 上报令牌")
@@ -34,21 +41,29 @@ object SyncRunner {
             return finish(context, SyncReason.NO_PERMISSION,
                 "缺少「所有文件访问」权限：扫不到解压目录 / 压缩包，请点「申请所有文件访问权限」后重试")
         }
+        val startedAt = System.currentTimeMillis()
+        val full = forceFull || prefs.lastFullScanAt == 0L ||
+            startedAt - prefs.lastFullScanAt >= FULL_SCAN_INTERVAL_MS
         return try {
-            val games = GameCollector.collect(context, prefs)
+            val games = GameCollector.collect(context, prefs, full)
             val prev = SnapshotStore.load(context)
             val keys = games.map { it.key }.toSet()
             val localAdded = keys - prev
             val localRemoved = prev - keys
 
+            // 标记「有待上传数据」：只有全部上传成功后才清除，中途失败会自动补传，保证传完才停。
+            prefs.pendingUpload = true
             val result = Reporter(prefs.baseUrl, prefs.token)
                 .sync(prefs.effectiveDeviceName(), games)
 
             val now = System.currentTimeMillis()
             SnapshotStore.save(context, keys, now)
             prefs.lastSyncAt = now
+            if (full) prefs.lastFullScanAt = now
+            prefs.pendingUpload = false
+            val mode = if (full) "完整扫描" else "快速对照（名字 / 大小未变的已跳过）"
             val msg = buildString {
-                appendLine("上报成功：本机共 ${games.size} 个")
+                appendLine("上报成功（$mode）：本机共 ${games.size} 个")
                 appendLine("服务端 新增 ${result.added} / 卸载 ${result.removed} / 更新 ${result.updated}")
                 appendLine("本机 新增 ${localAdded.size} / 消失 ${localRemoved.size}")
                 append("时间 ${fmtTime(now)}")

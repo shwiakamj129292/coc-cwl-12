@@ -117,6 +117,16 @@ class Prefs(context: Context) {
         get() = sp.getLong(K_LAST_SYNC, 0L)
         set(v) { sp.edit().putLong(K_LAST_SYNC, v).apply() }
 
+    /** 上一次成功完成「完整扫描」的时间：日常走快速对照，约每 7 天做一次完整扫描。 */
+    var lastFullScanAt: Long
+        get() = sp.getLong(K_LAST_FULL, 0L)
+        set(v) { sp.edit().putLong(K_LAST_FULL, v).apply() }
+
+    /** 是否有「已扫到但还没全部上传成功」的数据：为 true 时会自动补传，直到全部传完才停。 */
+    var pendingUpload: Boolean
+        get() = sp.getBoolean(K_PENDING, false)
+        set(v) { sp.edit().putBoolean(K_PENDING, v).apply() }
+
     /** 设备名：优先用户填写，否则用机型（多台设备自动区分）。 */
     fun effectiveDeviceName(): String {
         val n = deviceName
@@ -171,6 +181,8 @@ class Prefs(context: Context) {
         private const val K_LAST_STATUS = "lastStatus"
         private const val K_GUIDE_SEEN = "guideSeen"
         private const val K_LAST_SYNC = "lastSyncAt"
+        private const val K_LAST_FULL = "lastFullScanAt"
+        private const val K_PENDING = "pendingUpload"
         private const val K_COVER_CACHE = "coverCache"
         private const val K_REPORT_PAGE = "reportPageId"
         private const val K_REPORT_PAGE_TITLE = "reportPageTitle"
