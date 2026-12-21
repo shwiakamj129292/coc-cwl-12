@@ -8,9 +8,12 @@ import androidx.work.WorkerParameters
 class SyncWorker(appContext: Context, params: WorkerParameters) : Worker(appContext, params) {
     override fun doWork(): Result {
         val prefs = Prefs(applicationContext)
-        val status = SyncRunner.run(applicationContext, prefs)
-        prefs.lastStatus = status
-        // 省电：失败最多重试 2 次，仍失败就交给下一次「每天一次」的任务，不做无休止唤醒。
-        return if (status.startsWith("上报失败") && runAttemptCount < 2) Result.retry() else Result.success()
+        val outcome = SyncRunner.run(applicationContext, prefs)
+        prefs.lastStatus = outcome.summary
+        // 省电：只有「可能恢复」的网络 / 服务器错误才重试，且最多 2 次；配置 / 权限问题重试无意义。
+        val retriable = outcome.reason == SyncReason.NETWORK ||
+            outcome.reason == SyncReason.HTTP ||
+            outcome.reason == SyncReason.UNKNOWN
+        return if (!outcome.ok && retriable && runAttemptCount < 2) Result.retry() else Result.success()
     }
 }

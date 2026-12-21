@@ -150,6 +150,12 @@
             android:layout_height="wrap_content"
             android:text="@string/btn_grant" />
 
+        <Button
+            android:id="@+id/btnLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_log" />
+
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"

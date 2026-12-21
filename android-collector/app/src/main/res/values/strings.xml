@@ -21,4 +21,11 @@
     <string name="btn_save">保存设置（每天定时扫描一次）</string>
     <string name="btn_scan_now">立即扫描并上报（完成后自动关闭）</string>
     <string name="btn_grant">申请「所有文件访问」权限</string>
+    <string name="btn_log">任务记录 / 诊断</string>
+    <string name="log_title">任务记录 / 诊断</string>
+    <string name="log_diag_title">诊断与解决办法</string>
+    <string name="log_history_title">运行记录（最近 20 次）</string>
+    <string name="btn_ignore_battery">加入电池优化白名单（推荐）</string>
+    <string name="btn_clear_log">清空运行记录</string>
+    <string name="btn_back">返回</string>
 </resources>

@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 用于把本应用加入电池优化白名单，让「每天一次」的任务不被系统跳过。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- 扫描下载目录 / 解压目录（Android 12 及以下用 READ_EXTERNAL_STORAGE）。 -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -40,5 +43,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".LogActivity"
+            android:exported="false"
+            android:label="@string/log_title" />
     </application>
 </manifest>

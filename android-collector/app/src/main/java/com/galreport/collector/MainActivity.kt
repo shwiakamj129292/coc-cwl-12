@@ -53,6 +53,10 @@ class MainActivity : AppCompatActivity() {
             scanNow()
         }
         findViewById<Button>(R.id.btnGrant).setOnClickListener { requestAllFilesAccess() }
+        findViewById<Button>(R.id.btnLog).setOnClickListener {
+            savePrefs()
+            startActivity(Intent(this, LogActivity::class.java))
+        }
 
         ensurePermissions()
         tvStatus.text = prefs.lastStatus.ifBlank { "尚未上报。填写配置后点「立即扫描并上报」。" }
@@ -121,12 +125,12 @@ class MainActivity : AppCompatActivity() {
         button.isEnabled = false
         tvStatus.text = "扫描中…（完成后会自动关闭 App 以省电）"
         Thread {
-            val status = SyncRunner.run(this, prefs)
-            prefs.lastStatus = status // 结果已持久化，下次打开仍可看到
+            val outcome = SyncRunner.run(this, prefs)
+            prefs.lastStatus = outcome.summary // 结果已持久化，下次打开仍可看到
             runOnUiThread {
-                tvStatus.text = status
+                tvStatus.text = outcome.summary
                 button.isEnabled = true
-                toast(status.substringBefore('\n'))
+                toast(outcome.summary.substringBefore('\n'))
                 // 采集 + 上传完成、网站接收录入后，主动关闭本机进程，不常驻后台。
                 tvStatus.postDelayed({ closeToSavePower() }, 2500)
             }
