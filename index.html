@@ -6057,6 +6057,7 @@
                     </div>
                     <div class="flex flex-wrap gap-2 pt-1">
                         <button onclick="downloadVaultKeystore()" class="text-xs bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 rounded-lg text-white"><i class="fa-solid fa-download"></i> 下载 .keystore</button>
+                        <button onclick="copyVaultKeystore()" class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded-lg text-white"><i class="fa-solid fa-copy"></i> 复制密钥</button>
                         <button onclick="clearSigningVault()" class="text-xs bg-rose-700 hover:bg-rose-600 px-3 py-1.5 rounded-lg text-white"><i class="fa-solid fa-trash"></i> 清除托管</button>
                     </div>
                 </div>`
@@ -6106,6 +6107,22 @@
                 document.body.appendChild(a); a.click(); a.remove();
                 URL.revokeObjectURL(url);
             } catch (e) { alert(e.message || '下载失败'); }
+        }
+        // 复制密钥本体（base64）到剪贴板：手机上无法传文件时，可粘贴成文本发给开发者还原。
+        async function copyVaultKeystore() {
+            try {
+                const data = await api('/api/admin/signing-key', { auth: true });
+                const b64 = String(data.keystoreBase64 || '').trim();
+                if (!b64) { alert('保险箱里没有密钥文件'); return; }
+                try {
+                    await navigator.clipboard.writeText(b64);
+                    alert(`已复制密钥（${b64.length} 字符）。粘贴到聊天框发给开发者即可。`);
+                } catch (_) {
+                    const ta = document.getElementById('vault-keystore-b64');
+                    if (ta) { ta.value = b64; ta.focus(); ta.select(); }
+                    alert('浏览器拦截了自动复制。已把密钥填入下方文本框，请长按全选 → 复制，再发给开发者。');
+                }
+            } catch (e) { alert(e.message || '复制失败'); }
         }
         async function loadStorageStats() {
             const body = document.getElementById('storage-body');
