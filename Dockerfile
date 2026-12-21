@@ -7,6 +7,7 @@ RUN npm ci
 COPY index.html ./
 COPY styles ./styles
 COPY scripts ./scripts
+COPY public ./public
 COPY tailwind.config.cjs ./
 RUN npm run build
 

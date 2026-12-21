@@ -1135,7 +1135,8 @@
                 </div>
                 <p class="text-[11px] text-slate-500">创建后把生成的令牌填进手机 App 的上报令牌即可开始上报。</p>
             </div>
-            <div class="flex justify-end pt-1">
+            <div class="flex justify-between items-center gap-2 pt-1">
+                <a href="/gal-collector.apk" download="gal-collector.apk" class="text-xs text-emerald-400 hover:text-emerald-300 no-underline"><i class="fa-solid fa-download"></i> 下载采集 App（APK）</a>
                 <button type="button" onclick="closeReportDevicesModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
             </div>
         </div>
@@ -2546,6 +2547,8 @@
                 adminBtns.push(
                     barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'),
                     barBtn('openReportDevicesModal()', 'fa-mobile-screen-button', '设备上报管理'),
+                    barBtn('downloadCollectorApp()', 'fa-download', '采集 App',
+                        { title: '下载「游戏库采集」Android App（APK）：装到手机 / 平板后填入上报令牌，就能每天自动把本机游戏上报到本站' }),
                     barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库'),
                     barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计')
                 );
@@ -2975,6 +2978,16 @@
         function closeReportDevicesModal() {
             const m = document.getElementById('report-devices-modal');
             if (m) m.classList.add('hidden');
+        }
+        // 下载「游戏库采集」App（APK）：由站点静态资源直接提供（构建时随 dist 一起发布）。
+        const COLLECTOR_APK_URL = '/gal-collector.apk';
+        function downloadCollectorApp() {
+            const a = document.createElement('a');
+            a.href = COLLECTOR_APK_URL;
+            a.download = 'gal-collector.apk';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
         }
         async function loadReportDevices() {
             const list = document.getElementById('report-devices-list');
