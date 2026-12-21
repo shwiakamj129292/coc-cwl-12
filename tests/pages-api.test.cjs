@@ -2440,3 +2440,145 @@ test("page timezone & modules: manager sets own page only, invalid tz falls back
   assert.deepEqual(state.meta.mainModules, { war: true });
 });
 
+test("设备上报：令牌创建、整库同步、安装/卸载事件与权限控制", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "report-admin-password" };
+
+  const adminToken = (await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.90" },
+    body: JSON.stringify({ password: "report-admin-password" })
+  }))).adminToken;
+  const adminHeaders = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
+
+  // 未登录 / 非站点级身份不能读取或管理设备。
+  assert.equal((await runApi(onRequest, env, "/api/report/games")).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/admin/report-devices", { headers: { authorization: "Bearer nope" } })).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "x" })
+  })).status, 403);
+
+  // 站点所有者创建两台设备，各拿到一个 #R- 上报令牌。
+  let response = await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "我的手机" })
+  });
+  assert.equal(response.status, 201);
+  const phone = (await readJson(response)).device;
+  assert.match(phone.token, /^#R-[A-Z0-9]+$/);
+  assert.equal(phone.name, "我的手机");
+  assert.equal(phone.gameCount, 0);
+
+  response = await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "小米平板" })
+  });
+  const pad = (await readJson(response)).device;
+
+  // 未登记的上报令牌被拒。
+  response = await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-report-token": "#R-DEADBEEF00000000" },
+    body: JSON.stringify({ games: [] })
+  });
+  assert.equal(response.status, 401);
+
+  // 手机第一次整库上报：两个游戏，均记为「新出现」。
+  const phoneHeaders = { "content-type": "application/json", "x-report-token": phone.token };
+  response = await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: phoneHeaders,
+    body: JSON.stringify({
+      deviceName: "我的手机",
+      games: [
+        { key: "/games/A", title: "游戏 A", engine: "krkr", installed: true, coverUrl: "https://example.com/a.jpg", playtimeMs: 60000, lastPlayedAt: 1000 },
+        { key: "com.example.gameb", title: "游戏 B", engine: "app", installed: true, playtimeMs: 0, lastPlayedAt: 0 }
+      ]
+    })
+  });
+  assert.equal(response.status, 200);
+  let sync = await readJson(response);
+  assert.equal(sync.added, 2);
+  assert.equal(sync.removed, 0);
+  assert.equal(sync.events, 2);
+
+  // 平板也上报一条。
+  response = await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-report-token": pad.token },
+    body: JSON.stringify({ games: [{ key: "/games/C", title: "游戏 C", installed: true }] })
+  });
+  assert.equal((await readJson(response)).added, 1);
+
+  // 手机第二次整库上报：A 消失（已卸载）、B 保留、新增 D。
+  response = await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: phoneHeaders,
+    body: JSON.stringify({
+      games: [
+        { key: "com.example.gameb", title: "游戏 B", engine: "app", installed: true },
+        { key: "/games/D", title: "游戏 D", installed: true }
+      ]
+    })
+  });
+  sync = await readJson(response);
+  assert.equal(sync.added, 1, "新出现的 D 记为新增");
+  assert.equal(sync.removed, 1, "消失的 A 记为已卸载");
+  assert.equal(sync.updated, 1);
+
+  // 汇总游戏库：A 仍是记录但 installed=false，且带封面与设备名。
+  response = await runApi(onRequest, env, "/api/report/games", { headers: adminHeaders });
+  const games = (await readJson(response)).games;
+  const byKey = Object.fromEntries(games.map(game => [game.key, game]));
+  assert.equal(byKey["/games/A"].installed, false, "已卸载的游戏仍在记录但标为未安装");
+  assert.equal(byKey["/games/A"].deviceName, "我的手机");
+  assert.equal(byKey["/games/A"].coverUrl, "https://example.com/a.jpg");
+  assert.equal(byKey["com.example.gameb"].installed, true);
+  assert.equal(byKey["/games/C"].deviceName, "小米平板");
+
+  // installed=1 过滤掉已卸载；q 按游戏名搜索。
+  const onlyInstalled = (await readJson(await runApi(onRequest, env, "/api/report/games?installed=1", { headers: adminHeaders }))).games;
+  assert.equal(onlyInstalled.some(game => game.key === "/games/A"), false);
+  const searched = (await readJson(await runApi(onRequest, env, "/api/report/games?q=%E6%B8%B8%E6%88%8F%20D", { headers: adminHeaders }))).games;
+  assert.deepEqual(searched.map(game => game.key), ["/games/D"]);
+
+  // 安装 / 卸载历史：应含 A 的 uninstalled 与 D 的 installed。
+  const events = (await readJson(await runApi(onRequest, env, "/api/report/events", { headers: adminHeaders }))).events;
+  assert.ok(events.some(event => event.type === "uninstalled" && event.key === "/games/A"), "应记录卸载事件");
+  assert.ok(events.some(event => event.type === "installed" && event.key === "/games/D"), "应记录新增事件");
+
+  // 设备列表：统计游戏数与在装数。
+  const devices = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", { headers: adminHeaders }))).devices;
+  const phoneRow = devices.find(device => device.id === phone.id);
+  assert.equal(phoneRow.gameCount, 3, "A/B/D 都在手机的记录里");
+  assert.equal(phoneRow.installedCount, 2, "A 已卸载，只剩 B/D 在装");
+
+  // 停用后该令牌的上报被拒；重新启用后恢复。
+  response = await runApi(onRequest, env, `/api/admin/report-devices/${phone.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ enabled: false })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: phoneHeaders, body: JSON.stringify({ games: [] })
+  })).status, 403);
+
+  // 重新生成令牌后，旧令牌失效、新令牌可用。
+  response = await runApi(onRequest, env, `/api/admin/report-devices/${phone.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ enabled: true, regenerateToken: true })
+  });
+  const rotated = (await readJson(response)).device;
+  assert.notEqual(rotated.token, phone.token);
+  assert.equal((await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: phoneHeaders, body: JSON.stringify({ games: [] })
+  })).status, 401, "旧令牌应失效");
+  assert.equal((await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-report-token": rotated.token },
+    body: JSON.stringify({ games: [{ key: "/games/D", title: "游戏 D", installed: true }] })
+  })).status, 200, "新令牌可用");
+
+  // 删除设备会一并清掉它的游戏与事件。
+  assert.equal((await runApi(onRequest, env, `/api/admin/report-devices/${phone.id}`, {
+    method: "DELETE", headers: adminHeaders
+  })).status, 200);
+  const afterDelete = (await readJson(await runApi(onRequest, env, "/api/report/games", { headers: adminHeaders }))).games;
+  assert.equal(afterDelete.some(game => game.deviceId === phone.id), false, "删除设备后其游戏记录一并移除");
+});
+

@@ -118,6 +118,12 @@ const DEVICE_RATE_WINDOW_MS = 10 * 60 * 1000;
 // 访客每次打开页面都会上报一次访问（/api/visit），阈值放宽以免正常刷新被限流。
 const VISIT_RATE_LIMIT = 60;
 const VISIT_RATE_WINDOW_MS = 10 * 60 * 1000;
+// 设备上报（/api/report/sync）：一台设备一次上报整库，阈值放宽即可。
+const REPORT_SYNC_RATE_LIMIT = 120;
+const REPORT_SYNC_RATE_WINDOW_MS = 60 * 1000;
+// 上报体上限：游戏库可能较大，单独放宽（普通写操作仍受 MAX_BODY 限制）。
+const MAX_REPORT_BODY = 1024 * 1024;
+const MAX_REPORT_GAMES = 5000;
 
 // 异常大数据使用告警阈值（用于通知站点所有者）
 const ALERT_ENTRIES_24H = 200;   // 24 小时内新增报名超过该值 → 疑似异常刷量
@@ -173,9 +179,9 @@ async function batch(db, statements) {
   return db.batch(statements);
 }
 
-async function readJson(request) {
+async function readJson(request, maxBytes = MAX_BODY) {
   const declaredLength = Number(request.headers.get("content-length") || 0);
-  if (declaredLength > MAX_BODY) throw new HttpError(413, "body too large");
+  if (declaredLength > maxBytes) throw new HttpError(413, "body too large");
   if (!request.body) return {};
 
   const reader = request.body.getReader();
@@ -186,7 +192,7 @@ async function readJson(request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY) {
+      if (size > maxBytes) {
         await reader.cancel();
         throw new HttpError(413, "body too large");
       }
@@ -306,7 +312,16 @@ const SCHEMA_DDL = [
   // disabled=1 表示已被站点所有者封禁：无法登入，已有会话也会立即失效。
   "CREATE TABLE IF NOT EXISTS managers (id TEXT PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL, password_enc TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '[]', page_ids TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_managers_name ON managers(name)",
-  "CREATE TABLE IF NOT EXISTS manager_sessions (token TEXT PRIMARY KEY, manager_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)"
+  "CREATE TABLE IF NOT EXISTS manager_sessions (token TEXT PRIMARY KEY, manager_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+  // 设备上报（0014）：把多台设备的游戏库汇总到本站。
+  "CREATE TABLE IF NOT EXISTS report_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_devices_token ON report_devices(token)",
+  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_games_device_key ON report_games(device_id, game_key)",
+  "CREATE INDEX IF NOT EXISTS idx_report_games_device ON report_games(device_id, installed)",
+  "CREATE TABLE IF NOT EXISTS report_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')",
+  "CREATE INDEX IF NOT EXISTS idx_report_events_time ON report_events(time)",
+  "CREATE INDEX IF NOT EXISTS idx_report_events_device ON report_events(device_id, time)"
 ];
 async function ensureSchema(db) {
   if (!db || schemaEnsuredDbs.has(db)) return;
@@ -408,6 +423,271 @@ async function validDeviceToken(db, request) {
     console.warn("device_tokens unavailable, falling back to format-only check:", error && error.message);
     return token;
   }
+}
+
+// ---------------------------------------------------------------------------
+// 设备上报：把多台手机 / 平板的游戏库（游戏名、引擎、封面、安装状态、游玩时长）
+// 汇总到本站。每台设备配一个上报令牌（#R- 开头），随请求头 x-report-token 提交；
+// 客户端每次提交「整库快照」，服务端与上次对比后写入 report_games 与 report_events。
+// ---------------------------------------------------------------------------
+function reportToken(request) {
+  const value = request.headers.get("x-report-token") || "";
+  return /^#R-[A-Z0-9]{8,64}$/.test(value) ? value : null;
+}
+
+function newReportToken() {
+  return `#R-${randomHex(16).toUpperCase()}`;
+}
+
+// 截断字符串到指定长度（上报字段一律按上限截断，避免超长数据写入）。
+function clipStr(value, max) {
+  return String(value == null ? "" : value).slice(0, max);
+}
+
+function mapReportGame(row) {
+  return {
+    deviceId: row.device_id,
+    deviceName: row.device_name || "",
+    key: row.game_key,
+    title: row.title,
+    engine: row.engine,
+    source: row.source,
+    installed: !!row.installed,
+    coverUrl: row.cover_url,
+    playtimeMs: row.playtime_ms,
+    lastPlayedAt: row.last_played_at,
+    firstSeenAt: row.first_seen_at,
+    lastSeenAt: row.last_seen_at
+  };
+}
+
+function mapReportDevice(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    token: row.token,
+    enabled: !!row.enabled,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    lastSyncAt: row.last_sync_at,
+    gameCount: num(row.game_count),
+    installedCount: num(row.installed_count)
+  };
+}
+
+// 设备上报入库：整库快照 → 与现有记录对比 → 新出现记 installed、消失记 uninstalled。
+async function reportSync(db, request) {
+  const token = reportToken(request);
+  if (!token) return json({ error: "缺少或非法的上报令牌" }, 401);
+  const device = await first(db, "SELECT * FROM report_devices WHERE token = ?", token);
+  if (!device) return json({ error: "上报令牌无效" }, 401);
+  if (!device.enabled) return json({ error: "该设备的上报令牌已被停用" }, 403);
+
+  const body = await readJson(request, MAX_REPORT_BODY);
+  const rawGames = Array.isArray(body.games) ? body.games : null;
+  if (!rawGames) return json({ error: "games 必须是数组" }, 400);
+  if (rawGames.length > MAX_REPORT_GAMES) {
+    return json({ error: `单次上报最多 ${MAX_REPORT_GAMES} 个游戏` }, 400);
+  }
+  // full=true 视为整库快照：快照里没有的旧游戏标记为已消失。默认 true。
+  const full = body.full !== false;
+
+  const now = Date.now();
+  const incoming = new Map();
+  for (const raw of rawGames) {
+    if (!raw || typeof raw !== "object") continue;
+    const key = clipStr(raw.key, 256);
+    if (!key) continue;
+    incoming.set(key, {
+      key,
+      title: clipStr(raw.title, 200),
+      engine: clipStr(raw.engine, 64),
+      source: clipStr(raw.source, 32),
+      installed: raw.installed === false ? 0 : 1,
+      coverUrl: clipStr(raw.coverUrl, 500),
+      playtimeMs: Math.max(0, Math.floor(num(raw.playtimeMs))),
+      lastPlayedAt: Math.max(0, Math.floor(num(raw.lastPlayedAt)))
+    });
+  }
+
+  const existing = await all(db, "SELECT * FROM report_games WHERE device_id = ?", device.id);
+  const existingByKey = new Map(existing.map(row => [row.game_key, row]));
+
+  const statements = [];
+  const events = [];
+  let added = 0;
+  let removed = 0;
+  let updated = 0;
+
+  for (const game of incoming.values()) {
+    const prev = existingByKey.get(game.key);
+    if (!prev) {
+      statements.push(stmt(
+        db,
+        `INSERT INTO report_games(id, device_id, game_key, title, engine, source, installed, cover_url, playtime_ms, last_played_at, first_seen_at, last_seen_at, updated_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `rg_${randomHex(8)}`, device.id, game.key, game.title, game.engine, game.source,
+        game.installed, game.coverUrl, game.playtimeMs, game.lastPlayedAt, now, now, now
+      ));
+      added += 1;
+      if (game.installed) events.push({ key: game.key, title: game.title, type: "installed", detail: "首次出现" });
+    } else {
+      statements.push(stmt(
+        db,
+        `UPDATE report_games SET title = ?, engine = ?, source = ?, installed = ?, cover_url = ?,
+           playtime_ms = ?, last_played_at = ?, last_seen_at = ?, updated_at = ? WHERE id = ?`,
+        game.title, game.engine, game.source, game.installed, game.coverUrl,
+        game.playtimeMs, game.lastPlayedAt, now, now, prev.id
+      ));
+      updated += 1;
+      if (!prev.installed && game.installed) {
+        events.push({ key: game.key, title: game.title, type: "installed", detail: "重新出现" });
+      }
+    }
+  }
+
+  if (full) {
+    for (const prev of existing) {
+      if (incoming.has(prev.game_key)) continue;
+      if (!prev.installed) continue;
+      statements.push(stmt(db, "UPDATE report_games SET installed = 0, updated_at = ? WHERE id = ?", now, prev.id));
+      events.push({ key: prev.game_key, title: prev.title, type: "uninstalled", detail: "本次快照中已消失" });
+      removed += 1;
+    }
+  }
+
+  for (const ev of events) {
+    statements.push(stmt(
+      db,
+      "INSERT INTO report_events(time, device_id, game_key, title, type, detail) VALUES(?, ?, ?, ?, ?, ?)",
+      now, device.id, ev.key, ev.title, ev.type, ev.detail
+    ));
+  }
+  const name = body.deviceName ? clipStr(body.deviceName, 64).trim() : "";
+  statements.push(stmt(
+    db,
+    "UPDATE report_devices SET last_seen_at = ?, last_sync_at = ?, name = CASE WHEN ? = '' THEN name ELSE ? END WHERE id = ?",
+    now, now, name, name, device.id
+  ));
+
+  if (statements.length) await batch(db, statements);
+
+  return json({
+    ok: true,
+    device: { id: device.id, name: name || device.name },
+    received: incoming.size,
+    added,
+    removed,
+    updated,
+    events: events.length
+  });
+}
+
+async function reportListGames(db, url) {
+  const deviceId = url.searchParams.get("device") || "";
+  const installedOnly = url.searchParams.get("installed") === "1";
+  const q = (url.searchParams.get("q") || "").trim();
+  let sql = "SELECT g.*, d.name AS device_name FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE 1 = 1";
+  const values = [];
+  if (deviceId) { sql += " AND g.device_id = ?"; values.push(deviceId); }
+  if (installedOnly) sql += " AND g.installed = 1";
+  if (q) { sql += " AND g.title LIKE ?"; values.push(`%${q}%`); }
+  sql += " ORDER BY g.installed DESC, g.last_played_at DESC, g.last_seen_at DESC LIMIT 2000";
+  const rows = await all(db, sql, ...values);
+  return json({ games: rows.map(mapReportGame) });
+}
+
+async function reportListEvents(db, url) {
+  const limit = Math.min(500, Math.max(1, Math.floor(num(url.searchParams.get("limit")) || 200)));
+  const rows = await all(
+    db,
+    "SELECT e.*, d.name AS device_name FROM report_events e JOIN report_devices d ON d.id = e.device_id ORDER BY e.time DESC, e.id DESC LIMIT ?",
+    limit
+  );
+  return json({
+    events: rows.map(row => ({
+      time: row.time,
+      deviceId: row.device_id,
+      deviceName: row.device_name || "",
+      key: row.game_key,
+      title: row.title,
+      type: row.type,
+      detail: row.detail
+    }))
+  });
+}
+
+async function reportDeviceList(db) {
+  const rows = await all(
+    db,
+    `SELECT d.*,
+       (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id) AS game_count,
+       (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id AND g.installed = 1) AS installed_count
+     FROM report_devices d ORDER BY d.created_at ASC`
+  );
+  return json({ devices: rows.map(mapReportDevice) });
+}
+
+async function reportDeviceCreate(db, request) {
+  const body = await readJson(request);
+  const name = clipStr(body.name, 64).trim() || "未命名设备";
+  const now = Date.now();
+  const id = `rdev_${randomHex(8)}`;
+  const token = newReportToken();
+  await stmt(
+    db,
+    "INSERT INTO report_devices(id, name, token, enabled, created_at, last_seen_at, last_sync_at) VALUES(?, ?, ?, 1, ?, 0, 0)",
+    id, name, token, now
+  ).run();
+  const row = await first(
+    db,
+    "SELECT d.*, 0 AS game_count, 0 AS installed_count FROM report_devices d WHERE d.id = ?",
+    id
+  );
+  return json({ device: mapReportDevice(row) }, 201);
+}
+
+async function reportDeviceUpdate(db, request, id) {
+  const row = await first(db, "SELECT * FROM report_devices WHERE id = ?", id);
+  if (!row) return json({ error: "设备不存在" }, 404);
+  const body = await readJson(request);
+  const sets = [];
+  const values = [];
+  if (typeof body.name === "string") {
+    sets.push("name = ?");
+    values.push(clipStr(body.name, 64).trim() || "未命名设备");
+  }
+  if (typeof body.enabled === "boolean") {
+    sets.push("enabled = ?");
+    values.push(body.enabled ? 1 : 0);
+  }
+  if (body.regenerateToken) {
+    sets.push("token = ?");
+    values.push(newReportToken());
+  }
+  if (!sets.length) return json({ error: "没有可更新的字段" }, 400);
+  values.push(id);
+  await stmt(db, `UPDATE report_devices SET ${sets.join(", ")} WHERE id = ?`, ...values).run();
+  const updated = await first(
+    db,
+    `SELECT d.*,
+       (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id) AS game_count,
+       (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id AND g.installed = 1) AS installed_count
+     FROM report_devices d WHERE d.id = ?`,
+    id
+  );
+  return json({ device: mapReportDevice(updated) });
+}
+
+async function reportDeviceDelete(db, id) {
+  const row = await first(db, "SELECT id FROM report_devices WHERE id = ?", id);
+  if (!row) return json({ error: "设备不存在" }, 404);
+  await batch(db, [
+    stmt(db, "DELETE FROM report_games WHERE device_id = ?", id),
+    stmt(db, "DELETE FROM report_events WHERE device_id = ?", id),
+    stmt(db, "DELETE FROM report_devices WHERE id = ?", id)
+  ]);
+  return json({ ok: true });
 }
 
 // 估算数据库当前占用的字节数。
@@ -2904,6 +3184,54 @@ async function handle(request, env) {
     }
 
     return json({ error: "method" }, 405);
+  }
+
+  // -------------------------------------------------------------------------
+  // 设备上报：多台手机 / 平板的游戏库汇总。
+  //   - /api/report/sync       上报（用设备上报令牌 #R-，不要求站点登录）
+  //   - /api/report/games      读取汇总游戏库（站点所有者 / 最高管理员）
+  //   - /api/report/events     读取安装 / 卸载历史（同上）
+  //   - /api/admin/report-devices[/:id]  设备令牌的创建 / 列表 / 改名 / 停用 / 删除（同上）
+  // -------------------------------------------------------------------------
+  const reportDeviceMatch = /^\/api\/admin\/report-devices\/([^/]+)$/.exec(path);
+  const isReportRoute = path === "/api/report/sync" || path === "/api/report/games"
+    || path === "/api/report/events" || path === "/api/admin/report-devices" || !!reportDeviceMatch;
+  if (isReportRoute) {
+    // 站点级操作者（站点所有者，或持有「全部页面」通配的最高管理员）才能读取 / 管理设备。
+    const ownerToken = await adminToken(request, db);
+    const reportManager = ownerToken ? null : await managerSession(request, db);
+    const siteOperator = !!ownerToken || (reportManager && managerPageScope(reportManager).wildcard);
+    const denied = siteOperator ? null : json({ error: "没有操作权限" }, 403);
+
+    if (path === "/api/report/sync") {
+      if (method !== "POST") return json({ error: "method" }, 405);
+      const rate = await checkRateLimit(db, request, "report-sync", REPORT_SYNC_RATE_LIMIT, REPORT_SYNC_RATE_WINDOW_MS);
+      if (rate.exceeded) return json({ error: "请求过于频繁，请稍后再试" }, 429);
+      return reportSync(db, request);
+    }
+    if (path === "/api/report/games") {
+      if (method !== "GET") return json({ error: "method" }, 405);
+      if (denied) return denied;
+      return reportListGames(db, url);
+    }
+    if (path === "/api/report/events") {
+      if (method !== "GET") return json({ error: "method" }, 405);
+      if (denied) return denied;
+      return reportListEvents(db, url);
+    }
+    if (path === "/api/admin/report-devices") {
+      if (denied) return denied;
+      if (method === "GET") return reportDeviceList(db);
+      if (method === "POST") return reportDeviceCreate(db, request);
+      return json({ error: "method" }, 405);
+    }
+    if (reportDeviceMatch) {
+      if (denied) return denied;
+      const reportDeviceId = reportDeviceMatch[1];
+      if (method === "PUT") return reportDeviceUpdate(db, request, reportDeviceId);
+      if (method === "DELETE") return reportDeviceDelete(db, reportDeviceId);
+      return json({ error: "method" }, 405);
+    }
   }
 
   const archiveDetail = /^\/api\/archives\/(\d+)$/.exec(path);
