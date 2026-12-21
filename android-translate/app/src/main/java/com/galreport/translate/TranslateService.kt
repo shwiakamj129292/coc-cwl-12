@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -51,6 +52,9 @@ class TranslateService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var captureJob: Job? = null
+
+    /** 覆盖模式下上一次「偷看」原文的时刻，用于限制刷新频率，避免频繁闪烁。 */
+    private var lastPeekAt = 0L
 
     private var projection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
@@ -104,7 +108,7 @@ class TranslateService : Service() {
             ).also { it.show() }
         }
         overlay?.setPaused(false)
-        overlay?.setSubtitle("正在准备翻译模型…")
+        overlay?.setStatus("正在准备翻译模型…")
 
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val mp = try {
@@ -113,7 +117,7 @@ class TranslateService : Service() {
             null
         }
         if (mp == null) {
-            overlay?.setSubtitle("无法启动屏幕捕获，请重新授权")
+            overlay?.setStatus("无法启动屏幕捕获，请重新授权")
             running = false
             return
         }
@@ -149,34 +153,50 @@ class TranslateService : Service() {
     private fun togglePause() {
         paused = !paused
         overlay?.setPaused(paused)
-        if (paused) overlay?.setSubtitle("已暂停")
+        if (paused) overlay?.setStatus("已暂停")
     }
 
     private fun startCaptureLoop() {
         captureJob?.cancel()
         captureJob = scope.launch {
             if (!prepareModel()) {
-                withContext(Dispatchers.Main) { overlay?.setSubtitle("翻译模型下载失败，请联网后重试") }
+                withContext(Dispatchers.Main) { overlay?.setStatus("翻译模型下载失败，请联网后重试") }
                 return@launch
             }
-            withContext(Dispatchers.Main) { overlay?.setSubtitle("模型就绪，正在识别画面…") }
+            withContext(Dispatchers.Main) { overlay?.setStatus("模型就绪，正在识别画面…") }
 
             while (isActive) {
                 if (paused) {
                     delay(250)
                     continue
                 }
-                val bitmap = grabFrame()
+
+                val cover = overlay?.mode == DisplayMode.COVER
+                val now = System.currentTimeMillis()
+                if (cover && now - lastPeekAt < COVER_REFRESH_MS) {
+                    // 覆盖层正盖着原文：这一轮不识别，丢一帧保持抓屏管线畅通即可。
+                    grabFrame()?.recycle()
+                    delay(200)
+                    continue
+                }
+
+                val bitmap = if (cover) peekUncovered() else grabFrame()
                 if (bitmap == null) {
                     delay(120)
                     continue
                 }
+                lastPeekAt = now
+
                 try {
-                    val japanese = recognize(bitmap)
-                    if (japanese.isNotBlank()) {
-                        val chinese = translateText(japanese)
-                        if (chinese.isNotBlank()) {
-                            withContext(Dispatchers.Main) { overlay?.setSubtitle(chinese) }
+                    val blocks = recognize(bitmap)
+                    if (blocks.isNotEmpty()) {
+                        // 逐段翻译：人物名字、台词各自一段，字幕里换行分开，不会糊成一团。
+                        val translated = blocks.mapNotNull { block ->
+                            val chinese = runCatching { translateText(block.text) }.getOrDefault("")
+                            if (chinese.isBlank()) null else TranslatedBlock(chinese, block.box)
+                        }
+                        if (translated.isNotEmpty()) {
+                            withContext(Dispatchers.Main) { overlay?.render(translated) }
                         }
                     }
                 } catch (_: Exception) {
@@ -184,9 +204,25 @@ class TranslateService : Service() {
                 } finally {
                     bitmap.recycle()
                 }
-                delay(350)
+                delay(if (cover) 200 else 350)
             }
         }
+    }
+
+    /**
+     * 覆盖模式专用：先临时隐藏覆盖层、丢掉几帧，拿到一张「露出原文」的画面，再把覆盖层盖回去。
+     * 覆盖层是安全窗口（FLAG_SECURE），盖着的时候抓到的画面是全黑的，所以必须这样「偷看」。
+     */
+    private suspend fun peekUncovered(): Bitmap? {
+        withContext(Dispatchers.Main) { overlay?.setCoverVisible(false) }
+        var frame: Bitmap? = null
+        repeat(3) {
+            frame?.recycle()
+            delay(70)
+            frame = grabFrame()
+        }
+        withContext(Dispatchers.Main) { overlay?.setCoverVisible(true) }
+        return frame
     }
 
     /** 首次使用时下载日→中翻译模型（约 30MB），之后即可离线翻译。 */
@@ -233,11 +269,37 @@ class TranslateService : Service() {
         }
     }
 
-    private fun recognize(bitmap: Bitmap): String {
+    /**
+     * 识别画面中的每一段文字（一行/一个文字块），连同它在屏幕上的位置一起返回。
+     *
+     * 逐段返回而不是拼成一整串，是为了让「人物名字」和「台词」等相邻但无关的段落分开，
+     * 翻译时不会糊成一段；位置信息用于把底部字幕条自动贴到原文上方。
+     */
+    private fun recognize(bitmap: Bitmap): List<OcrBlock> {
         val scaled = downscale(bitmap)
-        val result = Tasks.await(recognizer.process(InputImage.fromBitmap(scaled, 0)), 8, TimeUnit.SECONDS)
-        if (scaled !== bitmap) scaled.recycle()
-        return result.text.trim()
+        val scale = if (scaled === bitmap) 1f else scaled.width.toFloat() / bitmap.width
+        val result = try {
+            Tasks.await(recognizer.process(InputImage.fromBitmap(scaled, 0)), 8, TimeUnit.SECONDS)
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
+        }
+        return result.textBlocks.mapNotNull { block ->
+            val text = block.text.trim()
+            val box = block.boundingBox
+            if (text.isBlank() || box == null) {
+                null
+            } else {
+                OcrBlock(
+                    text = text,
+                    box = Rect(
+                        (box.left / scale).toInt(),
+                        (box.top / scale).toInt(),
+                        (box.right / scale).toInt(),
+                        (box.bottom / scale).toInt()
+                    )
+                )
+            }
+        }
     }
 
     /** 长边超过 1600 时等比缩小，减少识别耗时（分辨率过高对日文小字提升有限）。 */
@@ -252,6 +314,9 @@ class TranslateService : Service() {
 
     private fun translateText(text: String): String =
         Tasks.await(translator.translate(text), 10, TimeUnit.SECONDS).trim()
+
+    /** 一段识别到的文字及其在屏幕上的位置（像素，已从缩放图还原）。 */
+    private data class OcrBlock(val text: String, val box: Rect)
 
     override fun onDestroy() {
         running = false
@@ -330,6 +395,9 @@ class TranslateService : Service() {
 
         private const val CHANNEL_ID = "gal_translate"
         private const val NOTIF_ID = 1
+
+        /** 覆盖模式下两次「偷看」原文的最小间隔（毫秒）。 */
+        private const val COVER_REFRESH_MS = 1400L
 
         /** 供主界面查询当前是否在翻译 / 是否已暂停。 */
         @Volatile
