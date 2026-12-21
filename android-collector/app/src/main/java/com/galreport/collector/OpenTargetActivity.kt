@@ -59,7 +59,7 @@ class OpenTargetActivity : Activity() {
         key.startsWith("apk:") -> {
             val rest = key.substringAfter(':')
             // apk: 后面可能是包名，也可能是（无法取到包名时的）路径。
-            if (looksLikePackage(rest)) launchPackage(rest, title) else openFileByPath(rest, title)
+            if (looksLikePackage(rest)) openPackageOrFile(rest, title) else openFileByPath(rest, title)
             true
         }
         key.startsWith("apkfile:") -> { openFileByPath(key.substringAfter(':'), title); true }
@@ -89,6 +89,42 @@ class OpenTargetActivity : Activity() {
             }
         }
         toast("没有找到应用「${title.ifBlank { pkg }}」，可能还没安装")
+    }
+
+    /** 打开一条「安装包」来源的游戏：装了就直接启动；没装就去下载目录里找到同包名的
+     *  安装包并打开（触发安装），而不是干巴巴地提示「未安装」。 */
+    private fun openPackageOrFile(pkg: String, title: String) {
+        val launchIntent = try {
+            packageManager.getLaunchIntentForPackage(pkg)
+        } catch (_: Exception) {
+            null
+        }
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(launchIntent)
+                return
+            } catch (_: Exception) {
+                // 落到下面去找安装包文件
+            }
+        }
+        val prefs = Prefs(this)
+        val dirs = (prefs.downloadDirs + prefs.gameDirs).map { File(it) }
+        val apk = dirs.asSequence()
+            .flatMap { walkFiles(it).asSequence() }
+            .firstOrNull { it.isFile && it.name.lowercase().endsWith(".apk") && packageNameOf(it) == pkg }
+        if (apk != null) {
+            openFile(apk, title.ifBlank { apk.name })
+            return
+        }
+        toast("没有找到应用「${title.ifBlank { pkg }}」，也没在下载目录里找到它的安装包")
+    }
+
+    /** 读出一个 .apk 文件的包名（读不到返回 null）。 */
+    private fun packageNameOf(apk: File): String? = try {
+        packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.packageName
+    } catch (_: Exception) {
+        null
     }
 
     /** 打开一个文件路径（大小写不敏感地还原真实路径）。 */
@@ -222,7 +258,14 @@ class OpenTargetActivity : Activity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
-            startActivity(Intent.createChooser(intent, "打开「${title.ifBlank { file.name }}」"))
+            // 只有一个应用能打开时别再多弹一次选择框（安装包通常只有系统安装器）。
+            val handlers = try {
+                packageManager.queryIntentActivities(intent, 0)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (handlers.size > 1) startActivity(Intent.createChooser(intent, "打开「${title.ifBlank { file.name }}」"))
+            else startActivity(intent)
         } catch (_: Exception) {
             copyAndToast(file.absolutePath, "没有能打开它的应用，已复制路径")
         }

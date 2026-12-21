@@ -2944,8 +2944,8 @@
         // 「在手机上打开」按钮的文案：按 key 类型说明这次会打开什么。
         function reportOpenLabel(key) {
             const s = String(key || '');
-            if (s.startsWith('app:') || s.startsWith('apk:')) return '打开应用';
-            if (s.startsWith('apkfile:')) return '打开安装包';
+            if (s.startsWith('app:')) return '打开应用';
+            if (s.startsWith('apkfile:') || s.startsWith('apk:')) return '打开安装包';
             if (s.startsWith('archive:')) return '打开压缩包';
             if (s.startsWith('emulator:')) return '打开游戏目录';
             return '在手机上打开';
