@@ -2697,6 +2697,64 @@ test("游戏库：设备绑定归属页面、网页人工标注不被上报覆�
   assert.equal((await runApi(onRequest, env, "/api/report/games/nope", { method: "DELETE", headers: adminHeaders })).status, 404);
 });
 
+test("网站端手动添加游戏：录入 / 改名，且虚拟设备不出现在设备列表", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "manual-admin-password" };
+  const adminToken = (await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.91" },
+    body: JSON.stringify({ password: "manual-admin-password" })
+  }))).adminToken;
+  const adminHeaders = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
+
+  // 未登录不能添加；缺游戏名 → 400。
+  assert.equal((await runApi(onRequest, env, "/api/report/games", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "x" })
+  })).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/report/games", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ title: "   " })
+  })).status, 400);
+
+  // 正常添加：默认落到主页面。
+  const created = await readJson(await runApi(onRequest, env, "/api/report/games", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "手动新游戏", status: "playing", rating: 8, note: "待玩" })
+  }));
+  assert.equal(created.pageId, "main");
+
+  const manual = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.id === created.gameId);
+  assert.ok(manual, "应在主页面游戏库里看到手动添加的游戏");
+  assert.equal(manual.title, "手动新游戏");
+  assert.equal(manual.status, "playing");
+  assert.equal(manual.rating, 8);
+  assert.equal(manual.note, "待玩");
+  assert.match(manual.key, /^manual:/);
+
+  // 手动添加的条目可以改名字。
+  assert.equal((await runApi(onRequest, env, `/api/report/games/${created.gameId}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ title: "手动新游戏（改名）" })
+  })).status, 200);
+  let after = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.id === created.gameId);
+  assert.equal(after.title, "手动新游戏（改名）");
+
+  // 「手动添加」虚拟设备不出现在设备列表里。
+  const devices = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", { headers: adminHeaders }))).devices;
+  assert.equal(devices.some(d => String(d.id).startsWith("manual:")), false);
+
+  // 设备上报的游戏不允许在网页改名字（以手机为准）。
+  const dev = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "手机" })
+  }))).device;
+  await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: { "content-type": "application/json", "x-report-token": dev.token },
+    body: JSON.stringify({ games: [{ key: "/games/X", title: "上报游戏", installed: true }] })
+  });
+  const reported = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.key === "/games/X");
+  assert.equal((await runApi(onRequest, env, `/api/report/games/${reported.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ title: "网页改名" })
+  })).status, 400);
+});
+
 test("封面代理只放行白名单图床并同源转发图片", async () => {
   const { onRequest } = await import(workerUrl);
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "cover-admin-password" };
