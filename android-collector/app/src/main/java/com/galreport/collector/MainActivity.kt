@@ -26,7 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etGameDirs: EditText
     private lateinit var etDownloadDirs: EditText
     private lateinit var etKeywords: EditText
-    private lateinit var etInterval: EditText
+    private lateinit var etDailyTime: EditText
     private lateinit var cbEmulator: CheckBox
     private lateinit var cbArchives: CheckBox
     private lateinit var cbApps: CheckBox

@@ -40,9 +40,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_LOOKUP_COVER, true)
         set(v) { sp.edit().putBoolean(K_LOOKUP_COVER, v).apply() }
 
-    var intervalMinutes: Int
-        get() = sp.getInt(K_INTERVAL, 60)
-        set(v) { sp.edit().putInt(K_INTERVAL, v).apply() }
+    /** 每天自动扫描的时刻（小时 / 分钟），默认 03:00。 */
+    var dailyHour: Int
+        get() = sp.getInt(K_DAILY_HOUR, 3)
+        set(v) { sp.edit().putInt(K_DAILY_HOUR, v).apply() }
+
+    var dailyMinute: Int
+        get() = sp.getInt(K_DAILY_MINUTE, 0)
+        set(v) { sp.edit().putInt(K_DAILY_MINUTE, v).apply() }
 
     var gameDirs: List<String>
         get() = splitLines(sp.getString(K_GAME_DIRS, "") ?: "")
@@ -105,7 +110,8 @@ class Prefs(context: Context) {
         private const val K_SCAN_APPS = "scanApps"
         private const val K_ONLY_GAME_APPS = "onlyGameApps"
         private const val K_LOOKUP_COVER = "lookupCover"
-        private const val K_INTERVAL = "intervalMinutes"
+        private const val K_DAILY_HOUR = "dailyHour"
+        private const val K_DAILY_MINUTE = "dailyMinute"
         private const val K_GAME_DIRS = "gameDirs"
         private const val K_DOWNLOAD_DIRS = "downloadDirs"
         private const val K_KEYWORDS = "keywords"
