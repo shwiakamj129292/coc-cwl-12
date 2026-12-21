@@ -16,8 +16,9 @@
     <string name="cb_scan_apps">采集独立 App 游戏（PackageManager）</string>
     <string name="cb_only_game_apps">独立 App 只采集「游戏类」（关闭则上报全部非系统应用）</string>
     <string name="cb_lookup_cover">联网按游戏名去 VNDB / Bangumi 查封面</string>
-    <string name="label_interval">定时扫描间隔（分钟，最小 15）</string>
-    <string name="btn_save">保存设置并启动定时上报</string>
-    <string name="btn_scan_now">立即扫描并上报</string>
+    <string name="label_daily_time">每天自动扫描时间（HH:mm，本机每天自动启动一次）</string>
+    <string name="hint_daily_time">03:00</string>
+    <string name="btn_save">保存设置（每天定时扫描一次）</string>
+    <string name="btn_scan_now">立即扫描并上报（完成后自动关闭）</string>
     <string name="btn_grant">申请「所有文件访问」权限</string>
 </resources>

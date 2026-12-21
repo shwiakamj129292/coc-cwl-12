@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Process
 import android.provider.Settings
 import android.widget.Button
 import android.widget.CheckBox
@@ -44,8 +45,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             savePrefs()
-            SyncScheduler.schedule(this, prefs.intervalMinutes)
-            toast("已保存，并启动每 ${prefs.intervalMinutes} 分钟的定时上报")
+            SyncScheduler.scheduleDaily(this, prefs.dailyHour, prefs.dailyMinute)
+            toast(String.format("已保存：本机每天 %02d:%02d 自动扫描上报一次", prefs.dailyHour, prefs.dailyMinute))
         }
         findViewById<Button>(R.id.btnScanNow).setOnClickListener {
             savePrefs()
@@ -64,7 +65,7 @@ class MainActivity : AppCompatActivity() {
         etGameDirs = findViewById(R.id.etGameDirs)
         etDownloadDirs = findViewById(R.id.etDownloadDirs)
         etKeywords = findViewById(R.id.etKeywords)
-        etInterval = findViewById(R.id.etInterval)
+        etDailyTime = findViewById(R.id.etDailyTime)
         cbEmulator = findViewById(R.id.cbEmulator)
         cbArchives = findViewById(R.id.cbArchives)
         cbApps = findViewById(R.id.cbApps)
@@ -80,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         etGameDirs.setText(prefs.gameDirs.joinToString("\n"))
         etDownloadDirs.setText(prefs.downloadDirs.joinToString("\n"))
         etKeywords.setText(prefs.keywords.joinToString(","))
-        etInterval.setText(prefs.intervalMinutes.toString())
+        etDailyTime.setText(String.format("%02d:%02d", prefs.dailyHour, prefs.dailyMinute))
         cbEmulator.isChecked = prefs.scanEmulator
         cbArchives.isChecked = prefs.scanArchives
         cbApps.isChecked = prefs.scanApps
@@ -100,22 +101,42 @@ class MainActivity : AppCompatActivity() {
         prefs.scanApps = cbApps.isChecked
         prefs.onlyGameApps = cbOnlyGameApps.isChecked
         prefs.lookupCover = cbLookupCover.isChecked
-        prefs.intervalMinutes = (etInterval.text.toString().toIntOrNull() ?: 60).coerceAtLeast(15)
-        etInterval.setText(prefs.intervalMinutes.toString())
+        val (hour, minute) = parseDailyTime(etDailyTime.text.toString())
+        prefs.dailyHour = hour
+        prefs.dailyMinute = minute
+        etDailyTime.setText(String.format("%02d:%02d", hour, minute))
+    }
+
+    /** 解析「HH:mm」；非法或空则回落到默认 03:00。 */
+    private fun parseDailyTime(raw: String): Pair<Int, Int> {
+        val parts = raw.trim().replace("：", ":").split(":")
+        val h = parts.getOrNull(0)?.trim()?.toIntOrNull()
+        val m = parts.getOrNull(1)?.trim()?.toIntOrNull()
+        if (h == null || m == null || h !in 0..23 || m !in 0..59) return 3 to 0
+        return h to m
     }
 
     private fun scanNow() {
         val button = findViewById<Button>(R.id.btnScanNow)
         button.isEnabled = false
-        tvStatus.text = "扫描中…"
+        tvStatus.text = "扫描中…（完成后会自动关闭 App 以省电）"
         Thread {
             val status = SyncRunner.run(this, prefs)
-            prefs.lastStatus = status
+            prefs.lastStatus = status // 结果已持久化，下次打开仍可看到
             runOnUiThread {
                 tvStatus.text = status
                 button.isEnabled = true
+                toast(status.substringBefore('\n'))
+                // 采集 + 上传完成、网站接收录入后，主动关闭本机进程，不常驻后台。
+                tvStatus.postDelayed({ closeToSavePower() }, 2500)
             }
         }.start()
+    }
+
+    /** 关掉界面与进程：手动跑完一轮就退出，不留任何后台耗电。 */
+    private fun closeToSavePower() {
+        finishAndRemoveTask()
+        Process.killProcess(Process.myPid())
     }
 
     private fun ensurePermissions() {

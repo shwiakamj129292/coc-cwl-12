@@ -44,7 +44,7 @@ android-collector/
         │   ├── Reporter.kt               # POST /api/report/sync
         │   ├── SnapshotStore.kt          # 本地保存上次结果
         │   ├── SyncWorker.kt             # WorkManager 后台任务
-        │   ├── SyncScheduler.kt          # 定时调度（最小 15 分钟）
+        │   ├── SyncScheduler.kt          # 每天定时调度（本机每天一次，跑完即退）
         │   └── Http.kt / Model.kt
         └── res/…
 ```
@@ -59,7 +59,7 @@ android-collector/
    - **服务器地址**：你的站点根地址，如 `https://你的站点.workers.dev`
    - **上报令牌**：第 1 步拿到的 `#R-...`
    - **解压目录 / 下载目录**：每行一个绝对路径（如 `/storage/emulated/0/Galgame`）
-   - 选择要采集的类型，设置定时间隔
+   - 选择要采集的类型，设置「每天自动扫描时间」（HH:mm，本机每天自动启动一次）
 5. 点 **申请「所有文件访问」权限**（Android 11+ 扫描任意目录必须），然后 **立即扫描并上报**。
 
 ## 权限说明
@@ -71,7 +71,8 @@ android-collector/
 
 ## 已知限制
 
-- 定时任务由 Android WorkManager 驱动，**系统限制最小间隔 15 分钟**（App 已做下限保护）。
+- 定时任务由 Android WorkManager 驱动，**每天只跑一次**（在设定的 HH:mm 前后触发），跑完即结束、不常驻后台；
+  手动点「立即扫描并上报」时，采集 + 上传、网站接收录入完成后会**自动关闭 App 进程**省电。每台设备各装一份、各自每天跑一次。
 - 封面只上报 URL；若某游戏在 VNDB / Bangumi 查不到，`coverUrl` 留空。
 - 本工程是源码，需在你的 Android Studio（含 Android SDK）里编译出包；仓库不会随站点一起部署
   （站点只用 `dist/` 目录）。
