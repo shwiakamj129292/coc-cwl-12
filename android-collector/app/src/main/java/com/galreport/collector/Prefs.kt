@@ -1,0 +1,122 @@
+package com.galreport.collector
+
+import android.content.Context
+import android.os.Build
+import org.json.JSONObject
+
+/** 本地设置与缓存（服务器地址、上报令牌、扫描目录、上次结果、封面缓存等）。 */
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("gal_collector", Context.MODE_PRIVATE)
+
+    var baseUrl: String
+        get() = sp.getString(K_BASE_URL, "") ?: ""
+        set(v) { sp.edit().putString(K_BASE_URL, v.trim()).apply() }
+
+    var token: String
+        get() = sp.getString(K_TOKEN, "") ?: ""
+        set(v) { sp.edit().putString(K_TOKEN, v.trim()).apply() }
+
+    var deviceName: String
+        get() = sp.getString(K_DEVICE_NAME, "") ?: ""
+        set(v) { sp.edit().putString(K_DEVICE_NAME, v.trim()).apply() }
+
+    var scanEmulator: Boolean
+        get() = sp.getBoolean(K_SCAN_EMULATOR, true)
+        set(v) { sp.edit().putBoolean(K_SCAN_EMULATOR, v).apply() }
+
+    var scanArchives: Boolean
+        get() = sp.getBoolean(K_SCAN_ARCHIVES, true)
+        set(v) { sp.edit().putBoolean(K_SCAN_ARCHIVES, v).apply() }
+
+    var scanApps: Boolean
+        get() = sp.getBoolean(K_SCAN_APPS, true)
+        set(v) { sp.edit().putBoolean(K_SCAN_APPS, v).apply() }
+
+    var onlyGameApps: Boolean
+        get() = sp.getBoolean(K_ONLY_GAME_APPS, true)
+        set(v) { sp.edit().putBoolean(K_ONLY_GAME_APPS, v).apply() }
+
+    var lookupCover: Boolean
+        get() = sp.getBoolean(K_LOOKUP_COVER, true)
+        set(v) { sp.edit().putBoolean(K_LOOKUP_COVER, v).apply() }
+
+    var intervalMinutes: Int
+        get() = sp.getInt(K_INTERVAL, 60)
+        set(v) { sp.edit().putInt(K_INTERVAL, v).apply() }
+
+    var gameDirs: List<String>
+        get() = splitLines(sp.getString(K_GAME_DIRS, "") ?: "")
+        set(v) { sp.edit().putString(K_GAME_DIRS, v.joinToString("\n")).apply() }
+
+    var downloadDirs: List<String>
+        get() = splitLines(sp.getString(K_DOWNLOAD_DIRS, "") ?: "")
+        set(v) { sp.edit().putString(K_DOWNLOAD_DIRS, v.joinToString("\n")).apply() }
+
+    var keywords: List<String>
+        get() = splitComma(sp.getString(K_KEYWORDS, "") ?: "")
+        set(v) { sp.edit().putString(K_KEYWORDS, v.joinToString(",")).apply() }
+
+    var lastStatus: String
+        get() = sp.getString(K_LAST_STATUS, "") ?: ""
+        set(v) { sp.edit().putString(K_LAST_STATUS, v).apply() }
+
+    var lastSyncAt: Long
+        get() = sp.getLong(K_LAST_SYNC, 0L)
+        set(v) { sp.edit().putLong(K_LAST_SYNC, v).apply() }
+
+    /** 设备名：优先用户填写，否则用机型（多台设备自动区分）。 */
+    fun effectiveDeviceName(): String {
+        val n = deviceName
+        if (n.isNotBlank()) return n
+        val model = Build.MODEL
+        return if (model.isNullOrBlank()) "Android 设备" else model
+    }
+
+    // 封面缓存：游戏名 -> 封面 URL，避免每次扫描都重复联网查询。
+    private val coverCacheMap: MutableMap<String, String> by lazy {
+        val map = HashMap<String, String>()
+        val raw = sp.getString(K_COVER_CACHE, "") ?: ""
+        if (raw.isNotEmpty()) {
+            try {
+                val obj = JSONObject(raw)
+                for (k in obj.keys()) map[k] = obj.optString(k)
+            } catch (_: Exception) {
+                // 缓存损坏时忽略，重新累积即可。
+            }
+        }
+        map
+    }
+
+    fun coverCached(title: String): String? = coverCacheMap[title]
+
+    fun cacheCover(title: String, url: String) {
+        coverCacheMap[title] = url
+        val obj = JSONObject()
+        for ((k, v) in coverCacheMap) obj.put(k, v)
+        sp.edit().putString(K_COVER_CACHE, obj.toString()).apply()
+    }
+
+    companion object {
+        private const val K_BASE_URL = "baseUrl"
+        private const val K_TOKEN = "token"
+        private const val K_DEVICE_NAME = "deviceName"
+        private const val K_SCAN_EMULATOR = "scanEmulator"
+        private const val K_SCAN_ARCHIVES = "scanArchives"
+        private const val K_SCAN_APPS = "scanApps"
+        private const val K_ONLY_GAME_APPS = "onlyGameApps"
+        private const val K_LOOKUP_COVER = "lookupCover"
+        private const val K_INTERVAL = "intervalMinutes"
+        private const val K_GAME_DIRS = "gameDirs"
+        private const val K_DOWNLOAD_DIRS = "downloadDirs"
+        private const val K_KEYWORDS = "keywords"
+        private const val K_LAST_STATUS = "lastStatus"
+        private const val K_LAST_SYNC = "lastSyncAt"
+        private const val K_COVER_CACHE = "coverCache"
+
+        private fun splitLines(raw: String): List<String> =
+            raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+
+        private fun splitComma(raw: String): List<String> =
+            raw.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+}

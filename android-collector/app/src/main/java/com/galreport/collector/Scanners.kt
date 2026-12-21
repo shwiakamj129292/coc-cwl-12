@@ -1,0 +1,174 @@
+package com.galreport.collector
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import java.io.File
+
+/**
+ * 三类采集，覆盖用户要求的全部来源：
+ *  1) ArchiveScanner  —— 下载的游戏资源压缩包（记录压缩包文件名）
+ *  2) EmulatorScanner —— 解压出来供模拟器读取的游戏目录 / 关键文件（记录游戏名 + 引擎）
+ *  3) AppScanner      —— 独立 App 游戏（PackageManager）
+ * 每个来源产出的 GameEntry.key 都是稳定标识，服务端据此跨次上报对齐同一个游戏。
+ */
+object ArchiveScanner {
+    // 常见 galgame 资源压缩包 / 分卷后缀。
+    private val SUFFIXES = listOf(
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".001", ".part1.rar"
+    )
+    private const val MIN_BYTES = 1024L * 1024L // 小于 1MB 的多半不是游戏资源，过滤掉
+    private const val MAX_DEPTH = 3
+
+    fun scan(dirs: List<File>, keywords: List<String>): List<GameEntry> {
+        val result = ArrayList<GameEntry>()
+        val seen = HashSet<String>()
+        for (dir in dirs) {
+            if (!dir.isDirectory) continue
+            val files = try {
+                dir.walkTopDown().maxDepth(MAX_DEPTH).toList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (f in files) {
+                if (!f.isFile) continue
+                val lower = f.name.lowercase()
+                if (SUFFIXES.none { lower.endsWith(it) }) continue
+                if (f.length() < MIN_BYTES) continue
+                if (keywords.isNotEmpty() && keywords.none { lower.contains(it.lowercase()) }) continue
+                // 压缩包以文件名作为稳定 key：重新下载同名文件仍视为同一个。
+                val key = "archive:" + lower
+                if (!seen.add(key)) continue
+                result.add(
+                    GameEntry(
+                        key = key,
+                        title = stripExt(f.name),
+                        engine = "",
+                        source = "archive"
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    private fun stripExt(name: String): String {
+        val lower = name.lowercase()
+        for (s in listOf(".tar.gz", ".tar.bz2", ".tar.xz")) {
+            if (lower.endsWith(s)) return name.dropLast(s.length)
+        }
+        val i = name.lastIndexOf('.')
+        return if (i > 0) name.substring(0, i) else name
+    }
+}
+
+object EmulatorScanner {
+    private const val MAX_DEPTH = 2
+
+    /** 每个配置的根目录下，「一级子目录」若含游戏文件特征，即视为一个已解压的游戏。 */
+    fun scan(roots: List<File>): List<GameEntry> {
+        val result = ArrayList<GameEntry>()
+        for (root in roots) {
+            if (!root.isDirectory) continue
+            val children = root.listFiles() ?: continue
+            for (child in children) {
+                if (!child.isDirectory) continue
+                val engine = detectEngine(child) ?: continue
+                result.add(
+                    GameEntry(
+                        // 用绝对路径作 key：同一台设备上目录位置唯一且稳定。
+                        key = "emulator:" + child.absolutePath,
+                        title = child.name,
+                        engine = engine,
+                        source = "emulator"
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    /** 通过目录内文件后缀判断模拟器内核类型；都不匹配则返回 null（不当作游戏）。 */
+    private fun detectEngine(dir: File): String? {
+        var hasXp3 = false
+        var hasKs = false
+        var hasNsa = false
+        var hasRpa = false
+        var hasRpy = false
+        var hasPck = false
+        var hasYpf = false
+        var hasExe = false
+        val files = try {
+            dir.walkTopDown().maxDepth(MAX_DEPTH).toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        for (f in files) {
+            if (!f.isFile) continue
+            val n = f.name.lowercase()
+            when {
+                n.endsWith(".xp3") -> hasXp3 = true
+                n.endsWith(".ks") -> hasKs = true
+                n.endsWith(".nsa") || n.endsWith(".nsc") -> hasNsa = true
+                n.endsWith(".rpa") -> hasRpa = true
+                n.endsWith(".rpy") || n.endsWith(".rpyc") -> hasRpy = true
+                n.endsWith(".pck") -> hasPck = true
+                n.endsWith(".ypf") -> hasYpf = true
+                n.endsWith(".exe") -> hasExe = true
+            }
+        }
+        return when {
+            hasXp3 -> "kirikiri"
+            hasRpa || hasRpy -> "renpy"
+            hasNsa || hasKs -> "nscripter"
+            hasYpf -> "yuris"
+            hasPck -> "godot"
+            hasExe -> "pc"
+            else -> null
+        }
+    }
+}
+
+object AppScanner {
+    // 已知的 galgame / 视觉小说 / PC 模拟器包名前缀（Android 上常见的「独立 App 游戏」）。
+    private val KNOWN_PREFIXES = listOf(
+        "com.tyranor", "org.tvp", "com.mandarine", "com.axnsan", "com.eltechs",
+        "com.hikari", "com.mtool", "ru.iiec", "com.aeris", "com.winlator"
+    )
+
+    fun scan(context: Context, keywords: List<String>, onlyGames: Boolean): List<GameEntry> {
+        val pm = context.packageManager
+        val result = ArrayList<GameEntry>()
+        val apps = try {
+            pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val self = context.packageName
+        for (ai in apps) {
+            if (ai.packageName == self) continue
+            val label = try {
+                pm.getApplicationLabel(ai).toString()
+            } catch (_: Exception) {
+                ai.packageName
+            }
+            val isSystem = (ai.flags and
+                (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+            val knownRuntime = KNOWN_PREFIXES.any { ai.packageName.startsWith(it) }
+            val keywordHit = keywords.any { it.isNotBlank() && label.contains(it, ignoreCase = true) }
+            val declaredGame = ai.category == ApplicationInfo.CATEGORY_GAME
+            val looksGame = knownRuntime || keywordHit || declaredGame
+            if (onlyGames && !looksGame) continue
+            if (isSystem && !looksGame) continue
+            result.add(
+                GameEntry(
+                    key = "app:" + ai.packageName,
+                    title = label,
+                    engine = "android-app",
+                    source = "app"
+                )
+            )
+        }
+        return result
+    }
+}
