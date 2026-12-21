@@ -2672,5 +2672,57 @@ test("游戏库：设备绑定归属页面、网页人工标注不被上报覆�
   assert.equal((await runApi(onRequest, env, "/api/report/games/nope", {
     method: "PUT", headers: adminHeaders, body: JSON.stringify({ status: "cleared" })
   })).status, 404);
+
+  // 移除（隐藏）扫描错误 / 非 galgame 的条目：软删除后默认不再出现，hidden=1 可见，可恢复。
+  assert.equal((await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
+    method: "DELETE", headers: adminHeaders
+  })).status, 200);
+  let visible = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games;
+  assert.equal(visible.some(g => g.id === gameA.id), false, "移除后默认不可见");
+  const hiddenList = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}&hidden=1`, { headers: adminHeaders }))).games;
+  assert.equal(hiddenList.find(g => g.id === gameA.id).hidden, true, "hidden=1 能看到被移除的条目且带隐藏标记");
+  // 上报同步不应把隐藏标记覆盖掉（否则整库上报会「复活」被移除的条目）。
+  await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: deviceHeaders,
+    body: JSON.stringify({ games: [{ key: "/games/A", title: "游戏 A 改名", installed: true }] })
+  });
+  visible = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games;
+  assert.equal(visible.some(g => g.id === gameA.id), false, "再次上报也不会复活已移除的条目");
+  // 恢复：hidden=false 后重新可见。
+  await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ hidden: false })
+  });
+  visible = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games;
+  assert.equal(visible.some(g => g.id === gameA.id), true, "恢复后重新可见");
+  assert.equal((await runApi(onRequest, env, "/api/report/games/nope", { method: "DELETE", headers: adminHeaders })).status, 404);
+});
+
+test("封面代理只放行白名单图床并同源转发图片", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "cover-admin-password" };
+  const cover = value => "/api/report/cover?u=" + encodeURIComponent(value);
+
+  // 非法地址 / 非 https / 非白名单图床一律拒绝。
+  assert.equal((await runApi(onRequest, env, cover("not-a-url"))).status, 400);
+  assert.equal((await runApi(onRequest, env, cover("http://t.vndb.org/cv/1.jpg"))).status, 403);
+  assert.equal((await runApi(onRequest, env, cover("https://evil.example/x.jpg"))).status, 403);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    // 白名单图床：转发的正是该地址，且带缓存头。
+    globalThis.fetch = async url => {
+      assert.equal(String(url), "https://t.vndb.org/cv/12/345.jpg");
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/jpeg" } });
+    };
+    const ok = await runApi(onRequest, env, cover("https://t.vndb.org/cv/12/345.jpg"));
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("content-type"), "image/jpeg");
+    assert.match(ok.headers.get("cache-control") || "", /max-age/);
+    // 上游返回非图片内容 → 415。
+    globalThis.fetch = async () => new Response("nope", { status: 200, headers: { "content-type": "text/html" } });
+    assert.equal((await runApi(onRequest, env, cover("https://lain.bgm.tv/x.jpg"))).status, 415);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
