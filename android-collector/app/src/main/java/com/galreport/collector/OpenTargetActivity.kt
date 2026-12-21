@@ -19,8 +19,9 @@ import java.io.File
  *     galcollector://open?key=<游戏 key>&title=<游戏名>
  *
  * 网页本身无权访问本机文件，只能把这条游戏的 key 交给本 App，由本 App 在本机执行跳转：
- *   - `app:<包名>` / `apk:<包名>` → 直接启动已安装的应用；
- *   - `apkfile:<路径>`           → 用系统「打开方式」打开安装包（触发安装）；
+ *   - `app:<包名>`               → 直接启动已安装的应用；
+ *   - `apk:<包名>`               → 在下载目录里找到同包名的安装包，并定位到它所在的文件夹；
+ *   - `apkfile:<路径>` / 路径形式的 `apk:` → 在文件管理器里定位到该安装包所在的文件夹；
  *   - `archive:<文件名>`         → 在下载目录里找到该压缩包并在文件管理器里定位它所在的文件夹；
  *   - `emulator:<目录>`          → 在文件管理器里定位到该游戏目录（失败则复制路径）。
  *
@@ -59,10 +60,9 @@ class OpenTargetActivity : Activity() {
         key.startsWith("apk:") -> {
             val rest = key.substringAfter(':')
             // apk: 后面可能是包名，也可能是（无法取到包名时的）路径。
-            if (looksLikePackage(rest)) openPackageOrFile(rest, title) else openFileByPath(rest, title)
-            true
+            if (looksLikePackage(rest)) locateApkByPackage(rest, title) else locateApkByPath(rest, title)
         }
-        key.startsWith("apkfile:") -> { openFileByPath(key.substringAfter(':'), title); true }
+        key.startsWith("apkfile:") -> locateApkByPath(key.substringAfter(':'), title)
         key.startsWith("archive:") -> locateArchive(key.substringAfter(':'))
         key.startsWith("emulator:") -> locatePath(key.substringAfter(':'))
         else -> { copyAndToast(key, "这条记录没有可打开的位置，已复制内容"); true }
@@ -91,33 +91,20 @@ class OpenTargetActivity : Activity() {
         toast("没有找到应用「${title.ifBlank { pkg }}」，可能还没安装")
     }
 
-    /** 打开一条「安装包」来源的游戏：装了就直接启动；没装就去下载目录里找到同包名的
-     *  安装包并打开（触发安装），而不是干巴巴地提示「未安装」。 */
-    private fun openPackageOrFile(pkg: String, title: String) {
-        val launchIntent = try {
-            packageManager.getLaunchIntentForPackage(pkg)
-        } catch (_: Exception) {
-            null
-        }
-        if (launchIntent != null) {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                startActivity(launchIntent)
-                return
-            } catch (_: Exception) {
-                // 落到下面去找安装包文件
-            }
-        }
+    /** 安装包 key 是包名：在下载 / 游戏目录里按包名找到对应的 .apk，再在文件管理器里
+     *  定位到它所在的文件夹（和压缩包一致，不再直接触发安装）。 */
+    private fun locateApkByPackage(pkg: String, title: String): Boolean {
         val prefs = Prefs(this)
         val dirs = (prefs.downloadDirs + prefs.gameDirs).map { File(it) }
         val apk = dirs.asSequence()
             .flatMap { walkFiles(it).asSequence() }
             .firstOrNull { it.isFile && it.name.lowercase().endsWith(".apk") && packageNameOf(it) == pkg }
-        if (apk != null) {
-            openFile(apk, title.ifBlank { apk.name })
-            return
+        return if (apk != null) {
+            locateFolder(apk.parentFile ?: apk)
+        } else {
+            copyAndToast(pkg, "没在下载目录里找到「${title.ifBlank { pkg }}」的安装包，已复制包名")
+            true
         }
-        toast("没有找到应用「${title.ifBlank { pkg }}」，也没在下载目录里找到它的安装包")
     }
 
     /** 读出一个 .apk 文件的包名（读不到返回 null）。 */
@@ -127,14 +114,31 @@ class OpenTargetActivity : Activity() {
         null
     }
 
-    /** 打开一个文件路径（大小写不敏感地还原真实路径）。 */
-    private fun openFileByPath(path: String, title: String) {
+    /** 安装包 key 是路径（大小写不敏感地还原）：找到这个文件后，在文件管理器里定位到它
+     *  所在的文件夹；还原不出路径时，退化成按文件名在下载 / 游戏目录里找。 */
+    private fun locateApkByPath(path: String, title: String): Boolean {
         val file = resolvePath(path)
-        if (file == null || !file.exists()) {
-            copyAndToast(path, "文件不存在（可能已移动 / 删除），已复制路径")
-            return
+        if (file != null && file.exists()) return locateFolder(file.parentFile ?: file)
+        return locateByName(
+            File(path).name,
+            "没在下载目录里找到「${title.ifBlank { File(path).name }}」的安装包，已复制文件名"
+        )
+    }
+
+    /** 在已配置的下载 / 游戏目录里按文件名（大小写不敏感）找出文件，并定位它所在的文件夹。 */
+    private fun locateByName(name: String, missingMessage: String): Boolean {
+        val prefs = Prefs(this)
+        val roots = (prefs.downloadDirs + prefs.gameDirs).map { File(it) }
+        val want = name.lowercase()
+        val found = roots.asSequence()
+            .flatMap { walkFiles(it).asSequence() }
+            .firstOrNull { it.isFile && it.name.lowercase() == want }
+        return if (found != null) {
+            locateFolder(found.parentFile ?: found)
+        } else {
+            copyAndToast(name, missingMessage)
+            true
         }
-        openFile(file, title)
     }
 
     /** 压缩包 key 只存了文件名：在已配置的下载 / 游戏目录里按名字找出来，
@@ -246,31 +250,6 @@ class OpenTargetActivity : Activity() {
         }
     }
 
-    /** 用系统「打开方式」打开一个文件（经 FileProvider 授权）。 */
-    private fun openFile(file: File, title: String) {
-        val uri = contentUri(file)
-        if (uri == null) {
-            copyAndToast(file.absolutePath, "无法共享该文件，已复制路径")
-            return
-        }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeOf(file.name))
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            // 只有一个应用能打开时别再多弹一次选择框（安装包通常只有系统安装器）。
-            val handlers = try {
-                packageManager.queryIntentActivities(intent, 0)
-            } catch (_: Exception) {
-                emptyList()
-            }
-            if (handlers.size > 1) startActivity(Intent.createChooser(intent, "打开「${title.ifBlank { file.name }}」"))
-            else startActivity(intent)
-        } catch (_: Exception) {
-            copyAndToast(file.absolutePath, "没有能打开它的应用，已复制路径")
-        }
-    }
-
     private fun contentUri(file: File): Uri? =
         try {
             FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
@@ -319,22 +298,6 @@ class OpenTargetActivity : Activity() {
             }
         }
         return out
-    }
-
-    private fun mimeOf(name: String): String {
-        val lower = name.lowercase()
-        return when {
-            lower.endsWith(".apk") -> "application/vnd.android.package-archive"
-            lower.endsWith(".zip") -> "application/zip"
-            lower.endsWith(".rar") -> "application/x-rar-compressed"
-            lower.endsWith(".7z") -> "application/x-7z-compressed"
-            lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "application/gzip"
-            lower.endsWith(".tar.bz2") -> "application/x-bzip2"
-            lower.endsWith(".tar.xz") -> "application/x-xz"
-            lower.endsWith(".tar") -> "application/x-tar"
-            lower.endsWith(".exe") -> "application/vnd.microsoft.portable-executable"
-            else -> "application/octet-stream"
-        }
     }
 
     private fun copyText(text: String) {
