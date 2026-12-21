@@ -1155,6 +1155,34 @@
         </div>
     </div>
 
+    <!-- Cover Search Modal（按名字搜封面：VNDB / 未萌 / Bangumi / Steam） -->
+    <div id="cover-search-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[90] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-3xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-sky-400"><i class="fa-solid fa-magnifying-glass"></i> 搜索封面</h3>
+                <button onclick="closeCoverSearchModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p id="cover-search-target" class="text-xs text-slate-400"></p>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <select id="cover-search-source" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                    <option value="nextmoe">未萌（聚合，推荐）</option>
+                    <option value="vndb">VNDB</option>
+                    <option value="bangumi">Bangumi</option>
+                    <option value="steam">Steam</option>
+                </select>
+                <input id="cover-search-q" type="text" maxlength="120" placeholder="游戏名（可增删字词来定位）" onkeydown="if(event.key==='Enter'){event.preventDefault();runCoverSearch();}" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[160px] focus:outline-none focus:border-sky-500">
+                <button onclick="runCoverSearch()" class="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded-lg"><i class="fa-solid fa-magnifying-glass"></i> 搜索</button>
+            </div>
+            <div id="cover-search-results" class="overflow-y-auto pr-1 flex-1 min-h-0">
+                <p class="text-xs text-slate-500">输入游戏名后点「搜索」，挑一张点一下即可换成该封面（不会改游戏名）。</p>
+            </div>
+            <div class="flex justify-between items-center gap-2 pt-1 border-t border-slate-800">
+                <button id="cover-search-clear" onclick="clearReportCover()" class="text-xs text-amber-300 hover:text-amber-200 px-3 py-2 rounded-lg border border-amber-600/40"><i class="fa-solid fa-rotate-left"></i> 恢复为手机上报的封面</button>
+                <button type="button" onclick="closeCoverSearchModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Report Devices Modal (设备上报管理：创建令牌 / 改名 / 停用 / 删除 / 绑定页面) -->
     <div id="report-devices-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[76] hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
@@ -3031,6 +3059,81 @@
         }
         document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeCoverLightbox(); });
 
+        // —— 按名字搜封面：挑中的封面写进 cover_override，手机上报同步不会覆盖它；清空即恢复上报封面 ——
+        let coverSearchTarget = null;   // { id, title }
+        function openCoverSearch(id, title) {
+            if (!isSiteOperator() && !isManager) return;
+            coverSearchTarget = { id, title };
+            const modal = document.getElementById('cover-search-modal');
+            if (!modal) return;
+            const target = document.getElementById('cover-search-target');
+            if (target) target.innerHTML = '正在为：<span class="text-sky-300 font-semibold">' + escapeHtml(title) + '</span>';
+            const q = document.getElementById('cover-search-q');
+            if (q) q.value = title || '';
+            const results = document.getElementById('cover-search-results');
+            if (results) results.innerHTML = '<p class="text-xs text-slate-500">输入游戏名后点「搜索」，挑一张点一下即可换成该封面（不会改游戏名）。</p>';
+            modal.classList.remove('hidden');
+            runCoverSearch();
+        }
+        function closeCoverSearchModal() {
+            const modal = document.getElementById('cover-search-modal');
+            if (modal) modal.classList.add('hidden');
+            coverSearchTarget = null;
+        }
+        async function runCoverSearch() {
+            if (!coverSearchTarget) return;
+            const results = document.getElementById('cover-search-results');
+            if (!results) return;
+            const source = document.getElementById('cover-search-source').value;
+            const q = (document.getElementById('cover-search-q').value || '').trim();
+            if (!q) { results.innerHTML = '<p class="text-xs text-rose-400">请输入要搜索的游戏名。</p>'; return; }
+            results.innerHTML = '<p class="text-xs text-slate-500">搜索中...</p>';
+            try {
+                const data = await api('/api/report/cover-search?source=' + encodeURIComponent(source) + '&q=' + encodeURIComponent(q), { auth: true });
+                renderCoverSearchResults(data.items || []);
+            } catch (e) {
+                results.innerHTML = `<p class="text-xs text-rose-400">搜索失败：${escapeHtml((e.data && e.data.error) || e.message)}</p>`;
+            }
+        }
+        function renderCoverSearchResults(items) {
+            const results = document.getElementById('cover-search-results');
+            if (!results) return;
+            if (!items.length) { results.innerHTML = '<p class="text-xs text-slate-500">没找到结果，试试换来源或删减名字里的字词。</p>'; return; }
+            results.innerHTML = '<div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">' + items.map(it => {
+                const src = reportCoverSrc(it.coverUrl);
+                const title = escapeHtml(it.title || '');
+                return `<button type="button" onclick="applyReportCover('${escapeQuotes(it.coverUrl)}')" title="用这张封面" class="group text-left bg-slate-800/70 border border-slate-700 rounded-xl overflow-hidden hover:border-sky-500 transition">
+                        <img src="${escapeAttr(src)}" alt="" loading="lazy" class="w-full aspect-[3/4] object-cover bg-slate-900">
+                        <div class="p-1.5">
+                            <div class="text-[10px] text-slate-200 line-clamp-2 leading-tight h-7 overflow-hidden">${title}</div>
+                            <div class="text-[9px] text-slate-500 mt-0.5 truncate">${escapeHtml(it.note || '')}</div>
+                        </div>
+                    </button>`;
+            }).join('') + '</div>';
+        }
+        async function applyReportCover(url) {
+            if (!coverSearchTarget || !url) return;
+            try {
+                await api('/api/report/games/' + encodeURIComponent(coverSearchTarget.id), { method: 'PUT', auth: true, body: { coverUrl: url } });
+                reportLibPageCache = {};
+                closeCoverSearchModal();
+                loadReportLibrary();
+            } catch (e) {
+                alert('设置封面失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+        async function clearReportCover() {
+            if (!coverSearchTarget) return;
+            try {
+                await api('/api/report/games/' + encodeURIComponent(coverSearchTarget.id), { method: 'PUT', auth: true, body: { coverUrl: '' } });
+                reportLibPageCache = {};
+                closeCoverSearchModal();
+                loadReportLibrary();
+            } catch (e) {
+                alert('恢复失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+
         function renderReportLibrary(games) {
             const list = document.getElementById('report-library-list');
             if (!list) return;
@@ -3055,6 +3158,7 @@
                 const renameBtn = isManual
                     ? `<button type="button" onclick="renameReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-slate-500 hover:text-sky-400 align-middle" title="改游戏名"><i class="fa-solid fa-pen-to-square"></i></button>`
                     : '';
+                const coverBtn = `<button type="button" onclick="openCoverSearch('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-slate-500 hover:text-sky-400 align-middle" title="${g.coverOverridden ? '已手动设置封面，点此重选' : '按名字搜索封面'}"><i class="fa-solid fa-${g.coverOverridden ? 'image' : 'images'}"></i></button>`;
                 const removeBtn = g.hidden
                     ? `<button type="button" onclick="setReportGameHidden('${escapeQuotes(g.id)}',false)" class="text-[11px] text-emerald-300 hover:text-emerald-200 px-2 py-1 rounded-lg border border-emerald-600/40" title="恢复显示"><i class="fa-solid fa-rotate-left"></i></button>`
                     : `<button type="button" onclick="removeReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg border border-rose-600/40" title="移除（不是 galgame / 扫描错误）"><i class="fa-solid fa-trash-can"></i></button>`;
@@ -3062,7 +3166,7 @@
                     <div class="flex items-start gap-3">
                         ${cover}
                         <div class="min-w-0 flex-1">
-                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)} ${manualBadge}${hiddenBadge} ${renameBtn}</div>
+                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)} ${manualBadge}${hiddenBadge} ${renameBtn} ${coverBtn}</div>
                             <div class="text-[11px] text-slate-400 truncate">${sub} · <span class="text-slate-500">${escapeHtml(reportPageTitle(g.pageId))}</span></div>
                             ${pathHtml}
                         </div>

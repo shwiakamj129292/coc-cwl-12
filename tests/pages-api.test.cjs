@@ -2784,3 +2784,80 @@ test("封面代理只放行白名单图床并同源转发图片", async () => {
   }
 });
 
+test("网站端按名字搜封面：多源归一化，且手挑封面不被上报同步覆盖", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "search-admin-password" };
+  const adminToken = (await readJson(await runApi(onRequest, env, "/api/admin/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.92" },
+    body: JSON.stringify({ password: "search-admin-password" })
+  }))).adminToken;
+  const adminHeaders = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
+
+  // 未登录 / 缺参数 / 未知来源一律拒绝。
+  assert.equal((await runApi(onRequest, env, "/api/report/cover-search?q=x")).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/report/cover-search", { headers: adminHeaders })).status, 400);
+  assert.equal((await runApi(onRequest, env, "/api/report/cover-search?source=nope&q=x", { headers: adminHeaders })).status, 400);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async url => {
+      assert.match(String(url), /api\.nextmoe\.dev\/v2\/catalog\/works/);
+      return new Response(JSON.stringify({
+        items: [
+          { display_name: "千恋万花", cover: { url: "https://image.kungal.iloveren.link/cv/1.webp", source: "vndb" } },
+          { display_name: "没有封面", cover: null }
+        ]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const search = await readJson(await runApi(onRequest, env, "/api/report/cover-search?source=nextmoe&q=%E5%8D%83%E6%81%8B", { headers: adminHeaders }));
+    assert.equal(search.source, "nextmoe");
+    assert.equal(search.items.length, 1, "没封面的条目应被过滤");
+    assert.equal(search.items[0].coverUrl, "https://image.kungal.iloveren.link/cv/1.webp");
+    assert.equal(search.items[0].title, "千恋万花");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 手机上报一条游戏 → 网页手动挑封面（cover_override）→ 再次上报不同封面，手挑的封面不被覆盖。
+  const dev = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "手机" })
+  }))).device;
+  const phoneHeaders = { "content-type": "application/json", "x-report-token": dev.token };
+  await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: phoneHeaders,
+    body: JSON.stringify({ games: [{ key: "/games/Y", title: "测试游戏", installed: true, coverUrl: "https://t.vndb.org/cv/old.jpg" }] })
+  });
+  const game = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.key === "/games/Y");
+  assert.equal(game.coverUrl, "https://t.vndb.org/cv/old.jpg");
+  assert.equal(game.coverOverridden, false);
+
+  const picked = "https://image.kungal.iloveren.link/cv/picked.webp";
+  assert.equal((await runApi(onRequest, env, `/api/report/games/${game.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ coverUrl: picked })
+  })).status, 200);
+  let after = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.id === game.id);
+  assert.equal(after.coverUrl, picked);
+  assert.equal(after.coverOverridden, true);
+
+  await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: phoneHeaders,
+    body: JSON.stringify({ games: [{ key: "/games/Y", title: "测试游戏", installed: true, coverUrl: "https://t.vndb.org/cv/new.jpg" }] })
+  });
+  after = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.id === game.id);
+  assert.equal(after.coverUrl, picked, "手挑封面不应被上报同步覆盖");
+
+  // 清空 → 恢复为上报封面。
+  assert.equal((await runApi(onRequest, env, `/api/report/games/${game.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ coverUrl: "" })
+  })).status, 200);
+  after = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.id === game.id);
+  assert.equal(after.coverUrl, "https://t.vndb.org/cv/new.jpg");
+  assert.equal(after.coverOverridden, false);
+
+  // 非 https 的封面地址被拒。
+  assert.equal((await runApi(onRequest, env, `/api/report/games/${game.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ coverUrl: "http://x/y.jpg" })
+  })).status, 400);
+});
+
