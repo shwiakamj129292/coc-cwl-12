@@ -1480,6 +1480,41 @@ async function decryptManagerPassword(db, stored) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 采集 App 签名密钥保险箱（仅站点级操作者可见）。
+// 密钥本体（.keystore 的 base64）与口令加密后存进 settings，避免明文落库；
+// 解密只在「查看」接口里发生，供站点所有者 / 最高管理员查看 / 下载 / 替换。
+// ---------------------------------------------------------------------------
+const SIGNING_VAULT_SETTING_KEY = "signingKeyVault";
+
+async function signingVaultKey(db) {
+  const secret = await managerSecret(db);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`signing-vault:${secret}`));
+  return crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+async function encryptSigningVault(db, payload) {
+  const key = await signingVaultKey(db);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
+  return `enc:${bytesToHex(iv)}:${bytesToHex(new Uint8Array(cipher))}`;
+}
+
+async function decryptSigningVault(db, stored) {
+  const match = /^enc:([0-9a-f]+):([0-9a-f]+)$/i.exec(String(stored || ""));
+  if (!match) return null;
+  try {
+    const key = await signingVaultKey(db);
+    const iv = hexToBytes(match[1]);
+    const data = hexToBytes(match[2]);
+    if (!iv || !data) return null;
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data);
+    return JSON.parse(new TextDecoder().decode(plain));
+  } catch {
+    return null;
+  }
+}
+
 // 页面访问密码：以 managerSecret 派生的 HMAC 密钥签发「解锁令牌」，无需落库。
 async function pageUnlockKey(db) {
   const secret = await managerSecret(db);
@@ -2921,6 +2956,53 @@ async function handle(request, env) {
     if (method === "POST" && !managerId) return createManager(request, env);
     if (method === "PUT" && managerId) return updateManager(request, env, managerId);
     if (method === "DELETE" && managerId) return deleteManager(db, managerId);
+    return json({ error: "method" }, 405);
+  }
+
+  // 采集 App 签名密钥保险箱（仅站点所有者 / 最高管理员）：查看 / 保存 / 清除。
+  if (path === "/api/admin/signing-key") {
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
+    if (method === "GET") {
+      const row = await first(db, "SELECT value FROM settings WHERE key = ?", SIGNING_VAULT_SETTING_KEY);
+      const vault = row ? await decryptSigningVault(db, row.value) : null;
+      if (!vault) return json({ configured: false });
+      return json({
+        configured: true,
+        keyAlias: String(vault.keyAlias || "galcollector"),
+        storePassword: String(vault.storePassword || ""),
+        keyPassword: String(vault.keyPassword || ""),
+        keystoreBase64: String(vault.keystoreBase64 || ""),
+        updatedAt: Number(vault.updatedAt) || 0
+      });
+    }
+    if (method === "PUT" || method === "POST") {
+      const body = await readJson(request);
+      const keystoreBase64 = String(body.keystoreBase64 || "").replace(/\s+/g, "");
+      if (!keystoreBase64) return json({ error: "缺少密钥内容（keystoreBase64）" }, 400);
+      if (!/^[A-Za-z0-9+/]+=*$/.test(keystoreBase64)) return json({ error: "密钥内容不是合法的 base64" }, 400);
+      if (keystoreBase64.length > 256 * 1024) return json({ error: "密钥内容过大" }, 400);
+      const vault = {
+        keyAlias: String(body.keyAlias || "galcollector").trim().slice(0, 80) || "galcollector",
+        storePassword: String(body.storePassword || "").slice(0, 200),
+        keyPassword: String(body.keyPassword || body.storePassword || "").slice(0, 200),
+        keystoreBase64,
+        updatedAt: Date.now()
+      };
+      await batch(db, [
+        stmt(db, "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          SIGNING_VAULT_SETTING_KEY, await encryptSigningVault(db, vault)),
+        logStatement(db, "EDIT", "全局设置", "更新采集 App 签名密钥（保险箱）", op.name, op.token)
+      ]);
+      return json({ ok: true });
+    }
+    if (method === "DELETE") {
+      await batch(db, [
+        stmt(db, "DELETE FROM settings WHERE key = ?", SIGNING_VAULT_SETTING_KEY),
+        logStatement(db, "REMOVE", "全局设置", "清除采集 App 签名密钥（保险箱）", op.name, op.token)
+      ]);
+      return json({ ok: true });
+    }
     return json({ error: "method" }, 405);
   }
 
