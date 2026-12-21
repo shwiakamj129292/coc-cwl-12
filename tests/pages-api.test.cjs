@@ -2582,3 +2582,95 @@ test("设备上报：令牌创建、整库同步、安装/卸载事件与权限�
   assert.equal(afterDelete.some(game => game.deviceId === phone.id), false, "删除设备后其游戏记录一并移除");
 });
 
+test("游戏库：设备绑定归属页面、网页人工标注不被上报覆盖", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "library-admin-password" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  // 站点所有者先建一个自定义页面，用于把设备游戏库归属过去。
+  const pageResp = await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ title: "我的游戏库", access: "public" })
+  });
+  const pageId = (await readJson(pageResp)).id;
+
+  // 创建一台设备并整库上报两条游戏。
+  const device = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "测试机" })
+  }))).device;
+  const deviceHeaders = { "content-type": "application/json", "x-report-token": device.token };
+  await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: deviceHeaders,
+    body: JSON.stringify({
+      deviceName: "测试机",
+      games: [
+        { key: "/games/A", title: "游戏 A", engine: "krkr", installed: true },
+        { key: "/games/B", title: "游戏 B", installed: true }
+      ]
+    })
+  });
+
+  // 设备端读取可选页面（默认归属主页面），再把自己绑定到自定义页面。
+  let pagesResp = await runApi(onRequest, env, "/api/report/pages", { headers: { "x-report-token": device.token } });
+  assert.equal(pagesResp.status, 200);
+  let pagesInfo = await readJson(pagesResp);
+  assert.equal(pagesInfo.pageId, "main");
+  assert.ok(pagesInfo.pages.some(p => p.id === pageId), "可选页面里应含刚建的自定义页面");
+
+  assert.equal((await runApi(onRequest, env, "/api/report/pages", {
+    method: "PUT", headers: deviceHeaders, body: JSON.stringify({ pageId })
+  })).status, 200);
+  assert.equal((await readJson(await runApi(onRequest, env, "/api/report/pages", { headers: { "x-report-token": device.token } }))).pageId, pageId);
+
+  // 绑定不存在的页面被拒；缺令牌被拒。
+  assert.equal((await runApi(onRequest, env, "/api/report/pages", {
+    method: "PUT", headers: deviceHeaders, body: JSON.stringify({ pageId: "no-such-page" })
+  })).status, 400);
+  assert.equal((await runApi(onRequest, env, "/api/report/pages")).status, 401);
+
+  // 页面级筛选：游戏已随设备归到自定义页面，主页面查不到，自定义页面能查到。
+  const onCustom = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games;
+  assert.equal(onCustom.length, 2);
+  assert.equal(onCustom[0].pageId, pageId);
+  const onMain = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games;
+  assert.equal(onMain.length, 0);
+
+  // 人工标注：写状态 / 评分 / 备注 / 评价。
+  const gameA = onCustom.find(game => game.key === "/games/A");
+  let updateResp = await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ status: "cleared", rating: 9, note: "上周通关", review: "剧情很强" })
+  });
+  assert.equal(updateResp.status, 200);
+  assert.equal((await readJson(updateResp)).pageId, pageId);
+
+  // 非法状态回退为空；超范围评分被夹到 0–10。
+  await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ status: "不存在的状态", rating: 99 })
+  });
+  let annotated = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games.find(g => g.id === gameA.id);
+  assert.equal(annotated.status, "");
+  assert.equal(annotated.rating, 10);
+
+  // 重新标注回「已通关」，随后设备再次整库上报：标注字段不被覆盖。
+  await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ status: "cleared", note: "上周通关", review: "剧情很强", rating: 9 })
+  });
+  await runApi(onRequest, env, "/api/report/sync", {
+    method: "POST", headers: deviceHeaders,
+    body: JSON.stringify({ games: [{ key: "/games/A", title: "游戏 A 改名", installed: false }] })
+  });
+  annotated = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games.find(g => g.id === gameA.id);
+  assert.equal(annotated.title, "游戏 A 改名", "上报字段照常更新");
+  assert.equal(annotated.status, "cleared", "人工标注的状态不被上报覆盖");
+  assert.equal(annotated.note, "上周通关");
+  assert.equal(annotated.review, "剧情很强");
+  assert.equal(annotated.rating, 9);
+
+  // 状态筛选 + 不存在的游戏 id。
+  const clearedOnly = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}&status=cleared`, { headers: adminHeaders }))).games;
+  assert.deepEqual(clearedOnly.map(g => g.id), [gameA.id]);
+  assert.equal((await runApi(onRequest, env, "/api/report/games/nope", {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ status: "cleared" })
+  })).status, 404);
+});
+

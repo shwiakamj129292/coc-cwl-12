@@ -14,10 +14,48 @@
     <string name="cb_scan_emulator">采集解压目录里的游戏（模拟器读取的游戏）</string>
     <string name="cb_scan_archives">采集下载目录里的资源压缩包</string>
     <string name="cb_scan_apps">采集独立 App 游戏（PackageManager）</string>
+    <string name="cb_scan_apk_files">采集未安装的安卓包（下载目录里的 .apk 文件）</string>
     <string name="cb_only_game_apps">独立 App 只采集「游戏类」（关闭则上报全部非系统应用）</string>
     <string name="cb_lookup_cover">联网按游戏名去 VNDB / Bangumi 查封面</string>
-    <string name="label_interval">定时扫描间隔（分钟，最小 15）</string>
-    <string name="btn_save">保存设置并启动定时上报</string>
-    <string name="btn_scan_now">立即扫描并上报</string>
+    <string name="label_daily_time">每天自动扫描时间（HH:mm，本机每天自动启动一次）</string>
+    <string name="hint_daily_time">03:00</string>
+    <string name="btn_save">保存设置（每天定时扫描一次）</string>
+    <string name="btn_scan_now">立即扫描并上报（完成后自动关闭）</string>
     <string name="btn_grant">申请「所有文件访问」权限</string>
+    <string name="btn_log">任务记录 / 诊断</string>
+    <string name="btn_pick_page">选择游戏库归属页面</string>
+    <string name="log_title">任务记录 / 诊断</string>
+    <string name="log_diag_title">诊断与解决办法</string>
+    <string name="log_history_title">运行记录（最近 20 次）</string>
+    <string name="btn_ignore_battery">加入电池优化白名单（推荐）</string>
+    <string name="btn_clear_log">清空运行记录</string>
+    <string name="btn_back">返回</string>
+
+    <string name="btn_pick_apps">选择要记录的 App</string>
+    <string name="picker_title">选择要记录的 App</string>
+    <string name="picker_hint">勾选哪些应用，就只录入哪些；不勾选任何应用时，按默认规则（游戏分类 / 常见模拟器 / 关键词）自动识别。</string>
+    <string name="picker_search_hint">搜索应用名 / 包名</string>
+    <string name="picker_select_all">全选（当前列表）</string>
+    <string name="picker_clear">清空勾选</string>
+    <string name="picker_save">保存勾选</string>
+
+    <string name="btn_pick_folders">选择游戏文件夹</string>
+    <string name="btn_pick_download_dirs">选择下载 / 资源目录</string>
+    <string name="folder_title">选择游戏文件夹</string>
+    <string name="folder_title_download">选择下载 / 资源目录</string>
+    <string name="folder_hint">首层可选择「内置存储」或「存储卡 / U 盘」；进入目录，勾选「装着游戏文件夹的那一层」：它的每个子文件夹会被当成一个游戏（子文件夹名即游戏名），游戏文件夹内部的文件夹不会再被算成游戏。若某些游戏嵌在更深的多层文件夹里，把相应那几层所在的文件夹也一并勾上即可。</string>
+    <string name="folder_hint_download">首层可选择「内置存储」或「存储卡 / U 盘」；勾选放着资源压缩包 / 未安装 .apk 的目录，扫描时会连同其下子目录一起识别。</string>
+    <string name="folder_volumes">存储空间（点进去选择内置存储或存储卡 / U 盘）</string>
+    <string name="folder_up">上级目录</string>
+    <string name="folder_pick_current">选中当前文件夹</string>
+    <string name="folder_save">保存</string>
+    <string name="folder_selected_count">已选 %1$d 个文件夹</string>
+
+    <string name="label_exclude">排除关键词（命中就不录入，逗号分隔）</string>
+    <string name="hint_exclude">如：备份, 存档, 汉化补丁, 教程</string>
+    <string name="label_scan_depth">子文件夹内查找游戏文件的层数</string>
+    <string name="hint_scan_depth">用于判定子文件夹是不是游戏，默认 4（越大越深、越耗电）</string>
+
+    <string name="label_containers">分类 / 引擎层文件夹名（命中则再进一层，逗号分隔）</string>
+    <string name="hint_containers">如 tyranor 下的 kirikiri, ons；这些文件夹的子文件夹才是游戏</string>
 </resources>

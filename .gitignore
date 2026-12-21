@@ -30,3 +30,6 @@ android-collector/*.iml
 *.aab
 *.keystore
 *.jks
+
+# 站点提供给用户下载的采集 App（随站点部署，需纳入版本库）
+!public/*.apk
