@@ -130,6 +130,9 @@ const MAX_REPORT_NOTE = 300;
 const MAX_REPORT_REVIEW = 2000;
 // 封面图代理白名单：只允许抓取这些已知图床（VNDB / Bangumi），避免变成任意 URL 的开放代理。
 const REPORT_COVER_HOSTS = new Set(["t.vndb.org", "lain.bgm.tv", "img.bgm.tv", "bgm.tv", "api.bgm.tv"]);
+// 网站端「手动添加」的游戏挂在每页一个虚拟设备下（id = manual:<pageId>）。
+// 虚拟设备的令牌不符合上报令牌格式，永远不会被上报同步覆盖，也不会出现在设备列表里。
+const MANUAL_DEVICE_PREFIX = "manual:";
 
 // 异常大数据使用告警阈值（用于通知站点所有者）
 const ALERT_ENTRIES_24H = 200;   // 24 小时内新增报名超过该值 → 疑似异常刷量
@@ -638,6 +641,15 @@ async function reportGameUpdate(db, request, gameId) {
   const body = await readJson(request);
   const sets = [];
   const values = [];
+  // 改游戏名：仅限「手动添加」的条目（设备上报的游戏名以手机为准，不允许在网站改）。
+  if (typeof body.title === "string") {
+    if (!String(row.device_id || "").startsWith(MANUAL_DEVICE_PREFIX)) {
+      return json({ error: "只有手动添加的游戏才能改名字" }, 400);
+    }
+    const title = clipStr(body.title, 200).trim();
+    if (!title) return json({ error: "游戏名不能为空" }, 400);
+    sets.push("title = ?"); values.push(title);
+  }
   if (typeof body.status === "string") {
     const status = REPORT_GAME_STATUSES.has(body.status) ? body.status : "";
     sets.push("status = ?"); values.push(status);
@@ -670,6 +682,44 @@ async function reportGameDelete(db, gameId) {
   if (!row) return json({ error: "游戏不存在" }, 404);
   await stmt(db, "UPDATE report_games SET hidden = 1, updated_at = ? WHERE id = ?", Date.now(), gameId).run();
   return json({ ok: true, gameId, hidden: true });
+}
+
+// 网站端手动添加一条游戏（解决「扫描不到 / 想先把新游戏记下来」的情况）。
+// 归到该页面专属的「手动添加」虚拟设备下，与真实设备上报的记录互不干扰。
+async function reportGameCreate(db, request, siteOperator, managerScope) {
+  const body = await readJson(request);
+  const title = clipStr(body.title, 200).trim();
+  if (!title) return json({ error: "请填写游戏名" }, 400);
+
+  // 归属页面：站点级操作者可选任意页面；被分配页面的管理者只能加到自己的页面。
+  const pageId = await resolveDevicePageId(db, body.pageId);
+  if (!siteOperator && !managerScope.has(pageId)) return json({ error: "没有操作权限" }, 403);
+
+  const now = Date.now();
+  const deviceId = MANUAL_DEVICE_PREFIX + pageId;
+  const dev = await first(db, "SELECT id FROM report_devices WHERE id = ?", deviceId);
+  if (!dev) {
+    await stmt(
+      db,
+      "INSERT INTO report_devices(id, name, token, enabled, page_id, created_at, last_seen_at, last_sync_at) VALUES(?, ?, ?, 0, ?, ?, 0, 0)",
+      deviceId, "手动添加", `#R-MANUAL-${randomHex(16).toUpperCase()}`, pageId, now
+    ).run();
+  }
+  const id = `rg_${randomHex(8)}`;
+  const key = `manual:${randomHex(8)}`;
+  const status = REPORT_GAME_STATUSES.has(body.status) ? body.status : "";
+  const rating = Math.max(0, Math.min(10, Math.floor(num(body.rating))));
+  await stmt(
+    db,
+    `INSERT INTO report_games(id, device_id, game_key, title, engine, source, installed, cover_url,
+        status, note, review, rating, hidden, first_seen_at, last_seen_at, updated_at)
+     VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+    id, deviceId, key, title,
+    clipStr(body.engine, 64), clipStr(body.source, 32) || "manual", clipStr(body.coverUrl, 500),
+    status, clipStr(body.note, MAX_REPORT_NOTE), clipStr(body.review, MAX_REPORT_REVIEW), rating,
+    now, now, now
+  ).run();
+  return json({ ok: true, gameId: id, pageId }, 201);
 }
 
 // 封面图代理：把 VNDB / Bangumi 的外链图片经本站同源转发，
@@ -766,7 +816,8 @@ async function reportDeviceList(db) {
     `SELECT d.*,
        (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id) AS game_count,
        (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id AND g.installed = 1) AS installed_count
-     FROM report_devices d ORDER BY d.created_at ASC`
+     FROM report_devices d WHERE d.id NOT LIKE ? ORDER BY d.created_at ASC`,
+    `${MANUAL_DEVICE_PREFIX}%`
   );
   return json({ devices: rows.map(mapReportDevice) });
 }
@@ -3384,13 +3435,17 @@ async function handle(request, env) {
       return reportSync(db, request);
     }
     if (path === "/api/report/games") {
-      if (method !== "GET") return json({ error: "method" }, 405);
-      // 站点级操作者可看全部；被分配到某页面的管理者只能看该页面（须带 page 参数）。
-      if (!siteOperator) {
-        const pageParam = url.searchParams.get("page") || "";
-        if (!pageParam || !managerScope.has(pageParam)) return denied || json({ error: "没有操作权限" }, 403);
+      if (method === "GET") {
+        // 站点级操作者可看全部；被分配到某页面的管理者只能看该页面（须带 page 参数）。
+        if (!siteOperator) {
+          const pageParam = url.searchParams.get("page") || "";
+          if (!pageParam || !managerScope.has(pageParam)) return denied || json({ error: "没有操作权限" }, 403);
+        }
+        return reportListGames(db, url);
       }
-      return reportListGames(db, url);
+      // 手动添加一条游戏（网站端录入，归属页面由 pageId 指定）。
+      if (method === "POST") return reportGameCreate(db, request, siteOperator, managerScope);
+      return json({ error: "method" }, 405);
     }
     if (reportGameMatch) {
       const gameId = reportGameMatch[1];

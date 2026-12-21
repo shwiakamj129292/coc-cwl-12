@@ -1119,6 +1119,23 @@
                 <input id="report-lib-q" type="text" placeholder="搜索游戏名…" onkeydown="if(event.key==='Enter'){event.preventDefault();loadReportLibrary();}" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[140px]">
                 <label class="flex items-center gap-1 text-slate-300 cursor-pointer select-none" title="显示被「移除」的条目，可在此恢复"><input id="report-lib-show-hidden" type="checkbox" onchange="loadReportLibrary()" class="accent-rose-500"> 显示已移除</label>
                 <button onclick="loadReportLibrary()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
+                <button onclick="toggleReportGameAdd()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg"><i class="fa-solid fa-plus"></i> 手动添加</button>
+            </div>
+            <div id="report-lib-add-panel" class="hidden bg-slate-800/70 border border-emerald-800/60 rounded-xl p-3 space-y-2">
+                <div class="flex flex-wrap gap-2 items-center">
+                    <input id="report-lib-add-title" type="text" maxlength="200" placeholder="游戏名（必填）" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[160px] focus:outline-none focus:border-emerald-500">
+                    <select id="report-lib-add-page" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                </div>
+                <div class="flex flex-wrap gap-2 items-center">
+                    <select id="report-lib-add-status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                    <select id="report-lib-add-rating" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                    <input id="report-lib-add-note" type="text" maxlength="300" placeholder="备注（可选）" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[140px] focus:outline-none focus:border-emerald-500">
+                </div>
+                <div class="flex justify-end gap-2">
+                    <button onclick="cancelReportGameAdd()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg text-xs">取消</button>
+                    <button onclick="submitReportGameAdd()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-1.5 rounded-lg text-xs font-medium"><i class="fa-solid fa-check"></i> 添加</button>
+                </div>
+                <p class="text-[11px] text-slate-500">手动添加的游戏只保存在网站，用于记录扫描不到 / 还没入库的新游戏；不会影响手机上报的数据。</p>
             </div>
             <div id="report-library-list" class="overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 text-sm">
                 <p class="text-xs text-slate-500">加载中...</p>
@@ -2812,7 +2829,7 @@
         // ===== 游戏库（设备上报）：展示手机上报的游戏 + 网页上人工标注 =====
         // 标注字段（状态 / 评分 / 备注 / 评价）只存在网站；手机下次上报只更新「上报字段」，不会覆盖它们。
         const REPORT_STATUS_LABELS = { '': '未标注', playing: '在玩', cleared: '已通关', uninstalled: '已卸载', deleted: '已删除' };
-        const REPORT_SOURCE_LABELS = { archive: '压缩包', emulator: '模拟器', app: '应用', apk: '未安装包' };
+        const REPORT_SOURCE_LABELS = { archive: '压缩包', emulator: '模拟器', app: '应用', apk: '未安装包', manual: '手动添加' };
         let reportLibPageCache = {};   // 页面内嵌游戏库的缓存：{ pageId: { at, games } }
 
         function reportClock(ms) {
@@ -2873,6 +2890,8 @@
             document.getElementById('report-lib-q').value = '';
             const showHiddenBox = document.getElementById('report-lib-show-hidden');
             if (showHiddenBox) showHiddenBox.checked = false;
+            const addPanel = document.getElementById('report-lib-add-panel');
+            if (addPanel) addPanel.classList.add('hidden');
             reportFillDeviceFilter();
             modal.classList.remove('hidden');
             loadReportLibrary();
@@ -2916,6 +2935,61 @@
                 renderReportLibrary(data.games || []);
             } catch (e) {
                 list.innerHTML = `<p class="text-xs text-rose-400">加载失败：${escapeHtml((e.data && e.data.error) || e.message)}</p>`;
+            }
+        }
+        // —— 手动添加游戏（网站端录入）——
+        function toggleReportGameAdd() {
+            const panel = document.getElementById('report-lib-add-panel');
+            if (!panel) return;
+            const willShow = panel.classList.contains('hidden');
+            panel.classList.toggle('hidden');
+            if (!willShow) return;
+            const accessible = reportPageOptions().filter(p => isSiteOperator() || managerCanAccessPage(p.id));
+            const pageSel = document.getElementById('report-lib-add-page');
+            pageSel.innerHTML = accessible.map(p => `<option value="${escapeAttr(p.id)}">${escapeHtml(p.title)}</option>`).join('');
+            const cur = document.getElementById('report-lib-page').value;
+            if (cur && accessible.some(p => p.id === cur)) pageSel.value = cur;
+            document.getElementById('report-lib-add-status').innerHTML = reportStatusOptionsHtml('');
+            document.getElementById('report-lib-add-rating').innerHTML = reportRatingOptionsHtml(0);
+            document.getElementById('report-lib-add-title').value = '';
+            document.getElementById('report-lib-add-note').value = '';
+            document.getElementById('report-lib-add-title').focus();
+        }
+        function cancelReportGameAdd() {
+            const panel = document.getElementById('report-lib-add-panel');
+            if (panel) panel.classList.add('hidden');
+        }
+        async function submitReportGameAdd() {
+            const title = (document.getElementById('report-lib-add-title').value || '').trim();
+            if (!title) { alert('请填写游戏名'); return; }
+            const body = {
+                title,
+                pageId: document.getElementById('report-lib-add-page').value,
+                status: document.getElementById('report-lib-add-status').value,
+                rating: parseInt(document.getElementById('report-lib-add-rating').value, 10) || 0,
+                note: (document.getElementById('report-lib-add-note').value || '').trim()
+            };
+            try {
+                await api('/api/report/games', { method: 'POST', auth: true, body });
+                reportLibPageCache = {};
+                cancelReportGameAdd();
+                loadReportLibrary();
+            } catch (e) {
+                alert('添加失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+        // 改游戏名（仅手动添加的条目可用）。
+        async function renameReportGame(id, cur) {
+            const name = window.prompt('修改游戏名：', cur);
+            if (name == null) return;
+            const title = name.trim();
+            if (!title || title === cur) return;
+            try {
+                await api('/api/report/games/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { title } });
+                reportLibPageCache = {};
+                loadReportLibrary();
+            } catch (e) {
+                alert('改名失败：' + ((e.data && e.data.error) || e.message));
             }
         }
         // —— 封面 / 位置：外链封面经本站代理（过 CSP + 防防盗链），点开可看大图 ——
@@ -2962,17 +3036,25 @@
             if (!list) return;
             if (!games.length) { list.innerHTML = '<p class="text-xs text-slate-500">没有符合条件的游戏。</p>'; return; }
             list.innerHTML = games.map(g => {
+                const isManual = String(g.key || '').startsWith('manual:');
                 const coverSrc = reportCoverSrc(g.coverUrl);
                 const cover = coverSrc
                     ? `<img src="${escapeAttr(coverSrc)}" alt="" loading="lazy" onclick="openCoverLightbox(this.src,'${escapeQuotes(g.title)}')" class="w-10 h-14 object-cover rounded border border-slate-700 shrink-0 cursor-zoom-in hover:border-sky-500 transition">`
                     : `<div class="w-10 h-14 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0" title="没有封面"><i class="fa-solid fa-gamepad"></i></div>`;
-                const sub = [REPORT_SOURCE_LABELS[g.source] || g.source || '未知来源', g.engine || '', g.deviceName || '', g.installed ? '已安装' : '未安装']
-                    .filter(Boolean).map(escapeHtml).join(' · ');
+                const sub = isManual
+                    ? ['手动添加', g.installed ? '已安装' : '未安装'].filter(Boolean).map(escapeHtml).join(' · ')
+                    : [REPORT_SOURCE_LABELS[g.source] || g.source || '未知来源', g.engine || '', g.deviceName || '', g.installed ? '已安装' : '未安装']
+                        .filter(Boolean).map(escapeHtml).join(' · ');
                 const path = reportGamePath(g.key);
-                const pathHtml = path
+                // 手动添加的条目没有「所在文件」，不显示路径行。
+                const pathHtml = (!isManual && path)
                     ? `<div class="text-[11px] text-slate-500 truncate mt-0.5" title="${escapeAttr(path)}"><i class="fa-regular fa-folder-open"></i> ${escapeHtml(reportGamePathLabel(g.key))}：<span class="text-slate-400">${escapeHtml(path)}</span> <button type="button" onclick="reportCopy('${escapeQuotes(path)}')" class="text-slate-500 hover:text-sky-400" title="复制路径"><i class="fa-regular fa-copy"></i></button></div>`
                     : '';
                 const hiddenBadge = g.hidden ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">已移除</span>' : '';
+                const manualBadge = isManual ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">手动</span>' : '';
+                const renameBtn = isManual
+                    ? `<button type="button" onclick="renameReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-slate-500 hover:text-sky-400 align-middle" title="改游戏名"><i class="fa-solid fa-pen-to-square"></i></button>`
+                    : '';
                 const removeBtn = g.hidden
                     ? `<button type="button" onclick="setReportGameHidden('${escapeQuotes(g.id)}',false)" class="text-[11px] text-emerald-300 hover:text-emerald-200 px-2 py-1 rounded-lg border border-emerald-600/40" title="恢复显示"><i class="fa-solid fa-rotate-left"></i></button>`
                     : `<button type="button" onclick="removeReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg border border-rose-600/40" title="移除（不是 galgame / 扫描错误）"><i class="fa-solid fa-trash-can"></i></button>`;
@@ -2980,7 +3062,7 @@
                     <div class="flex items-start gap-3">
                         ${cover}
                         <div class="min-w-0 flex-1">
-                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)} ${hiddenBadge}</div>
+                            <div class="text-sm font-bold text-white truncate" title="${escapeAttr(g.title)}">${escapeHtml(g.title)} ${manualBadge}${hiddenBadge} ${renameBtn}</div>
                             <div class="text-[11px] text-slate-400 truncate">${sub} · <span class="text-slate-500">${escapeHtml(reportPageTitle(g.pageId))}</span></div>
                             ${pathHtml}
                         </div>
