@@ -2348,7 +2348,7 @@ test("page texts: manager can rename terms for own page only (isolated)", async 
   // 管理者只提交 texts，即可为本页自定义术语（服务端按字段部分更新，标题等不受影响）。
   const saved = await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
     method: "PUT", headers: managerHeaders,
-    body: JSON.stringify({ texts: { "clan.name.label": "galgame记录名称：", "signup.submit": "确认报名并绑定", "empty.key": "" } })
+    body: JSON.stringify({ texts: { "clan.name.label": "游戏记录名称：", "signup.submit": "确认报名并绑定", "empty.key": "" } })
   });
   assert.equal(saved.status, 200, "页面管理者应能保存本页文案");
 
@@ -2356,7 +2356,7 @@ test("page texts: manager can rename terms for own page only (isolated)", async 
   let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
   const aView = view.pages.find(p => p.id === pageA.id);
   const bView = view.pages.find(p => p.id === pageB.id);
-  assert.equal(aView.texts["clan.name.label"], "galgame记录名称：");
+  assert.equal(aView.texts["clan.name.label"], "游戏记录名称：");
   assert.equal(aView.texts["signup.submit"], "确认报名并绑定");
   assert.equal("empty.key" in aView.texts, false, "空字符串表示不覆盖，不应被保存");
   assert.deepEqual(bView.texts, {}, "另一页面不应受影响");
@@ -2364,7 +2364,7 @@ test("page texts: manager can rename terms for own page only (isolated)", async 
 
   // 站点所有者视角同样能看到该页文案。
   view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
-  assert.equal(view.pages.find(p => p.id === pageA.id).texts["clan.name.label"], "galgame记录名称：");
+  assert.equal(view.pages.find(p => p.id === pageA.id).texts["clan.name.label"], "游戏记录名称：");
 
   // 未分配到 B 页的管理者无权修改 B 页文案。
   assert.equal((await runApi(onRequest, env, `/api/pages/${pageB.id}`, {
@@ -2677,7 +2677,7 @@ test("游戏库：设备绑定归属页面、网页人工标注不被上报覆�
     method: "PUT", headers: adminHeaders, body: JSON.stringify({ tags: ["cleared"] })
   })).status, 404);
 
-  // 移除（隐藏）扫描错误 / 非 galgame 的条目：软删除后默认不再出现，hidden=1 可见，可恢复。
+  // 移除（隐藏）扫描错误 / 非游戏的条目：软删除后默认不再出现，hidden=1 可见，可恢复。
   assert.equal((await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
     method: "DELETE", headers: adminHeaders
   })).status, 200);

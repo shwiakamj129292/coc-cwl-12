@@ -738,7 +738,7 @@ async function reportGameUpdate(db, request, gameId) {
   return json({ ok: true, gameId, pageId: row.page_id || MAIN_PAGE_ID });
 }
 
-// 移除一条「扫描错误 / 不是 galgame」的游戏：软删除（hidden=1）。
+// 移除一条「扫描错误 / 不是游戏」的条目：软删除（hidden=1）。
 // 不物理删除，是因为整库上报会重新写入——隐藏标记不会被同步覆盖，所以移除后不会又冒出来。
 async function reportGameDelete(db, gameId) {
   const row = await first(db, "SELECT g.id AS id, d.page_id AS page_id FROM report_games g JOIN report_devices d ON d.id = g.device_id WHERE g.id = ?", gameId);
@@ -845,7 +845,7 @@ async function coverSearchFetch(url, init) {
 
 async function coverSearchSource(source, q, env) {
   // 未萌（聚合站）：匿名即可用，一次查询对齐 VNDB / Bangumi / Steam / DLsite / 批评空间 六源。
-  // nsfw=true 才能搜到 R18 作品（galgame 多为 R18，故默认带上）。
+  // nsfw=true 才能搜到 R18 作品（故默认带上，覆盖更全）。
   if (source === "nextmoe") {
     const headers = { Accept: "application/json", "User-Agent": "GalCollector/1.0" };
     if (env && env.NEXTMOE_API_KEY) headers.Authorization = `Bearer ${env.NEXTMOE_API_KEY}`;
@@ -2182,7 +2182,7 @@ function parseModules(value) {
 }
 
 // 本页文案：键 -> 文本。用于让页面管理者本页自定义术语与文字
-// （例如把页面里的「部落」改成「galgame记录」）。键名与全站文案一致；
+// （例如把页面里的「部落」改成「游戏记录」）。键名与全站文案一致；
 // 空值表示不覆盖该键，回落到全站文案或元素自带默认文案。
 function parsePageTexts(value) {
   let parsed = null;
@@ -3713,7 +3713,7 @@ async function handle(request, env) {
         if (!gameRow) return json({ error: "游戏不存在" }, 404);
         if (!managerScope.has(gameRow.page_id || MAIN_PAGE_ID)) return json({ error: "没有操作权限" }, 403);
       }
-      // DELETE：把「扫描错误 / 不是 galgame」的条目移除（软删除，隐藏）。
+      // DELETE：把「扫描错误 / 不是游戏」的条目移除（软删除，隐藏）。
       if (method === "DELETE") return reportGameDelete(db, gameId);
       if (method !== "PUT" && method !== "POST") return json({ error: "method" }, 405);
       return reportGameUpdate(db, request, gameId);
