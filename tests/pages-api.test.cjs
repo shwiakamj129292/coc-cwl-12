@@ -1852,6 +1852,21 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
   assert.equal((await runApi(onRequest, env, "/api/ranks", {
     method: "PUT", headers: superHeaders, body: JSON.stringify({ rankOptions: [{ value: "传奇", label: "传奇", color: "sky" }] })
   })).status, 200, "最高管理员可维护全局段位库");
+  // 最高管理员的站点级能力不依赖「权限勾选」：即便只勾了 view，仍可维护段位库与主界面设置。
+  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ permissions: ["view"] })
+  });
+  assert.equal((await runApi(onRequest, env, "/api/ranks", {
+    method: "PUT", headers: superHeaders, body: JSON.stringify({ rankOptions: [{ value: "传奇", label: "传奇", color: "sky" }] })
+  })).status, 200, "最高管理员的站点级能力不依赖权限勾选");
+  assert.equal((await runApi(onRequest, env, "/api/settings", {
+    method: "PUT", headers: superHeaders, body: JSON.stringify({ timezone: "Asia/Shanghai" })
+  })).status, 200, "最高管理员即使只勾 view 也能改站点级设置");
+  // 恢复全部权限，供后续断言使用。
+  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ permissions: ["view", "manage_items", "submit", "manage_clans", "manage_ranks"] })
+  });
   assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: superHeaders })).status, 200, "最高管理员可进入管理者管理");
   assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: superHeaders })).status, 200);
   assert.equal((await runApi(onRequest, env, "/api/admin/storage/prune", { method: "POST", headers: superHeaders })).status, 200);

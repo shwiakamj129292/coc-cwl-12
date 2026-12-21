@@ -2947,8 +2947,8 @@ async function handle(request, env) {
     }
     return null;
   };
-  // 全局段位库：站点所有者或拥有「管理段位库」权限的管理者（含最高管理员）。
-  const ranksActor = adminActor || (currentManager && managerPerms.includes("manage_ranks")
+  // 全局段位库：站点所有者、持有「全部页面」通配的最高管理员，或拥有「管理段位库」权限的管理者。
+  const ranksActor = adminActor || (currentManager && (managerScope.wildcard || managerPerms.includes("manage_ranks"))
     ? { name: managerScope.wildcard ? SUPER_MANAGER_NAME : "管理者", token: currentManager.tag || currentManager.id }
     : null);
 

@@ -1537,8 +1537,8 @@
 
         // 当前管理端令牌：站点所有者优先，其次管理者（两者互斥，任一时刻只有一个有效）。
         function staffToken() { return adminToken || managerToken; }
-        // 是否拥有「管理主界面部落」权限（站点所有者默认拥有）。
-        function canManageClans() { return isAdmin || managerPerms.includes('manage_clans'); }
+        // 是否拥有「管理主界面部落」权限（站点所有者与最高管理员默认拥有）。
+        function canManageClans() { return isAdmin || isSuperManager() || managerPerms.includes('manage_clans'); }
         // 部落 / 报名按页面隔离：主页面用全局 clans，自定义页面用各页自带的 clans。
         function clansForPage(pageId) {
             if (!pageId || pageId === 'main') return clans;
@@ -1564,8 +1564,8 @@
             const p = customPages.find(x => x.id === pageId);
             return (p && p.thOptions) || [];
         }
-        // 是否拥有「管理段位库」权限（决定「按段位筛选部落」的筛选分类，站点所有者默认拥有）。
-        function canManageRanks() { return isAdmin || managerPerms.includes('manage_ranks'); }
+        // 是否拥有「管理段位库」权限（决定「按段位筛选部落」的筛选分类，站点所有者与最高管理员默认拥有）。
+        function canManageRanks() { return isAdmin || isSuperManager() || managerPerms.includes('manage_ranks'); }
 
         // ===== 通用 API 请求封装 =====
         async function api(path, options = {}) {
@@ -2377,6 +2377,8 @@
             // 最高管理员：在「管理者」气泡里同样享有站点级（全局管理）功能。
             const asAdmin = asOwner || (role === 'manager' && isSuperManager());
             const asManager = isManager && (role === 'manager' || role === 'admin'); // 管理者/站点所有者气泡：本页工具
+            // 主界面：站点所有者 / 最高管理员同样可「按本页」管理主界面的各项设置与数据。
+            const mainAsPage = currentView === 'main' && isSiteOperator();
             const page = currentPage();
             const pid = page ? escapeQuotes(page.id) : '';
 
@@ -2410,18 +2412,26 @@
             visibleTabs.forEach(p => pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
             if (asManager && page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
 
-            // —— 本页工具：仅管理者（含站点所有者）气泡；访客气泡不出现 ——
+            // —— 本页工具：仅管理者（含站点所有者 / 最高管理员）气泡；访客气泡不出现 ——
             const pageToolBtns = [];
             if (asManager) {
                 pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
-                if (currentView === 'main' && managerHasAllPages() && !asOwner) {
-                    // 主界面工具：持有「全部页面」通配的管理者（内置最高管理员）可在主界面管理部落 / 报名 / 段位。
-                    if (canManageClans()) {
-                        pageToolBtns.push(barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'));
-                        pageToolBtns.push(barBtn('openImportModal()', 'fa-file-import', '主界面批量导入'));
-                        pageToolBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-broom', '清空名单', { warn: true }));
-                    }
-                    if (canManageRanks()) pageToolBtns.push(barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'));
+                if (mainAsPage) {
+                    // 主界面同样「按本页」管理：站点所有者 / 最高管理员可管理主界面的设置、文案、段位、部落、报名与功能模块。
+                    pageToolBtns.push(barBtn('openMainPageModal()', 'fa-sliders', '本页设置'));
+                    pageToolBtns.push(barBtn('openFontModal()', 'fa-font', '字体设置'));
+                    pageToolBtns.push(barBtn('toggleTextEditMode()', 'fa-pen-to-square', '本页文案',
+                        { id: 'text-edit-toggle-btn', title: '修改主界面的术语 / 文字（全部页面默认沿用）' }));
+                    pageToolBtns.push(barBtn('openRankManageModal()', 'fa-layer-group', '本页段位管理'));
+                    pageToolBtns.push(barBtn('openCreateClanModal()', 'fa-circle-plus', '本页新增部落'));
+                    pageToolBtns.push(barBtn('openImportModal()', 'fa-file-import', '本页微信群导入'));
+                    pageToolBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-broom', '清空本页报名', { warn: true }));
+                    pageToolBtns.push(barBtn("openTimezoneModal('site')", 'fa-clock-rotate-left', '本页时区',
+                        { title: '主界面默认显示时区（即站点时区；个人如自设时区则优先个人）' }));
+                    pageToolBtns.push(barBtn("toggleMainModule('league')", 'fa-stopwatch', '联赛倒计时',
+                        { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }));
+                    pageToolBtns.push(barBtn("toggleMainModule('war')", 'fa-shield-halved', '部落战状态',
+                        { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }));
                 } else if (page && canManagePage(page)) {
                     // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（站点所有者与页面管理者均可改）。
                     pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
@@ -2448,35 +2458,38 @@
             // —— 全局管理：站点所有者气泡，或最高管理员（在管理者气泡里）——
             const adminBtns = [];
             if (asAdmin) {
-                adminBtns.push(
-                    barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'),
-                    barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置')
-                );
-                // 主界面部落 / 段位：站点所有者在全局管理里直接管；
-                // 最高管理员已在「本页工具」里获得同样的能力，这里不再重复显示。
-                if (asOwner) {
-                    adminBtns.push(
-                        barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'),
-                        barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'),
-                        barBtn('openImportModal()', 'fa-file-import', '主界面批量导入')
-                    );
+                adminBtns.push(barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'));
+                // 身处主界面时，主界面的各项设置已并入上方「本页工具」，此处只保留站点级管理，避免重复。
+                if (!mainAsPage) {
+                    adminBtns.push(barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置'));
+                    if (asOwner) {
+                        adminBtns.push(
+                            barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'),
+                            barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'),
+                            barBtn('openImportModal()', 'fa-file-import', '主界面批量导入')
+                        );
+                    }
                 }
                 adminBtns.push(
                     barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'),
-                    barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计'),
-                    barBtn('openFontModal()', 'fa-font', '字体设置'),
-                    barBtn('openTimezoneModal(\'site\')', 'fa-globe', '站点时区', { title: '全站默认时区；主界面与未单独设置时区的页面都跟随它' }),
-                    barBtn(`toggleMainModule('league')`, 'fa-stopwatch', '主界面联赛倒计时',
-                        { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }),
-                    barBtn(`toggleMainModule('war')`, 'fa-shield-halved', '主界面部落战状态',
-                        { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }),
-                    barBtn('toggleTextEditMode()', 'fa-pen-to-square', '文案编辑', { id: 'text-edit-toggle-btn' }),
-                    barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' })
+                    barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计')
                 );
+                if (!mainAsPage) {
+                    adminBtns.push(
+                        barBtn('openFontModal()', 'fa-font', '字体设置'),
+                        barBtn('openTimezoneModal(\'site\')', 'fa-globe', '站点时区', { title: '全站默认时区；主界面与未单独设置时区的页面都跟随它' }),
+                        barBtn(`toggleMainModule('league')`, 'fa-stopwatch', '主界面联赛倒计时',
+                            { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }),
+                        barBtn(`toggleMainModule('war')`, 'fa-shield-halved', '主界面部落战状态',
+                            { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }),
+                        barBtn('toggleTextEditMode()', 'fa-pen-to-square', '文案编辑', { id: 'text-edit-toggle-btn' })
+                    );
+                }
+                adminBtns.push(barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' }));
                 // 站点所有者专属：改登录密码（身份凭证）与清空名单。最高管理员的清空名单在「本页工具」里。
                 if (asOwner) {
                     adminBtns.push(barBtn('openChangePasswordModal()', 'fa-key', '修改登录密码'));
-                    adminBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true }));
+                    if (!mainAsPage) adminBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true }));
                 }
             }
 
