@@ -875,6 +875,12 @@ function managerPageScope(row) {
   return { wildcard, has: (id) => wildcard || set.has(id) };
 }
 
+// 「站点级管理者」：持有「全部页面」通配的管理者（内置最高管理员）。
+// 与站点所有者一样，可执行站点级设置（/api/settings）与页面管理等操作。
+function isSuperManager(row) {
+  return !!row && managerPageScope(row).wildcard;
+}
+
 // 管理者自己看到的信息：不含「特别标签」，也不含他人的页面权限。
 function managerSelfView(row) {
   return {
