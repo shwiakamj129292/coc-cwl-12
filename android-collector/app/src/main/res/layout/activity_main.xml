@@ -244,6 +244,21 @@
             android:layout_height="wrap_content"
             android:text="@string/btn_log" />
 
+        <!-- 换新包 / 换手机时用：把全部设置（含 #R- 令牌）导出成一段可复制的备份码，新装后粘贴即恢复。
+             填回同一个令牌，网站上已有的游戏库与人工标注会全部继承回来。 -->
+        <Button
+            android:id="@+id/btnBackup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_backup" />
+
+        <Button
+            android:id="@+id/btnRestore"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_restore" />
+
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"

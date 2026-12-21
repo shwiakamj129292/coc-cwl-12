@@ -2901,6 +2901,33 @@
                 document.execCommand('copy'); document.body.removeChild(ta);
             } catch (e) {}
         }
+        // 「在手机上打开」按钮的文案：按 key 类型说明这次会打开什么。
+        function reportOpenLabel(key) {
+            const s = String(key || '');
+            if (s.startsWith('app:') || s.startsWith('apk:')) return '打开应用';
+            if (s.startsWith('apkfile:')) return '打开安装包';
+            if (s.startsWith('archive:')) return '打开压缩包';
+            if (s.startsWith('emulator:')) return '打开游戏目录';
+            return '在手机上打开';
+        }
+        // 用自定义 scheme 唤起「游戏库采集」App，让它在本机执行跳转。
+        // 网页无权访问本机文件，只能把这条游戏的 key 交给 App，由 App 决定怎么打开
+        // （已安装应用→直接启动；安装包 / 压缩包→系统「打开方式」；游戏目录→文件管理器定位）。
+        function openInCollectorApp(key, title) {
+            const k = String(key || '').trim();
+            if (!k) return;
+            const url = 'galcollector://open?key=' + encodeURIComponent(k) + '&title=' + encodeURIComponent(String(title || ''));
+            // 用隐藏 iframe 触发：App 没装时只是静默失败，不会把当前网页跳走。
+            const frame = document.createElement('iframe');
+            frame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
+            frame.src = url;
+            document.body.appendChild(frame);
+            setTimeout(() => { try { frame.remove(); } catch (e) {} }, 1500);
+            if (!window.__collectorOpenHinted) {
+                window.__collectorOpenHinted = true;
+                alert('已尝试唤起「游戏库采集」App 打开这条游戏。\n\n· 没反应？多半是手机上还没装（或没装新版）采集 App，请到「设备上报管理」里下载安装最新 APK。\n· App 会按类型处理：已安装应用→直接启动；安装包 / 压缩包→系统「打开方式」；游戏目录→文件管理器定位。\n· 若只是想把路径拿去别处用，用旁边的「复制」。');
+            }
+        }
         // 页面下拉选项：主页面 + 全部自定义页面。
         function reportPageOptions() {
             return [{ id: 'main', title: '主页面（默认）' }].concat(customPages.map(p => ({ id: p.id, title: p.title })));
@@ -3265,6 +3292,10 @@
                     ${(g.coverOverridden || g.coverAuto) ? `<button type="button" onclick="restoreReportCover('${escapeQuotes(g.id)}')" class="${btnCls} text-amber-300" title="清除手动 / 自动封面，恢复为手机上报的封面"><i class="fa-solid fa-rotate-left"></i> 恢复原封面</button>` : ''}
                     ${isManual ? `<button type="button" onclick="renameReportGame('${escapeQuotes(g.id)}','${escapeQuotes(g.title)}')" class="${btnCls}" title="改游戏名"><i class="fa-solid fa-pen"></i> 改名</button>` : ''}
                 </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="openInCollectorApp('${escapeQuotes(g.key || '')}','${escapeQuotes(g.title)}')" class="${btnCls} text-emerald-300" title="在手机上用「游戏库采集」App 打开：已安装应用直接启动，安装包 / 压缩包用「打开方式」，游戏目录用文件管理器定位"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${escapeHtml(reportOpenLabel(g.key))}</button>
+                    ${path ? `<button type="button" onclick="reportCopy('${escapeQuotes(path)}')" class="${btnCls}" title="复制${escapeAttr(reportGamePathLabel(g.key))}"><i class="fa-regular fa-copy"></i> 复制${escapeHtml(reportGamePathLabel(g.key))}</button>` : ''}
+                </div>
                 <div>
                     <div class="text-[11px] text-slate-400 mb-1">备注</div>
                     <input type="text" maxlength="300" value="${escapeAttr(g.note || '')}" placeholder="如：通关时间 / 版本 / 下载来源" onchange="saveReportGame('${escapeQuotes(g.id)}','note',this.value)" class="${inputCls}">
@@ -3361,7 +3392,7 @@
                 const path = reportGamePath(g.key);
                 // 手动添加的条目没有「所在文件」，不显示路径行。
                 const pathHtml = (!isManual && path)
-                    ? `<div class="text-[11px] text-slate-500 truncate mt-0.5" title="${escapeAttr(path)}"><i class="fa-regular fa-folder-open"></i> ${escapeHtml(reportGamePathLabel(g.key))}：<span class="text-slate-400">${escapeHtml(path)}</span> <button type="button" onclick="reportCopy('${escapeQuotes(path)}')" class="text-slate-500 hover:text-sky-400" title="复制路径"><i class="fa-regular fa-copy"></i></button></div>`
+                    ? `<div class="text-[11px] text-slate-500 truncate mt-0.5" title="${escapeAttr(path)}"><i class="fa-regular fa-folder-open"></i> ${escapeHtml(reportGamePathLabel(g.key))}：<span class="text-slate-400">${escapeHtml(path)}</span> <button type="button" onclick="reportCopy('${escapeQuotes(path)}')" class="text-slate-500 hover:text-sky-400" title="复制路径"><i class="fa-regular fa-copy"></i></button> <button type="button" onclick="openInCollectorApp('${escapeQuotes(g.key || '')}','${escapeQuotes(g.title)}')" class="text-slate-500 hover:text-emerald-400" title="在手机上用采集 App 打开"><i class="fa-solid fa-arrow-up-right-from-square"></i></button></div>`
                     : '';
                 const hiddenBadge = g.hidden ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">已移除</span>' : '';
                 const manualBadge = isManual ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">手动</span>' : '';
@@ -3524,7 +3555,10 @@
                         ${deviceLine}
                         ${reportGamePath(g.key) ? `<div class="text-[10px] text-slate-500 truncate" title="${escapeAttr(reportGamePath(g.key))}"><i class="fa-regular fa-folder-open"></i> ${escapeHtml(reportGamePath(g.key))}</div>` : ''}
                         ${note}${review}
-                        <div class="text-[10px] text-sky-400 mt-1"><i class="fa-solid fa-sliders"></i> 点此操作（标签 / 封面 / 评分 / 备注…）</div>
+                        <div class="flex items-center justify-between gap-2 mt-1">
+                            <span class="text-[10px] text-sky-400"><i class="fa-solid fa-sliders"></i> 点卡片操作（标签 / 封面 / 评分…）</span>
+                            <button type="button" onclick="event.stopPropagation();openInCollectorApp('${escapeQuotes(g.key || '')}','${escapeQuotes(g.title)}')" class="text-[10px] text-emerald-400 hover:text-emerald-300 shrink-0" title="在手机上用「游戏库采集」App 打开"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${escapeHtml(reportOpenLabel(g.key))}</button>
+                        </div>
                     </div>
                 </div>`;
             }).join('');

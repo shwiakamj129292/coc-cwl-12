@@ -33,3 +33,6 @@ android-collector/*.iml
 
 # 站点提供给用户下载的采集 App（随站点部署，需纳入版本库）
 !public/*.apk
+
+# 采集 App 的固定签名密钥：故意提交，保证后续版本能用同一密钥覆盖升级（见 android-collector/HANDOVER.md）
+!android-collector/release.keystore
