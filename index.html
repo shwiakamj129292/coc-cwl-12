@@ -2451,10 +2451,13 @@
             // 我的时区：三种气泡（访客 / 管理者 / 站点所有者）都有，各自改自己看到的时钟 / 同步时间显示。
             actionBtns.push(barBtn('openTimezoneModal(\'personal\')', 'fa-clock', '我的时区',
                 { title: '设置你本机看到的时区 / 国家时间（只影响显示，不影响联赛报名固定锚点）' }));
-            // 泡泡固定 / 自动漂：按「令牌主人」记忆；固定后拖动泡泡即可钉在喜欢的位置。
-            actionBtns.push(barBtn('toggleBubblePin()', bubblePinned ? 'fa-thumbtack' : 'fa-wind',
-                bubblePinned ? '泡泡已固定' : '固定泡泡',
-                { active: bubblePinned, title: bubblePinned ? '泡泡已固定在原位：可直接拖动泡泡改位置，点击此按钮恢复自动漂浮' : '把泡泡钉在固定位置：开启后拖动泡泡即可放置，设置按你的认证符号记住' }));
+            // 泡泡固定 / 自动漂：按「当前身份 + 令牌主人」分别记忆。
+            // 固定只作用于「当前这颗」泡泡，其它泡泡照常自动漂浮。
+            const pinRole = activeRole || 'visitor';
+            const pinnedThis = isRolePinned(pinRole);
+            actionBtns.push(barBtn(`toggleBubblePin('${pinRole}')`, pinnedThis ? 'fa-thumbtack' : 'fa-wind',
+                pinnedThis ? '这颗泡泡已固定' : '固定这颗泡泡',
+                { active: pinnedThis, title: pinnedThis ? '这颗泡泡已钉住：可直接拖动改位置，其它泡泡照常漂浮；点此恢复自动漂浮' : '只把当前身份这颗泡泡钉在固定位置：开启后拖动即可放置，按令牌主人 + 身份分别记住' }));
             // 自助建页：任何人都能给自己开一个页面（站点所有者可一键关闭）。
             if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
                 { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
@@ -2603,13 +2606,14 @@
         let activeRole = null;       // 当前打开面板的角色，null 表示面板收起
         const roleBubblePos = {};    // 记住每个气泡的漂浮参数，重绘时不会乱跳
 
-        // ===== 泡泡固定 / 拖动（按「令牌主人」记忆）=====
-        // 每个令牌主人（deviceToken）各自记忆「自动漂」还是「固定某处」；
-        // 固定后把泡泡拖到喜欢的位置即钉住，刷新、下次进来仍按该令牌恢复。
+        // ===== 泡泡固定 / 拖动（按「身份 + 令牌主人」分别记忆）=====
+        // 每个令牌主人（deviceToken）的每种身份各自记忆「自动漂」还是「固定某处」；
+        // 固定后把该泡泡拖到喜欢的位置即钉住，刷新、下次进来仍按该令牌恢复，互不影响。
         const BUBBLE_PREF_PREFIX = 'coc-bubble-pref:';
-        let bubblePinned = false;        // true=固定模式，false=自动漂（默认）
-        let bubblePinnedPos = {};        // 固定模式下各角色坐标（视口百分比）：{ visitor: { l, t } }
+        let bubblePinnedRoles = {};      // 哪些身份的泡泡被固定：{ visitor: true, admin: true }；未列出的继续自动漂
+        let bubblePinnedPos = {};        // 固定泡泡各自的坐标（视口百分比）：{ visitor: { l, t } }
         function bubblePrefKey() { return BUBBLE_PREF_PREFIX + (deviceToken || 'guest'); }
+        function isRolePinned(roleId) { return !!bubblePinnedRoles[roleId]; }
         // 固定模式的默认落点：靠右侧依次排开，用户可再拖动微调。
         function defaultPinnedPos(roleId) {
             const idx = Math.max(0, ROLE_DEFS.findIndex(r => r.id === roleId));
@@ -2619,15 +2623,19 @@
             let raw = null;
             try { raw = JSON.parse(localStorage.getItem(bubblePrefKey()) || 'null'); } catch (e) { raw = null; }
             raw = raw && typeof raw === 'object' ? raw : {};
-            bubblePinned = !!raw.pin;
+            if (raw.pin && typeof raw.pin === 'object') bubblePinnedRoles = raw.pin;
+            else if (raw.pin === true) bubblePinnedRoles = Object.fromEntries(ROLE_DEFS.map(r => [r.id, true]));  // 兼容旧的「全部固定」
+            else bubblePinnedRoles = {};
             bubblePinnedPos = (raw.pos && typeof raw.pos === 'object') ? raw.pos : {};
         }
         function saveBubblePref() {
-            try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinned, pos: bubblePinnedPos })); } catch (e) { /* 隐私模式忽略 */ }
+            try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinnedRoles, pos: bubblePinnedPos })); } catch (e) { /* 隐私模式忽略 */ }
         }
-        // 切换「自动漂 ↔ 固定」：固定后由用户拖动泡泡钉到喜欢的位置。
-        function toggleBubblePin() {
-            bubblePinned = !bubblePinned;
+        // 切换「某颗泡泡」的自动漂 ↔ 固定：固定后由用户拖动这颗泡泡钉到喜欢的位置，其它泡泡不受影响。
+        function toggleBubblePin(roleId) {
+            const id = roleId || activeRole || 'visitor';
+            if (bubblePinnedRoles[id]) delete bubblePinnedRoles[id];
+            else bubblePinnedRoles[id] = true;
             saveBubblePref();
             const box = document.getElementById('floating-bubbles');
             if (box) box.dataset.roles = '';   // 清掉缓存键，强制重建以应用新外观
@@ -2705,8 +2713,8 @@
             if (!box) return;
             const roles = visibleRoles();
             if (activeRole && !roles.some(r => r.id === activeRole)) { activeRole = null; }
-            // 固定 / 自动漂两种模式也纳入缓存键：切换模式时强制重建 DOM，应用对应外观。
-            const key = roles.map(r => r.id).join(',') + (bubblePinned ? '|pin' : '|float');
+            // 每个身份的固定 / 自动漂状态都纳入缓存键：任一颗切换状态时强制重建 DOM。
+            const key = roles.map(r => r.id + (isRolePinned(r.id) ? '*' : '')).join(',');
             if (box.dataset.roles === key) {
                 box.querySelectorAll('.role-bubble-core').forEach(el => {
                     el.classList.toggle('is-open', el.getAttribute('data-role') === activeRole);
@@ -2716,7 +2724,7 @@
             box.dataset.roles = key;
             box.innerHTML = roles.map(r => {
                 const open = activeRole === r.id ? ' is-open' : '';
-                if (bubblePinned) {
+                if (isRolePinned(r.id)) {
                     const p = bubblePinnedPos[r.id] || (bubblePinnedPos[r.id] = defaultPinnedPos(r.id));
                     return `<div class="role-bubble is-pinned" data-role-id="${r.id}" style="left:${p.l}%;top:${p.t}%;--b1:${r.b1};--b2:${r.b2}">`
                         + `<div class="role-bubble-bob">`
@@ -2729,7 +2737,7 @@
                     + `<button type="button" class="role-bubble-core${open}" data-role="${r.id}" title="菜单" aria-label="菜单"></button>`
                     + `</div></div>`;
             }).join('');
-            if (bubblePinned) {
+            if (roles.some(r => isRolePinned(r.id))) {
                 box.querySelectorAll('.role-bubble.is-pinned').forEach(attachBubbleDrag);
                 saveBubblePref();   // 落盘首次生成的默认落点，保证下次进来位置一致
             }
