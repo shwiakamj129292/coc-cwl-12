@@ -94,14 +94,15 @@
 
 ## 采集 App · 打包 / 签名 / 发布（每次发新版本都照这个来）
 
-发一版新 APK 只需按顺序做这几步，重点是**永远用仓库里固定的那个签名密钥**：
+发一版新 APK 只需按顺序做这几步，重点是**永远用同一把固定的签名密钥**（密钥文件本身**不入库**）：
 
 1. **改版本号**：`android-collector/app/build.gradle.kts` 里 `versionCode` 加 1、`versionName` 改成新版本号。
    （网站会自动读取 `versionName` 与 `CHANGELOG.md` 显示在下载处，改这里网站就跟着更新。）
 2. **写更新日志**：在 `android-collector/CHANGELOG.md` **最上面**新增一节（`## vX.Y（日期）` + 若干 `- 条目`）。
-3. **签名密钥**：`android-collector/release.keystore`（alias `galcollector`，仓库口令 `galcollector2026`，已配在 `app/build.gradle.kts` 的 `signingConfigs.create("release")`）。
-   - 这个密钥**故意纳入版本库**（`.gitignore` 里专门加了白名单 `!android-collector/release.keystore`），因为只有始终用同一密钥签名，装着旧版的用户才能**覆盖安装**升级。
-   - **不要删、不要改名、不要换**。密钥一旦丢失，之后所有版本都只能让用户**先卸载再安装**（且卸载会清掉设备上报令牌）。
+3. **签名密钥（已移出仓库）**：密钥文件 `android-collector/release.keystore` 与口令 `android-collector/keystore.properties` 都在 `.gitignore` 里，**不进版本库**。
+   - 构建时 `app/build.gradle.kts` 依次读取：本地 `keystore.properties` → 环境变量 `GAL_KEYSTORE_STORE_PASSWORD` / `GAL_KEYSTORE_KEY_ALIAS` / `GAL_KEYSTORE_KEY_PASSWORD`；都没有时退化为「无签名构建」（绝不把密钥写死进仓库）。
+   - **必须始终用同一把密钥签名**，装着旧版的用户才能**覆盖安装**升级。换密钥会让所有用户被迫「先卸载再安装」（卸载会清掉手机里的本地配置：服务器地址 / #R- 令牌 / 目录与勾选）。
+   - **取回 / 备份密钥**：登录站点（站点所有者或最高管理员）→「全局管理」→ **「签名密钥保险箱」**，可查看 / 复制口令、下载 `.keystore`、替换或清除（密钥与口令以 AES-GCM 加密存放于服务器 `settings` 表）。换电脑或重装环境时在这里取回即可，不必把密钥留在公开仓库。
 4. **出包**：`cd android-collector && ./gradlew assembleRelease`，产物 `app/build/outputs/apk/release/app-release.apk`。
 5. **发布**：把产物**覆盖**到站点下载位 `public/gal-collector.apk`（`npm run build` 会把它拷进 `dist/`）。
 6. **提交**：走下方「接手须知」里的分支 + PR 流程合并进 `main`，Cloudflare 会自动部署、下载处即更新。
@@ -140,12 +141,12 @@ SDK 组件（`cmdline-tools` + `platform-tools` + `platforms;android-34` + `buil
   git checkout main && git pull --ff-only
   ```
 - **部署**：合并进 `main` 会触发 Cloudflare 自动部署；站点只用 `dist/`，`android-collector/` 不参与部署。
-- **出 APK**：沙箱已自带 Android SDK（`/opt/android-sdk`）与 JDK17，可直接编译出包，命令见上方「沙箱内构建」；也可用 Android Studio 打开工程 `./gradlew assembleRelease`。**务必用仓库里的 `release.keystore`**（见「采集 App · 打包 / 签名 / 发布」）。
-- **测试**：`npm test` 应 47 条全过（含设备上报用例）。`npm run build` 在沙箱会因缺 `node_modules`（`@fortawesome/...`）报 ENOENT，属既有现象，与本次改动无关。
+- **出 APK**：沙箱已自带 Android SDK（`/opt/android-sdk`）与 JDK17，可直接编译出包，命令见上方「沙箱内构建」；也可用 Android Studio 打开工程 `./gradlew assembleRelease`。**务必用同一把固定密钥**（本地 `keystore.properties` + `release.keystore`，或 CI 环境变量；见「采集 App · 打包 / 签名 / 发布」）。
+- **测试**：`npm test` 应 48 条全过（含设备上报与签名密钥保险箱用例）。`npm run build` 在沙箱会因缺 `node_modules`（`@fortawesome/...`）报 ENOENT，属既有现象，与本次改动无关。
 
 ## 快速验证 / 接手入口
 
-- 跑测试：`npm test`（应 47 条全过，其中包含设备上报用例）。
+- 跑测试：`npm test`（应 48 条全过，其中包含设备上报与签名密钥保险箱用例）。
 - 上报链路自测：用站点所有者账号 `POST /api/admin/report-devices` 拿 `#R-` 令牌 → 用采集 App 或直接 `curl` 往 `POST /api/report/sync` 发一条 `full` 快照 → 再 `GET /api/report/games` / `GET /api/report/events` 应能看到记录与 `installed` 事件。
 - 前端展示（**已做**）：站点「我的页面」里内嵌了游戏库（调用 `GET /api/report/games`），每条游戏可**点开直接操作**（打标签 / 换封面 / 评分 / 备注 / 改名 / 移除），可按**设备 / 标签**快速筛选、并显示所属设备。
 - 网页「打开」→ 唤起采集 App：网页游戏库里每条有「打开应用 / 打开安装包 / 打开压缩包 / 打开游戏目录」按钮，点它用隐藏 iframe 触发自定义 scheme `galcollector://open?key=…&title=…`；App 端由 [OpenTargetActivity.kt](file:///workspace/android-collector/app/src/main/java/com/galreport/collector/OpenTargetActivity.kt) 接收，按 key 前缀在本机执行跳转（启动应用 / 系统「打开方式」/ 文件管理器定位，失败则复制路径）。scheme 注册在 `AndroidManifest.xml`，共享文件经 `FileProvider`（`${applicationId}.fileprovider` + `res/xml/file_paths.xml`）。

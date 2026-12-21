@@ -2944,3 +2944,53 @@ test("网站端自动补全封面：多源择优，且不覆盖手机上报的�
   }
 });
 
+test("签名密钥保险箱：仅站点级身份可读写、加密存放、可清除", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "vault-admin-password" };
+
+  // 未登录 / 无令牌：一律 403。
+  assert.equal((await runApi(onRequest, env, "/api/admin/signing-key")).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/admin/signing-key", {
+    method: "PUT", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ keystoreBase64: "AAAA" })
+  })).status, 403);
+
+  const adminHeaders = await adminHeadersFor(onRequest, env, "vault-admin-password");
+
+  // 初始未配置。
+  assert.deepEqual(await readJson(await runApi(onRequest, env, "/api/admin/signing-key", { headers: adminHeaders })), { configured: false });
+
+  // 保存：keyPassword 缺省时回落为 storePassword。
+  const keystoreBase64 = Buffer.from("fake-keystore-bytes").toString("base64");
+  assert.equal((await runApi(onRequest, env, "/api/admin/signing-key", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ keyAlias: "galcollector", storePassword: "s3cret-pass", keystoreBase64 })
+  })).status, 200);
+
+  const vault = await readJson(await runApi(onRequest, env, "/api/admin/signing-key", { headers: adminHeaders }));
+  assert.equal(vault.configured, true);
+  assert.equal(vault.keyAlias, "galcollector");
+  assert.equal(vault.storePassword, "s3cret-pass");
+  assert.equal(vault.keyPassword, "s3cret-pass", "keyPassword 缺省时应回落为 storePassword");
+  assert.equal(vault.keystoreBase64, keystoreBase64);
+
+  // 落库内容必须加密：不得出现明文口令或明文密钥内容。
+  const row = env.DB.prepare("SELECT value FROM settings WHERE key = 'signingKeyVault'").first();
+  assert.ok(row && String(row.value).startsWith("enc:"), "保险箱应加密存放");
+  assert.equal(String(row.value).includes("s3cret-pass"), false, "不得出现明文口令");
+  assert.equal(String(row.value).includes(keystoreBase64), false, "不得出现明文密钥内容");
+
+  // 非 base64 的密钥内容被拒。
+  assert.equal((await runApi(onRequest, env, "/api/admin/signing-key", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ storePassword: "x", keystoreBase64: "not base64!!" })
+  })).status, 400);
+
+  // 清除后回到未配置。
+  assert.equal((await runApi(onRequest, env, "/api/admin/signing-key", { method: "DELETE", headers: adminHeaders })).status, 200);
+  assert.deepEqual(await readJson(await runApi(onRequest, env, "/api/admin/signing-key", { headers: adminHeaders })), { configured: false });
+
+  // 不支持的 method。
+  assert.equal((await runApi(onRequest, env, "/api/admin/signing-key", { method: "PATCH", headers: adminHeaders })).status, 405);
+});
+
