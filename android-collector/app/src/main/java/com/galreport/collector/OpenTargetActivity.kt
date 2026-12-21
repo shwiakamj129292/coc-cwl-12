@@ -1,7 +1,6 @@
 package com.galreport.collector
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -92,7 +91,8 @@ class OpenTargetActivity : Activity() {
         openFile(file, title)
     }
 
-    /** 压缩包 key 只存了文件名：在已配置的下载 / 游戏目录里按名字找出来再打开。 */
+    /** 压缩包 key 只存了文件名：在已配置的下载 / 游戏目录里按名字找出来，
+     *  然后直接在文件管理器里定位到它所在的文件夹（不再弹「打开方式」让用户选）。 */
     private fun openArchive(name: String, title: String) {
         val prefs = Prefs(this)
         val roots = (prefs.downloadDirs + prefs.gameDirs).map { File(it) }
@@ -101,31 +101,41 @@ class OpenTargetActivity : Activity() {
             .flatMap { walkFiles(it).asSequence() }
             .firstOrNull { it.isFile && it.name.lowercase() == want }
         if (found != null) {
-            openFile(found, title)
+            locateFolder(found.parentFile ?: found)
         } else {
             copyAndToast(name, "没在下载目录里找到这个压缩包，已复制文件名")
         }
     }
 
-    /** 用文件管理器定位到游戏目录；多数文件管理器不支持「打开指定文件夹」，失败就复制路径。 */
+    /** 用文件管理器打开并定位到某个文件夹；没有能处理「文件夹」的应用时复制路径。 */
     private fun openFolder(path: String) {
         val dir = resolvePath(path)
         if (dir == null || !dir.exists()) {
             copyAndToast(path, "目录不存在（可能已移动 / 删除），已复制路径")
             return
         }
+        locateFolder(dir)
+    }
+
+    private fun locateFolder(dir: File) {
         val uri = contentUri(dir)
         if (uri != null) {
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "resource/folder")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            try {
-                startActivity(intent)
-                return
-            } catch (_: ActivityNotFoundException) {
-                // 没有文件管理器接受「打开文件夹」，回退为复制路径
+            // 只挑真正能处理「文件夹」的应用，避免又把解压 / 网盘那些无关选项一起弹出来。
+            val handlers = try {
+                packageManager.queryIntentActivities(intent, 0)
             } catch (_: Exception) {
+                emptyList()
+            }
+            if (handlers.isNotEmpty()) {
+                try {
+                    startActivity(intent)
+                    return
+                } catch (_: Exception) {
+                }
             }
         }
         copyAndToast(dir.absolutePath, "已复制目录路径，请到文件管理器里打开")
