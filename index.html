@@ -1158,9 +1158,19 @@
                 </div>
                 <p class="text-[11px] text-slate-500">创建后把生成的令牌填进手机 App 的上报令牌即可开始上报。</p>
             </div>
-            <div class="flex justify-between items-center gap-2 pt-1">
-                <a href="/gal-collector.apk" download="gal-collector.apk" class="text-xs text-emerald-400 hover:text-emerald-300 no-underline"><i class="fa-solid fa-download"></i> 下载采集 App（APK）</a>
-                <button type="button" onclick="closeReportDevicesModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
+            <div class="border-t border-slate-800 pt-3 space-y-1.5">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <a href="/gal-collector.apk" download="gal-collector.apk" class="text-xs text-emerald-400 hover:text-emerald-300 no-underline"><i class="fa-solid fa-download"></i> 下载采集 App（APK）</a>
+                    <span class="text-[11px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">最新版本 v__APK_VERSION__</span>
+                </div>
+                <!-- 版本号与更新内容在构建时从 Android 工程自动注入，避免网站显示的版本与 APK 不一致。 -->
+                <div class="text-[11px] text-slate-500 leading-relaxed">
+                    <div class="text-slate-400 mb-0.5"><i class="fa-solid fa-list-check"></i> 本次更新：</div>
+                    <div>__APK_CHANGELOG__</div>
+                </div>
+                <div class="flex justify-end pt-1">
+                    <button type="button" onclick="closeReportDevicesModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-sm font-medium transition">关闭</button>
+                </div>
             </div>
         </div>
     </div>
