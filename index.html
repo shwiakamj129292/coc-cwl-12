@@ -1111,11 +1111,11 @@
                 <h3 class="font-bold text-base text-sky-400"><i class="fa-solid fa-gamepad"></i> 游戏库</h3>
                 <button onclick="closeReportLibraryModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">这里汇总手机上报的游戏。可给每条标注「状态 / 评分 / 备注 / 评价」——这些只保存在网站，手机下次上报<b>不会覆盖</b>。绑定到某页面的设备，其游戏只在该页面与站点级管理里可见。</p>
+            <p class="text-xs text-slate-400">这里汇总手机上报的游戏。可给每条标注「标签 / 评分 / 备注 / 评价」，每条游戏可同时打多个标签（如「已通关」+「已卸载」）——这些只保存在网站，手机下次上报<b>不会覆盖</b>。绑定到某页面的设备，其游戏只在该页面与站点级管理里可见。</p>
             <div class="flex flex-wrap items-center gap-2 text-xs">
                 <select id="report-lib-page" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
                 <select id="report-lib-device" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
-                <select id="report-lib-status" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                <select id="report-lib-tag" onchange="loadReportLibrary()" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
                 <input id="report-lib-q" type="text" placeholder="搜索游戏名…" onkeydown="if(event.key==='Enter'){event.preventDefault();loadReportLibrary();}" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[140px]">
                 <label class="flex items-center gap-1 text-slate-300 cursor-pointer select-none" title="显示被「移除」的条目，可在此恢复"><input id="report-lib-show-hidden" type="checkbox" onchange="loadReportLibrary()" class="accent-rose-500"> 显示已移除</label>
                 <button onclick="loadReportLibrary()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
@@ -1127,7 +1127,8 @@
                     <select id="report-lib-add-page" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
                 </div>
                 <div class="flex flex-wrap gap-2 items-center">
-                    <select id="report-lib-add-status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
+                    <span class="text-[11px] text-slate-500 shrink-0">标签（可多选）：</span>
+                    <div id="report-lib-add-tags" class="flex flex-wrap gap-1"></div>
                     <select id="report-lib-add-rating" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white"></select>
                     <input id="report-lib-add-note" type="text" maxlength="300" placeholder="备注（可选）" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white flex-1 min-w-[140px] focus:outline-none focus:border-emerald-500">
                 </div>
@@ -2855,10 +2856,18 @@
         });
 
         // ===== 游戏库（设备上报）：展示手机上报的游戏 + 网页上人工标注 =====
-        // 标注字段（状态 / 评分 / 备注 / 评价）只存在网站；手机下次上报只更新「上报字段」，不会覆盖它们。
-        const REPORT_STATUS_LABELS = { '': '未标注', playing: '在玩', cleared: '已通关', uninstalled: '已卸载', deleted: '已删除' };
+        // 标注字段（标签 / 评分 / 备注 / 评价）只存在网站；手机下次上报只更新「上报字段」，不会覆盖它们。
+        // 一条游戏可同时打多个标签（如「已通关」+「已卸载」）。
+        const REPORT_TAG_LABELS = { playing: '在玩', cleared: '已通关', uninstalled: '已卸载', deleted: '已删除' };
+        const REPORT_TAG_STYLES = {
+            playing: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50',
+            cleared: 'bg-sky-500/20 text-sky-300 border-sky-500/50',
+            uninstalled: 'bg-amber-500/20 text-amber-300 border-amber-500/50',
+            deleted: 'bg-rose-500/20 text-rose-300 border-rose-500/50'
+        };
         const REPORT_SOURCE_LABELS = { archive: '压缩包', emulator: '模拟器', app: '应用', apk: '未安装包', manual: '手动添加' };
         let reportLibPageCache = {};   // 页面内嵌游戏库的缓存：{ pageId: { at, games } }
+        let reportLibGames = [];       // 游戏库弹窗当前展示的列表（用于标签点选时取当前标签）
 
         function reportClock(ms) {
             const n = Number(ms) || 0;
@@ -2889,9 +2898,26 @@
             sel.innerHTML = reportPageOptions().map(p =>
                 `<option value="${escapeAttr(p.id)}"${p.id === (cur || 'main') ? ' selected' : ''}>${escapeHtml(p.title)}</option>`).join('');
         }
-        function reportStatusOptionsHtml(cur) {
-            return Object.keys(REPORT_STATUS_LABELS).map(v =>
-                `<option value="${escapeAttr(v)}"${v === (cur || '') ? ' selected' : ''}>${escapeHtml(REPORT_STATUS_LABELS[v])}</option>`).join('');
+        // 标签下拉选项（筛选用）。
+        function reportTagOptionsHtml() {
+            return Object.keys(REPORT_TAG_LABELS).map(v =>
+                `<option value="${escapeAttr(v)}">${escapeHtml(REPORT_TAG_LABELS[v])}</option>`).join('');
+        }
+        // 一条游戏的标签：传 gameId 则可点（切换），否则只读展示。
+        function reportTagChipsHtml(tags, gameId) {
+            const active = new Set(tags || []);
+            return Object.keys(REPORT_TAG_LABELS).map(t => {
+                const on = active.has(t);
+                const style = on ? REPORT_TAG_STYLES[t] : 'bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-500';
+                const click = gameId ? ` onclick="toggleReportGameTag('${escapeQuotes(gameId)}','${t}')"` : '';
+                return `<button type="button"${click} class="text-[11px] px-2 py-0.5 rounded-full border ${style}">${escapeHtml(REPORT_TAG_LABELS[t])}</button>`;
+            }).join('');
+        }
+        // 只读徽标：只显示已选的标签（页面内嵌展示用）。
+        function reportTagBadgesHtml(tags) {
+            return (tags || []).map(t => REPORT_TAG_LABELS[t]
+                ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full border ${REPORT_TAG_STYLES[t]}">${escapeHtml(REPORT_TAG_LABELS[t])}</span>`
+                : '').join('');
         }
         function reportRatingOptionsHtml(cur) {
             cur = Number(cur) || 0;
@@ -2912,9 +2938,8 @@
             if (pageId && accessible.some(p => p.id === pageId)) sel.value = pageId;
             else if (!isSiteOperator()) sel.value = (accessible[0] && accessible[0].id) || '';
             else sel.value = '';
-            const st = document.getElementById('report-lib-status');
-            st.innerHTML = '<option value="">全部状态</option>' + Object.keys(REPORT_STATUS_LABELS).filter(k => k).map(v =>
-                `<option value="${escapeAttr(v)}">${escapeHtml(REPORT_STATUS_LABELS[v])}</option>`).join('');
+            const tagSel = document.getElementById('report-lib-tag');
+            tagSel.innerHTML = '<option value="">全部标签</option>' + reportTagOptionsHtml();
             document.getElementById('report-lib-q').value = '';
             const showHiddenBox = document.getElementById('report-lib-show-hidden');
             if (showHiddenBox) showHiddenBox.checked = false;
@@ -2944,7 +2969,7 @@
             if (!list) return;
             const pageId = document.getElementById('report-lib-page').value;
             const deviceId = document.getElementById('report-lib-device').value;
-            const status = document.getElementById('report-lib-status').value;
+            const tag = document.getElementById('report-lib-tag').value;
             const q = (document.getElementById('report-lib-q').value || '').trim();
             const showHidden = !!(document.getElementById('report-lib-show-hidden') && document.getElementById('report-lib-show-hidden').checked);
             if (!isSiteOperator() && !pageId) {
@@ -2954,7 +2979,7 @@
             const qs = [];
             if (pageId) qs.push('page=' + encodeURIComponent(pageId));
             if (deviceId) qs.push('device=' + encodeURIComponent(deviceId));
-            if (status) qs.push('status=' + encodeURIComponent(status));
+            if (tag) qs.push('tag=' + encodeURIComponent(tag));
             if (q) qs.push('q=' + encodeURIComponent(q));
             if (showHidden) qs.push('hidden=1');
             list.innerHTML = '<p class="text-xs text-slate-500">加载中...</p>';
@@ -2977,11 +3002,32 @@
             pageSel.innerHTML = accessible.map(p => `<option value="${escapeAttr(p.id)}">${escapeHtml(p.title)}</option>`).join('');
             const cur = document.getElementById('report-lib-page').value;
             if (cur && accessible.some(p => p.id === cur)) pageSel.value = cur;
-            document.getElementById('report-lib-add-status').innerHTML = reportStatusOptionsHtml('');
+            renderReportAddTags([]);
             document.getElementById('report-lib-add-rating').innerHTML = reportRatingOptionsHtml(0);
             document.getElementById('report-lib-add-title').value = '';
             document.getElementById('report-lib-add-note').value = '';
             document.getElementById('report-lib-add-title').focus();
+        }
+        // 添加面板里的标签多选（可同时勾多个）。
+        function renderReportAddTags(selected) {
+            const box = document.getElementById('report-lib-add-tags');
+            if (!box) return;
+            const active = new Set(selected || []);
+            box.innerHTML = Object.keys(REPORT_TAG_LABELS).map(t => {
+                const on = active.has(t);
+                const style = on ? REPORT_TAG_STYLES[t] : 'bg-slate-900 text-slate-400 border-slate-700';
+                return `<button type="button" data-tag="${escapeAttr(t)}" data-on="${on ? '1' : '0'}" onclick="toggleReportAddTag(this)" class="text-[11px] px-2 py-0.5 rounded-full border ${style}">${escapeHtml(REPORT_TAG_LABELS[t])}</button>`;
+            }).join('');
+        }
+        function toggleReportAddTag(el) {
+            const on = el.getAttribute('data-on') === '1';
+            el.setAttribute('data-on', on ? '0' : '1');
+            el.className = 'text-[11px] px-2 py-0.5 rounded-full border ' + (on ? 'bg-slate-900 text-slate-400 border-slate-700' : REPORT_TAG_STYLES[el.getAttribute('data-tag')]);
+        }
+        function collectReportAddTags() {
+            const box = document.getElementById('report-lib-add-tags');
+            if (!box) return [];
+            return Array.from(box.querySelectorAll('button[data-on="1"]')).map(b => b.getAttribute('data-tag'));
         }
         function cancelReportGameAdd() {
             const panel = document.getElementById('report-lib-add-panel');
@@ -2993,7 +3039,7 @@
             const body = {
                 title,
                 pageId: document.getElementById('report-lib-add-page').value,
-                status: document.getElementById('report-lib-add-status').value,
+                tags: collectReportAddTags(),
                 rating: parseInt(document.getElementById('report-lib-add-rating').value, 10) || 0,
                 note: (document.getElementById('report-lib-add-note').value || '').trim()
             };
@@ -3137,7 +3183,8 @@
         function renderReportLibrary(games) {
             const list = document.getElementById('report-library-list');
             if (!list) return;
-            if (!games.length) { list.innerHTML = '<p class="text-xs text-slate-500">没有符合条件的游戏。</p>'; return; }
+            if (!games.length) { reportLibGames = []; list.innerHTML = '<p class="text-xs text-slate-500">没有符合条件的游戏。</p>'; return; }
+            reportLibGames = games;
             list.innerHTML = games.map(g => {
                 const isManual = String(g.key || '').startsWith('manual:');
                 const coverSrc = reportCoverSrc(g.coverUrl);
@@ -3171,11 +3218,11 @@
                             ${pathHtml}
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
-                            <select onchange="saveReportGame('${escapeQuotes(g.id)}','status',this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${reportStatusOptionsHtml(g.status)}</select>
                             <select onchange="saveReportGame('${escapeQuotes(g.id)}','rating',this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${reportRatingOptionsHtml(g.rating)}</select>
                             ${removeBtn}
                         </div>
                     </div>
+                    <div class="flex flex-wrap items-center gap-1">${reportTagChipsHtml(g.tags, g.id)}</div>
                     <input type="text" maxlength="300" value="${escapeAttr(g.note || '')}" placeholder="备注（如：通关时间 / 版本 / 下载来源）" onchange="saveReportGame('${escapeQuotes(g.id)}','note',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
                     <textarea rows="2" maxlength="2000" placeholder="评价 / 感想…" onchange="saveReportGame('${escapeQuotes(g.id)}','review',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 resize-y">${escapeHtml(g.review || '')}</textarea>
                 </div>`;
@@ -3205,6 +3252,21 @@
                 reportLibPageCache = {};   // 标注变了，页面内嵌库下次重新拉取
             } catch (e) {
                 alert('保存失败：' + ((e.data && e.data.error) || e.message));
+            }
+        }
+        // 点标签：加上 / 去掉该标签（一条游戏可同时有多个标签），保存后刷新。
+        async function toggleReportGameTag(id, tag) {
+            const game = reportLibGames.find(g => g.id === id);
+            if (!game) return;
+            const tags = new Set(game.tags || []);
+            if (tags.has(tag)) tags.delete(tag); else tags.add(tag);
+            const list = Object.keys(REPORT_TAG_LABELS).filter(t => tags.has(t));   // 保持固定顺序
+            try {
+                await api('/api/report/games/' + encodeURIComponent(id), { method: 'PUT', auth: true, body: { tags: list } });
+                reportLibPageCache = {};
+                loadReportLibrary();
+            } catch (e) {
+                alert('保存标签失败：' + ((e.data && e.data.error) || e.message));
             }
         }
 
@@ -3242,8 +3304,8 @@
                     ? `<img src="${escapeAttr(coverSrc)}" alt="" loading="lazy" onclick="openCoverLightbox(this.src,'${escapeQuotes(g.title)}')" class="w-9 h-12 object-cover rounded border border-slate-700 shrink-0 cursor-zoom-in hover:border-sky-500 transition">`
                     : `<div class="w-9 h-12 rounded border border-slate-700 bg-slate-900 flex items-center justify-center text-slate-600 shrink-0" title="没有封面"><i class="fa-solid fa-gamepad text-xs"></i></div>`;
                 const badges = [];
-                const stMap = { playing: ['在玩', 'emerald'], cleared: ['已通关', 'sky'], uninstalled: ['已卸载', 'amber'], deleted: ['已删除', 'rose'] };
-                if (stMap[g.status]) badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-${stMap[g.status][1]}-500/20 text-${stMap[g.status][1]}-300 border border-${stMap[g.status][1]}-500/40">${stMap[g.status][0]}</span>`);
+                const tagBadges = reportTagBadgesHtml(g.tags);
+                if (tagBadges) badges.push(tagBadges);
                 if (g.rating) badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">${g.rating} 分</span>`);
                 if (!g.installed) badges.push('<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-600/30 text-slate-300 border border-slate-500/40">未安装</span>');
                 const note = g.note ? `<div class="text-[11px] text-slate-300 mt-0.5">备注：${escapeHtml(g.note)}</div>` : '';
