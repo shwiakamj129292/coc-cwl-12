@@ -45,9 +45,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
 /**
- * 抓屏 → 端侧 OCR（日文）→ 端侧翻译（日→中）→ 悬浮字幕条。
+ * 抓屏 → 端侧 OCR（日文）→ 翻译（日→中）→ 悬浮字幕条。
  *
- * 全程在本机离线完成（翻译模型首次使用时下载一次，之后可离线）。
+ * 翻译优先走在线大模型（在设置里开启「在线翻译」时），质量明显好于离线包；
+ * 未开启 / 没网 / 调用失败时，自动回退到端侧离线模型（首次使用下载约 30MB，之后可离线）。
+ * OCR 始终在本机端侧完成。
  */
 class TranslateService : Service() {
 
@@ -206,9 +208,13 @@ class TranslateService : Service() {
                     }
                     lastSourceSignature = signature
                     // 逐段翻译：人物名字、台词各自一段，字幕里换行分开，不会糊成一团。
-                    val translated = blocks.mapNotNull { block ->
+                    val translated = ArrayList<TranslatedBlock>(blocks.size)
+                    for (block in blocks) {
                         val chinese = runCatching { translateText(block.text) }.getOrDefault("")
-                        if (chinese.isBlank()) null else TranslatedBlock(chinese, block.box)
+                        // 译文必须含中文；不含说明原文并非日文（多半是 UI / 光标噪声），丢弃。
+                        if (chinese.isNotBlank() && containsChinese(chinese)) {
+                            translated.add(TranslatedBlock(chinese, block.box))
+                        }
                     }
                     // 没识别到文字时也把空结果传下去，让悬浮层把残留的旧译文收起来。
                     withContext(Dispatchers.Main) { overlay?.render(translated) }
@@ -352,13 +358,28 @@ class TranslateService : Service() {
         return sb.toString()
     }
 
-    /** 是否含日文（假名 / 半角片假名 / 汉字）：不含则基本是游戏 UI 的英文数字噪声，直接丢弃。 */
-    private fun hasJapanese(text: String): Boolean = text.any { ch ->
-        val c = ch.code
-        c in 0x3040..0x30FF ||   // 平假名 + 片假名
-            c in 0x4E00..0x9FFF || // 汉字
-            c in 0xFF66..0xFF9D || // 半角片假名
-            ch == '々'
+    /**
+     * 是否含日文（假名 / 汉字）：不含则基本是游戏 UI 的英文数字噪声，直接丢弃。
+     *
+     * 还要求日文字符数不少于拉丁字母/数字数——挡住「只有一个假名字符混在英文里」的误识别：
+     * 界面按钮、光标常被 OCR 认成这种块，翻出来就是一串乱码，还会盖住原本没有文字的地方。
+     */
+    private fun hasJapanese(text: String): Boolean {
+        var japanese = 0
+        var latinOrDigit = 0
+        for (ch in text) {
+            val c = ch.code
+            when {
+                c in 0x3040..0x30FF -> japanese++      // 平假名 + 片假名
+                c in 0x4E00..0x9FFF -> japanese++      // 汉字
+                c in 0xFF66..0xFF9D -> japanese++      // 半角片假名
+                ch == '々' -> japanese++
+                c in 0x0030..0x0039 -> latinOrDigit++  // 数字
+                c in 0x0041..0x005A -> latinOrDigit++  // 大写字母
+                c in 0x0061..0x007A -> latinOrDigit++  // 小写字母
+            }
+        }
+        return japanese >= 1 && japanese >= latinOrDigit
     }
 
     /** 长边超过 1920 时等比缩小，减少识别耗时（分辨率过高对日文小字提升有限）。 */
@@ -371,14 +392,25 @@ class TranslateService : Service() {
         return Bitmap.createScaledBitmap(source, width, height, true)
     }
 
-    /** 翻译一句（带缓存）：同一句只翻一次；结果再做一次中文排版清理。 */
-    private fun translateText(text: String): String {
+    /**
+     * 翻译一句（带缓存）：优先走在线大模型（质量好），不可用 / 失败时回退到端侧离线模型。
+     * 同一句只翻一次；结果再做一次中文排版清理。
+     */
+    private suspend fun translateText(text: String): String {
         translationCache[text]?.let { return it }
-        val raw = Tasks.await(translator.translate(text), 10, TimeUnit.SECONDS)
+        val online = runCatching { OnlineTranslator.translate(this, text) }.getOrNull()
+        val raw = if (!online.isNullOrBlank()) {
+            online
+        } else {
+            runCatching { Tasks.await(translator.translate(text), 10, TimeUnit.SECONDS) }.getOrDefault("")
+        }
         val result = postProcess(raw)
-        translationCache[text] = result
+        if (result.isNotBlank()) translationCache[text] = result
         return result
     }
+
+    /** 译文是否含中文（汉字）：用来挡掉「原文其实不是日文」的误翻（界面字样被翻成一串乱码英文时丢弃）。 */
+    private fun containsChinese(text: String): Boolean = text.any { it.code in 0x4E00..0x9FFF }
 
     /** 译文排版清理：去掉控制字符；中文之间不留空格；压缩多余空白。 */
     private fun postProcess(raw: String): String {

@@ -70,5 +70,73 @@
             android:text="未开始"
             android:textColor="#7BD88F"
             android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="在线翻译（可选）"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="默认用手机本机的离线模型翻译。开启在线翻译后改用大模型（质量明显更好，需要联网），失败会自动回退到离线。填「OpenAI 兼容」接口即可，例如智谱 GLM（有免费额度）、Google Gemini、DeepSeek 等——填接口地址 + API Key + 模型名。"
+            android:lineSpacingExtra="4dp"
+            android:textColor="#B9C4D6"
+            android:textSize="14sp" />
+
+        <CheckBox
+            android:id="@+id/chk_online"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="启用在线翻译"
+            android:textColor="#E6ECF5"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/edt_base_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="接口地址，如 https://open.bigmodel.cn/api/paas/v4"
+            android:inputType="textUri"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#6B7688"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/edt_api_key"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="API Key"
+            android:inputType="textPassword"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#6B7688"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/edt_model"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="模型名，如 glm-4-flash"
+            android:inputType="text"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#6B7688"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btn_save_online"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:text="保存在线翻译设置"
+            android:textSize="15sp" />
     </LinearLayout>
 </ScrollView>

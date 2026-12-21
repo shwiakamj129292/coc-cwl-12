@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -22,6 +24,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStart: Button
     private lateinit var btnStop: Button
     private lateinit var txtStatus: TextView
+    private lateinit var chkOnline: CheckBox
+    private lateinit var edtBaseUrl: EditText
+    private lateinit var edtApiKey: EditText
+    private lateinit var edtModel: EditText
+    private lateinit var btnSaveOnline: Button
     private var pendingStart = false
 
     private val projectionManager: MediaProjectionManager
@@ -34,9 +41,41 @@ class MainActivity : AppCompatActivity() {
         btnStart = findViewById(R.id.btn_start)
         btnStop = findViewById(R.id.btn_stop)
         txtStatus = findViewById(R.id.txt_status)
+        chkOnline = findViewById(R.id.chk_online)
+        edtBaseUrl = findViewById(R.id.edt_base_url)
+        edtApiKey = findViewById(R.id.edt_api_key)
+        edtModel = findViewById(R.id.edt_model)
+        btnSaveOnline = findViewById(R.id.btn_save_online)
 
         btnStart.setOnClickListener { startFlow() }
         btnStop.setOnClickListener { stopTranslate() }
+        btnSaveOnline.setOnClickListener { saveOnlineSettings() }
+        loadOnlineSettings()
+    }
+
+    /** 把已保存的在线翻译设置读进输入框；没填过就显示默认值，省得用户去查。 */
+    private fun loadOnlineSettings() {
+        val cfg = OnlineTranslator.load(this)
+        chkOnline.isChecked = OnlineTranslator.isEnabled(this)
+        edtBaseUrl.setText(cfg.baseUrl.ifBlank { OnlineTranslator.DEFAULT_BASE_URL })
+        edtApiKey.setText(cfg.apiKey)
+        edtModel.setText(cfg.model.ifBlank { OnlineTranslator.DEFAULT_MODEL })
+    }
+
+    private fun saveOnlineSettings() {
+        OnlineTranslator.save(
+            this,
+            enabled = chkOnline.isChecked,
+            baseUrl = edtBaseUrl.text.toString(),
+            apiKey = edtApiKey.text.toString(),
+            model = edtModel.text.toString(),
+        )
+        val msg = if (chkOnline.isChecked) {
+            "已保存在线翻译设置"
+        } else {
+            "已关闭在线翻译（改用端侧离线模型）"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     override fun onResume() {
