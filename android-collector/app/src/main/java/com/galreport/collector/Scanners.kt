@@ -24,7 +24,13 @@ object ArchiveScanner {
     private const val MIN_BYTES = 1024L * 1024L // 小于 1MB 的多半不是游戏资源，过滤掉
     private const val MAX_DEPTH = 3
 
-    fun scan(dirs: List<File>, keywords: List<String>, exclude: List<String>): List<GameEntry> {
+    fun scan(
+        dirs: List<File>,
+        keywords: List<String>,
+        exclude: List<String>,
+        cache: ScanCache,
+        full: Boolean
+    ): List<GameEntry> {
         val result = ArrayList<GameEntry>()
         val seen = HashSet<String>()
         for (dir in dirs) {
@@ -38,13 +44,24 @@ object ArchiveScanner {
                 if (!f.isFile) continue
                 val lower = f.name.lowercase()
                 if (SUFFIXES.none { lower.endsWith(it) }) continue
-                if (f.length() < MIN_BYTES) continue
+                val size = f.length()
+                if (size < MIN_BYTES) continue
                 if (keywords.isNotEmpty() && keywords.none { lower.contains(it.lowercase()) }) continue
                 val title = stripExt(f.name)
                 if (isExcluded(title, exclude)) continue
                 // 压缩包以文件名作为稳定 key：重新下载同名文件仍视为同一个。
                 val key = "archive:" + lower
                 if (!seen.add(key)) continue
+                val mtime = f.lastModified()
+                val cached = cache[key]
+                // 快速对照：名字 + 大小（差不多）没变就当作「资源还在」，直接复用（含封面）。
+                if (!full && cached != null && cached.title == title &&
+                    (cached.mtime == mtime || ScanCache.sizeClose(size, cached.size))
+                ) {
+                    result.add(GameEntry(key, title, cached.engine, "archive", true, cached.coverUrl))
+                    continue
+                }
+                cache.put(key, ScanCache.Rec(size, mtime, title, "", "archive", true, "", key))
                 result.add(
                     GameEntry(
                         key = key,
@@ -80,7 +97,9 @@ object EmulatorScanner {
         roots: List<File>,
         depth: Int,
         exclude: List<String>,
-        containers: List<String>
+        containers: List<String>,
+        cache: ScanCache,
+        full: Boolean
     ): List<GameEntry> {
         val result = ArrayList<GameEntry>()
         val seen = HashSet<String>()
@@ -105,11 +124,23 @@ object EmulatorScanner {
                     walk(child)
                     continue
                 }
-                val engine = probeEngine(child, maxDepth) ?: continue
                 val key = "emulator:" + child.absolutePath
-                if (seen.add(key)) {
-                    result.add(GameEntry(key = key, title = child.name, engine = engine, source = "emulator"))
+                if (!seen.add(key)) continue
+                val mtime = child.lastModified()
+                val cached = cache[key]
+                // 快速对照：目录没动过（名字 / 大小都没变）就认为「游戏还在」，直接复用引擎与封面，跳过深挖。
+                // 缓存里没有的（新游戏）或改动过的，下面照常完整深挖一次。
+                if (!full && cached != null && cached.mtime != 0L && cached.mtime == mtime) {
+                    result.add(GameEntry(key, child.name, cached.engine, "emulator", true, cached.coverUrl))
+                    continue
                 }
+                val probe = probeEngine(child, maxDepth) ?: continue
+                val engine = if (cached != null && cached.engine.isNotEmpty() &&
+                    ScanCache.sizeClose(probe.size, cached.size)
+                ) cached.engine else probe.engine
+                val cover = cached?.coverUrl ?: ""
+                cache.put(key, ScanCache.Rec(probe.size, mtime, child.name, engine, "emulator", true, cover, key))
+                result.add(GameEntry(key, child.name, engine, "emulator", true, cover))
             }
         }
 
@@ -119,11 +150,14 @@ object EmulatorScanner {
         return result
     }
 
+    /** 探测结果：识别到的引擎类型 + 该目录（含 [maxDepth] 层子目录）内所有文件的总大小。 */
+    private class Probe(val engine: String, val size: Long)
+
     /**
      * 在 dir 内向下最多 maxDepth 层探测：完全没有文件返回 null（空目录不算游戏）；
-     * 否则返回识别到的引擎类型（识别不出返回空串）。
+     * 否则返回识别到的引擎类型（识别不出返回空串）与目录总大小（供下次快速对照）。
      */
-    private fun probeEngine(dir: File, maxDepth: Int): String? {
+    private fun probeEngine(dir: File, maxDepth: Int): Probe? {
         var hasFile = false
         var hasXp3 = false
         var hasKs = false
@@ -133,6 +167,7 @@ object EmulatorScanner {
         var hasPck = false
         var hasYpf = false
         var hasExe = false
+        var total = 0L
         val files = try {
             dir.walkTopDown().maxDepth(maxDepth).toList()
         } catch (_: Exception) {
@@ -141,6 +176,7 @@ object EmulatorScanner {
         for (f in files) {
             if (!f.isFile) continue
             hasFile = true
+            total += f.length()
             val n = f.name.lowercase()
             when {
                 n.endsWith(".xp3") -> hasXp3 = true
@@ -154,7 +190,7 @@ object EmulatorScanner {
             }
         }
         if (!hasFile) return null
-        return when {
+        val engine = when {
             hasXp3 -> "kirikiri"
             hasRpa || hasRpy -> "renpy"
             hasNsa || hasKs -> "nscripter"
@@ -163,6 +199,7 @@ object EmulatorScanner {
             hasExe -> "pc"
             else -> ""
         }
+        return Probe(engine, total)
     }
 }
 
@@ -174,7 +211,13 @@ object EmulatorScanner {
 object ApkFileScanner {
     private const val MAX_DEPTH = 3
 
-    fun scan(context: Context, dirs: List<File>, exclude: List<String>): List<GameEntry> {
+    fun scan(
+        context: Context,
+        dirs: List<File>,
+        exclude: List<String>,
+        cache: ScanCache,
+        full: Boolean
+    ): List<GameEntry> {
         val pm = context.packageManager
         val installed = try {
             pm.getInstalledPackages(0).map { it.packageName }.toHashSet()
@@ -193,6 +236,26 @@ object ApkFileScanner {
             for (f in files) {
                 if (!f.isFile) continue
                 if (!f.name.lowercase().endsWith(".apk")) continue
+                val size = f.length()
+                val mtime = f.lastModified()
+                val pathKey = "apkfile:" + f.absolutePath.lowercase()
+                val cached = cache[pathKey]
+                // 快速对照：文件没动过就跳过「解析安装包」这一步（解析较慢），直接用缓存结果。
+                if (!full && cached != null && (cached.mtime == mtime || ScanCache.sizeClose(size, cached.size))) {
+                    if (seen.add(cached.entryKey)) {
+                        result.add(
+                            GameEntry(
+                                key = cached.entryKey,
+                                title = cached.title,
+                                engine = cached.engine,
+                                source = "apk",
+                                installed = false,
+                                coverUrl = cached.coverUrl
+                            )
+                        )
+                    }
+                    continue
+                }
                 val info = try {
                     pm.getPackageArchiveInfo(f.absolutePath, 0)
                 } catch (_: Exception) {
@@ -210,6 +273,7 @@ object ApkFileScanner {
                 if (isExcluded(title, exclude)) continue
                 val key = "apk:" + (pkg ?: f.absolutePath.lowercase())
                 if (!seen.add(key)) continue
+                cache.put(pathKey, ScanCache.Rec(size, mtime, title, "android", "apk", false, "", key))
                 result.add(
                     GameEntry(
                         key = key,

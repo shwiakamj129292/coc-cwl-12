@@ -49,6 +49,11 @@ class MainActivity : AppCompatActivity() {
         bindViews()
         loadPrefs()
 
+        // 打开 App 时顺手把「每天定时扫描」重新登记一遍（幂等）：万一计划被系统清掉，也能自动恢复。
+        if (prefs.baseUrl.isNotBlank() && prefs.token.isNotBlank()) {
+            SyncScheduler.scheduleDaily(this, prefs.dailyHour, prefs.dailyMinute)
+        }
+
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             savePrefs()
             SyncScheduler.scheduleDaily(this, prefs.dailyHour, prefs.dailyMinute)
@@ -279,10 +284,18 @@ class MainActivity : AppCompatActivity() {
     private fun scanNow() {
         val button = findViewById<Button>(R.id.btnScanNow)
         button.isEnabled = false
-        tvStatus.text = "扫描中…（完成后会自动关闭 App 以省电）"
+        tvStatus.text = "完整扫描中…（手动 = 完整扫描；跑完会自动关闭 App 以省电，失败会自动补传）"
         Thread {
-            val outcome = SyncRunner.run(this, prefs)
+            // 手动扫描 = 强制完整扫描（不只看名字 / 大小），把所有游戏状态重新核对一遍。
+            val outcome = SyncRunner.run(this, prefs, forceFull = true)
             prefs.lastStatus = outcome.summary // 结果已持久化，下次打开仍可看到
+            // 网络类失败：排一个补跑任务，保证最终全部上传完成。
+            if (outcome.reason == SyncReason.NETWORK ||
+                outcome.reason == SyncReason.HTTP ||
+                outcome.reason == SyncReason.UNKNOWN
+            ) {
+                SyncScheduler.enqueueContinue(this)
+            }
             runOnUiThread {
                 tvStatus.text = outcome.summary
                 button.isEnabled = true

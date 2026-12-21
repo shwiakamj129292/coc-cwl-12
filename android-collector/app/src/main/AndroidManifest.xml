@@ -9,6 +9,9 @@
     <!-- 用于把本应用加入电池优化白名单，让「每天一次」的任务不被系统跳过。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- 开机 / 重启后自动重新登记「每天定时扫描」，无需用户再次打开 App。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- 扫描下载目录 / 解压目录（Android 12 及以下用 READ_EXTERNAL_STORAGE）。 -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -33,6 +36,17 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GalCollector"
         tools:targetApi="34">
+
+        <!-- 开机自启动：重启后自动恢复「每天定时扫描」并补传未完成的数据，无需打开 App。 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".MainActivity"
