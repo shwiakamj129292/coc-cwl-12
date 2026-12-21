@@ -1841,6 +1841,47 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
     method: "POST", headers: superHeaders,
     body: JSON.stringify({ clanId: "xiyang", name: "超管代报名", role: "main", th: "19本" })
   })).status, 200);
+
+  // 站点级设置与站点级管理接口对最高管理员全部放行。
+  assert.equal((await runApi(onRequest, env, "/api/settings", {
+    method: "PUT", headers: superHeaders, body: JSON.stringify({ timezone: "Asia/Tokyo" })
+  })).status, 200, "最高管理员可改站点级设置（含站点时区）");
+  assert.equal((await runApi(onRequest, env, "/api/settings", {
+    method: "PUT", headers: superHeaders, body: JSON.stringify({ mainModules: { league: true } })
+  })).status, 200, "最高管理员可切换主界面功能模块");
+  assert.equal((await runApi(onRequest, env, "/api/ranks", {
+    method: "PUT", headers: superHeaders, body: JSON.stringify({ rankOptions: [{ value: "传奇", label: "传奇", color: "sky" }] })
+  })).status, 200, "最高管理员可维护全局段位库");
+  assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: superHeaders })).status, 200, "最高管理员可进入管理者管理");
+  assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: superHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/admin/storage/prune", { method: "POST", headers: superHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/admin/login-records", { headers: superHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/admin/diagnose", { headers: superHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/logs", { headers: superHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/archives", { headers: superHeaders })).status, 200);
+
+  // 站点所有者身份凭证（修改登录密码）仍仅限真正的站点所有者：最高管理员不可改。
+  assert.equal((await runApi(onRequest, env, "/api/admin/password", {
+    method: "PUT", headers: superHeaders, body: JSON.stringify({ oldPassword: "super-manager-admin", newPassword: "whatever-12345" })
+  })).status, 403, "最高管理员不能修改站点所有者登录密码");
+
+  // 普通（非最高）管理者不受影响：站点级接口仍被拒绝。
+  const plain = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ name: "普通管理", password: "plain-pass-123", pageIds: [], permissions: ["view", "manage_items", "manage_clans", "manage_ranks"] })
+  }));
+  const plainLogin = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "普通管理", password: "plain-pass-123" })
+  }));
+  const plainHeaders = { authorization: `Bearer ${plainLogin.managerToken}`, "content-type": "application/json" };
+  assert.equal((await runApi(onRequest, env, "/api/settings", {
+    method: "PUT", headers: plainHeaders, body: JSON.stringify({ timezone: "Asia/Tokyo" })
+  })).status, 403, "普通管理者不能改站点级设置");
+  assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: plainHeaders })).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: plainHeaders })).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/logs", { headers: plainHeaders })).status, 403);
+  assert.equal((await runApi(onRequest, env, "/api/archives", { headers: plainHeaders })).status, 403);
 });
 
 test("page access password: locks content, unlocks with token, owner/admin bypass", async () => {

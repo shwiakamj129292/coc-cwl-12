@@ -1978,7 +1978,7 @@
             }
         }
         async function toggleMainModule(key) {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             const mods = Object.assign({}, (systemMeta && systemMeta.mainModules) || {});
             if (mods[key]) delete mods[key]; else mods[key] = true;
             try {
@@ -1995,7 +1995,7 @@
         function openTimezoneModal(mode) {
             mode = mode || 'personal';
             if (mode === 'page' && !canManagePage(currentPage())) { alert('你没有本页管理权限'); return; }
-            if (mode === 'site' && !isAdmin) { alert('只有站点所有者可设置站点默认时区'); return; }
+            if (mode === 'site' && !isSiteOperator()) { alert('只有站点所有者或最高管理员可设置站点默认时区'); return; }
             const modal = document.getElementById('timezone-modal');
             if (!modal) return;
             tzModalMode = mode;
@@ -2066,7 +2066,7 @@
                     await fetchState(true);
                     alert('本页时区已保存。');
                 } else {
-                    if (!isAdmin) return;
+                    if (!isSiteOperator()) return;
                     await api('/api/settings', { method: 'PUT', auth: true, body: { timezone: tz } });
                     closeTimezoneModal();
                     await fetchState(true);
@@ -2145,7 +2145,7 @@
             applyFontSettings();
             const editBtn = document.getElementById('edit-title-btn');
             if (editBtn) {
-                if (isAdmin) editBtn.classList.remove('hidden');
+                if (isSiteOperator()) editBtn.classList.remove('hidden');
                 else editBtn.classList.add('hidden');
             }
             applyTexts();
@@ -2224,7 +2224,7 @@
         // 进入 / 退出可视化文案编辑模式（仅站点所有者可用，入口在管理面板）。
         function toggleTextEditMode(force) {
             const next = typeof force === 'boolean' ? force : !textEditMode;
-            if (next && !isAdmin) return;
+            if (next && !isSiteOperator()) return;
             if (next) pageTextEditId = '';   // 与「本页文案」编辑模式互斥
             textEditMode = next;
             document.body.classList.toggle('text-edit-mode', textEditMode || !!pageTextEditId);
@@ -2297,7 +2297,7 @@
                 await persistPageTexts(pageTextEditId);
                 return;
             }
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             if (!systemMeta.texts || typeof systemMeta.texts !== 'object') systemMeta.texts = {};
             if (value) systemMeta.texts[editingTextKey] = value;
             else delete systemMeta.texts[editingTextKey];
@@ -2317,7 +2317,7 @@
                 await persistPageTexts(pageTextEditId);
                 return;
             }
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             if (systemMeta.texts) delete systemMeta.texts[editingTextKey];
             closeTextEditModal();
             applyTexts();
@@ -2373,7 +2373,9 @@
             const toolbar = document.getElementById('topbar-toolbar');
             if (!actions || !toolbar) return;
             const role = activeRole || 'visitor';                                // 未指定时按访客渲染
-            const asAdmin = role === 'admin' && isAdmin;                         // 站点所有者气泡：全局管理
+            const asOwner = role === 'admin' && isAdmin;                         // 站点所有者气泡：全局管理
+            // 最高管理员：在「管理者」气泡里同样享有站点级（全局管理）功能。
+            const asAdmin = asOwner || (role === 'manager' && isSuperManager());
             const asManager = isManager && (role === 'manager' || role === 'admin'); // 管理者/站点所有者气泡：本页工具
             const page = currentPage();
             const pid = page ? escapeQuotes(page.id) : '';
@@ -2412,8 +2414,8 @@
             const pageToolBtns = [];
             if (asManager) {
                 pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
-                if (!asAdmin && currentView === 'main' && managerHasAllPages()) {
-                    // 主界面工具：持有「全部页面」通配的管理者（内置最高管理员）可在主界面管理部落 / 报名。
+                if (currentView === 'main' && managerHasAllPages() && !asOwner) {
+                    // 主界面工具：持有「全部页面」通配的管理者（内置最高管理员）可在主界面管理部落 / 报名 / 段位。
                     if (canManageClans()) {
                         pageToolBtns.push(barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'));
                         pageToolBtns.push(barBtn('openImportModal()', 'fa-file-import', '主界面批量导入'));
@@ -2443,15 +2445,23 @@
                 }
             }
 
-            // —— 全局管理：仅站点所有者气泡 ——
+            // —— 全局管理：站点所有者气泡，或最高管理员（在管理者气泡里）——
             const adminBtns = [];
             if (asAdmin) {
                 adminBtns.push(
                     barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'),
-                    barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置'),
-                    barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'),
-                    barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'),
-                    barBtn('openImportModal()', 'fa-file-import', '主界面批量导入'),
+                    barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置')
+                );
+                // 主界面部落 / 段位：站点所有者在全局管理里直接管；
+                // 最高管理员已在「本页工具」里获得同样的能力，这里不再重复显示。
+                if (asOwner) {
+                    adminBtns.push(
+                        barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'),
+                        barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'),
+                        barBtn('openImportModal()', 'fa-file-import', '主界面批量导入')
+                    );
+                }
+                adminBtns.push(
                     barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'),
                     barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计'),
                     barBtn('openFontModal()', 'fa-font', '字体设置'),
@@ -2461,10 +2471,13 @@
                     barBtn(`toggleMainModule('war')`, 'fa-shield-halved', '主界面部落战状态',
                         { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }),
                     barBtn('toggleTextEditMode()', 'fa-pen-to-square', '文案编辑', { id: 'text-edit-toggle-btn' }),
-                    barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' }),
-                    barBtn('openChangePasswordModal()', 'fa-key', '修改登录密码'),
-                    barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true })
+                    barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' })
                 );
+                // 站点所有者专属：改登录密码（身份凭证）与清空名单。最高管理员的清空名单在「本页工具」里。
+                if (asOwner) {
+                    adminBtns.push(barBtn('openChangePasswordModal()', 'fa-key', '修改登录密码'));
+                    adminBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true }));
+                }
             }
 
             toolbar.innerHTML =
@@ -2908,9 +2921,9 @@
             }
         }
 
-        // 站点所有者开关：一键开放 / 关闭访客自助建页。
+        // 站点级开关：一键开放 / 关闭访客自助建页。
         async function toggleSelfServe(checked) {
-            if (!isAdmin) { renderPageManagerList(); return; }
+            if (!isSiteOperator()) { renderPageManagerList(); return; }
             try {
                 await api('/api/settings', { method: 'PUT', auth: true, body: { selfServeEnabled: !!checked } });
                 selfServeEnabled = !!checked;
@@ -2968,7 +2981,7 @@
             manage_ranks: '管理段位库（按段位筛选）'
         };
         async function openManagerAdminModal() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             document.getElementById('manager-new-name').value = '';
             document.getElementById('manager-new-password').value = '';
             document.getElementById('manager-admin-modal').classList.remove('hidden');
@@ -3126,7 +3139,7 @@
         }
 
         function openChangePasswordModal() {
-            if (!isAdmin) return;
+            if (!isAdmin) return;   // 仅站点所有者本人可修改自己的登录密码（最高管理员不持有该身份凭证）
             document.getElementById('change-pwd-old').value = '';
             document.getElementById('change-pwd-new').value = '';
             document.getElementById('change-pwd-confirm').value = '';
@@ -3167,7 +3180,7 @@
         }
 
         function openEditTitleModal() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             document.getElementById('input-main-title').value = systemMeta.mainTitle;
             document.getElementById('input-sub-title').value = systemMeta.subTitle;
             document.getElementById('edit-title-modal').classList.remove('hidden');
@@ -3175,7 +3188,7 @@
         function closeEditTitleModal() { document.getElementById('edit-title-modal').classList.add('hidden'); }
         async function saveSystemTitle(e) {
             e.preventDefault();
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             const mainTitle = document.getElementById('input-main-title').value.trim();
             const subTitle = document.getElementById('input-sub-title').value.trim();
             try {
@@ -3203,7 +3216,7 @@
         const FONT_CUSTOM = '__custom__';
 
         function openFontModal() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             const sel = document.getElementById('font-family-select');
             const current = String(systemMeta.fontFamily || '');
             const known = FONT_CHOICES.some(c => c.value === current && c.value !== FONT_CUSTOM);
@@ -3250,7 +3263,7 @@
             preview.style.fontSize = (14 * scale) + 'px';
         }
         async function saveFontSettings() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             const fontFamily = currentFontSelection();
             const fontScale = document.getElementById('font-scale-select').value;
             try {
@@ -3481,7 +3494,7 @@
 
         // ===== 主页面自定义（站点所有者）：名称 + 正文 + 默认首页 =====
         function openMainPageModal() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             document.getElementById('main-page-label').value = systemMeta.mainLabel || '';
             document.getElementById('main-page-content').value = systemMeta.mainContent || '';
             const sel = document.getElementById('main-page-default');
@@ -3493,7 +3506,7 @@
         }
         function closeMainPageModal() { document.getElementById('main-page-modal').classList.add('hidden'); }
         async function saveMainPage() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             const body = {
                 mainLabel: document.getElementById('main-page-label').value.trim(),
                 mainContent: document.getElementById('main-page-content').value,
@@ -3711,7 +3724,7 @@
         function closeHistoryModal() { document.getElementById('history-modal').classList.add('hidden'); }
 
         async function openHistoryModal() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             document.getElementById('history-modal').classList.remove('hidden');
             switchAuditTab('bindings');
 
@@ -4177,6 +4190,16 @@
             return isManager && managerPages.includes('*');
         }
 
+        // 「最高管理员」：拥有「全部页面」通配的管理者（内置最高管理员），但不是真正的站点所有者。
+        function isSuperManager() {
+            return !isAdmin && managerHasAllPages();
+        }
+
+        // 站点级操作者：真正的站点所有者，或最高管理员。二者都能使用站点级设置与管理功能。
+        function isSiteOperator() {
+            return isAdmin || isSuperManager();
+        }
+
         // 管理者是否可访问指定页面：真站点所有者，或被分配该页，或持有「全部页面」通配。
         function managerCanAccessPage(pageId) {
             if (isAdmin) return true;
@@ -4558,7 +4581,7 @@
 
         // ===== 页面管理（站点所有者） =====
         function openPageManagerModal() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             renderPageManagerList();
             document.getElementById('page-manager-modal').classList.remove('hidden');
         }
@@ -4589,9 +4612,9 @@
             editingPageId = id || '';
             const page = id ? customPages.find(p => p.id === id) : null;
             if (!isAdmin && !(page && canManagePage(page))) return;
-            // 「删除此页面」仅站点所有者可见，且只在编辑已有页面时出现（新增时隐藏）。
+            // 「删除此页面」仅站点级操作者可见，且只在编辑已有页面时出现（新增时隐藏）。
             const delWrap = document.getElementById('page-edit-delete-wrap');
-            if (delWrap) delWrap.classList.toggle('hidden', !(isAdmin && !!id));
+            if (delWrap) delWrap.classList.toggle('hidden', !(isSiteOperator() && !!id));
             document.getElementById('page-edit-title').innerHTML = page
                 ? '<i class="fa-solid fa-pen-to-square"></i> 编辑页面'
                 : '<i class="fa-solid fa-plus"></i> 新增页面';
@@ -4723,7 +4746,7 @@
             }
         }
         async function deletePage(id) {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             const page = customPages.find(p => p.id === id);
             const count = page ? (page.clans || []).reduce((s, c) => s + (c.players || []).length + (c.subs || []).length, 0) : 0;
             if (!(await confirmDestructive(`确定删除页面「${page ? page.title : id}」吗？\n将同时移除该页面下的 ${count} 条报名记录，删除后不可恢复。`, { title: '删除页面', confirmLabel: '删除页面' }))) return;
@@ -4737,7 +4760,7 @@
         // 从「本页设置」弹窗里删除当前页面：删除成功后自动关闭该弹窗。
         async function deletePageFromEdit() {
             const id = editingPageId;
-            if (!id || !isAdmin) return;
+            if (!id || !isSiteOperator()) return;
             await deletePage(id);
             if (!customPages.some(p => p.id === id)) closePageEditModal();
         }
@@ -4794,7 +4817,7 @@
             `;
         }
         async function openStorageModal() {
-            if (!isAdmin) return;
+            if (!isSiteOperator()) return;
             document.getElementById('storage-modal').classList.remove('hidden');
             document.getElementById('storage-body').innerHTML = '<p class="text-xs text-slate-400">加载中...</p>';
             await loadStorageStats();
@@ -4812,7 +4835,7 @@
             }
         }
         async function refreshStorageBadge() {
-            if (!isAdmin) { storageAlerts = []; renderManagerPanel(); return; }
+            if (!isSiteOperator()) { storageAlerts = []; renderManagerPanel(); return; }
             try {
                 const stats = await api('/api/admin/storage', { auth: true });
                 storageAlerts = stats.alerts || [];
@@ -5212,7 +5235,7 @@
 
             // 2. 校验已保存的管理端会话（站点所有者或管理者）
             await checkStaffSession();
-            if (isAdmin) refreshStorageBadge();
+            if (isSiteOperator()) refreshStorageBadge();
 
             // 2.5 上报一次本次访问（记录设备令牌 / 站点所有者身份，便于追溯谁登入、报名、修改）
             recordVisit();
