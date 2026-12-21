@@ -1711,9 +1711,13 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   assert.match(created.tag, /^#MGR-/, "管理者应有特别标签");
 
   let list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
-  assert.equal(list.managers.length, 1);
-  assert.equal(list.managers[0].password, "mgr-pass-123", "站点所有者可查看管理者密码");
-  assert.equal(list.managers[0].disabled, false);
+  // 内置「最高管理员」始终存在，且排在列表最前。
+  assert.equal(list.managers.length, 2);
+  assert.equal(list.managers[0].builtin, true);
+  assert.equal(list.managers[0].pageIds.includes("*"), true);
+  const createdRow = list.managers.find(m => m.id === created.id);
+  assert.equal(createdRow.password, "mgr-pass-123", "站点所有者可查看管理者密码");
+  assert.equal(createdRow.disabled, false);
 
   const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
     method: "POST",
@@ -1769,7 +1773,74 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   })).status, 200, "解封后应可重新登入");
 
   list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
-  assert.equal(list.managers[0].disabled, false);
+  assert.equal(list.managers.find(m => m.id === created.id).disabled, false);
+});
+
+test("super manager: built-in, all-pages scope, cannot delete/ban, and can manage the main interface", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "super-manager-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  // 打开「管理者管理」后，内置最高管理员自动出现并排在首位。
+  const list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
+  assert.equal(list.managers.length, 1, "初始只有内置最高管理员");
+  const superRow = list.managers.find(m => m.builtin);
+  assert.ok(superRow, "应内置一名最高管理员");
+  assert.equal(superRow.id, "mgr_super");
+  assert.equal(superRow.name, "最高管理员");
+  assert.deepEqual(superRow.pageIds, ["*"], "最高管理员固定拥有全部页面");
+  assert.equal(superRow.disabled, false);
+
+  // 不可删除。
+  assert.equal((await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+    method: "DELETE", headers: adminHeaders
+  })).status, 400);
+  // 封禁请求被忽略：仍处于启用状态。
+  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ disabled: true })
+  });
+  const afterBan = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
+  assert.equal(afterBan.managers.find(m => m.builtin).disabled, false, "最高管理员不可被封禁");
+
+  // 权限可勾选。
+  assert.equal((await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ permissions: ["view"] })
+  })).status, 200);
+  let builtinPerms = (await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders })))
+    .managers.find(m => m.builtin).permissions;
+  assert.deepEqual(builtinPerms, ["view"]);
+
+  // 恢复全部权限并设置密码后，最高管理员可登入。
+  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ permissions: ["view", "manage_items", "submit", "manage_clans", "manage_ranks"], password: "super-pass-123" })
+  });
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "最高管理员", password: "super-pass-123" })
+  }));
+  assert.ok(login.managerToken);
+  assert.deepEqual(login.manager.pageIds, ["*"], "最高管理员登入后拥有全部页面");
+  const superHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+
+  // 可管理主界面：新增一个主界面部落（默认归属主页面）。
+  const clanRes = await runApi(onRequest, env, "/api/clans", {
+    method: "POST", headers: superHeaders,
+    body: JSON.stringify({
+      name: "最高管理员部落", tag: "#SPR", rank: "传奇", category: "主力",
+      capacity: 15, time: "每晚", requirement: "无"
+    })
+  });
+  assert.equal(clanRes.status, 200);
+  const clan = await readJson(clanRes);
+  const state = await readJson(await runApi(onRequest, env, "/api/state", { headers: superHeaders }));
+  assert.ok(state.clans.some(c => c.id === clan.id), "最高管理员应能在主界面新增部落");
+
+  // 可代他人报名到主界面部落。
+  assert.equal((await runApi(onRequest, env, "/api/signup", {
+    method: "POST", headers: superHeaders,
+    body: JSON.stringify({ clanId: "xiyang", name: "超管代报名", role: "main", th: "19本" })
+  })).status, 200);
 });
 
 test("page access password: locks content, unlocks with token, owner/admin bypass", async () => {
