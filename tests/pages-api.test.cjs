@@ -2638,22 +2638,22 @@ test("游戏库：设备绑定归属页面、网页人工标注不被上报覆�
   const gameA = onCustom.find(game => game.key === "/games/A");
   let updateResp = await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
     method: "PUT", headers: adminHeaders,
-    body: JSON.stringify({ status: "cleared", rating: 9, note: "上周通关", review: "剧情很强" })
+    body: JSON.stringify({ tags: ["cleared"], rating: 9, note: "上周通关", review: "剧情很强" })
   });
   assert.equal(updateResp.status, 200);
   assert.equal((await readJson(updateResp)).pageId, pageId);
 
-  // 非法状态回退为空；超范围评分被夹到 0–10。
+  // 非法标签被忽略；超范围评分被夹到 0–10。
   await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
-    method: "PUT", headers: adminHeaders, body: JSON.stringify({ status: "不存在的状态", rating: 99 })
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ tags: ["不存在的标签"], rating: 99 })
   });
   let annotated = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games.find(g => g.id === gameA.id);
-  assert.equal(annotated.status, "");
+  assert.deepEqual(annotated.tags, []);
   assert.equal(annotated.rating, 10);
 
-  // 重新标注回「已通关」，随后设备再次整库上报：标注字段不被覆盖。
+  // 一条游戏可同时打多个标签；随后设备再次整库上报：标注字段不被覆盖。
   await runApi(onRequest, env, `/api/report/games/${gameA.id}`, {
-    method: "PUT", headers: adminHeaders, body: JSON.stringify({ status: "cleared", note: "上周通关", review: "剧情很强", rating: 9 })
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ tags: ["cleared", "uninstalled"], note: "上周通关", review: "剧情很强", rating: 9 })
   });
   await runApi(onRequest, env, "/api/report/sync", {
     method: "POST", headers: deviceHeaders,
@@ -2661,16 +2661,20 @@ test("游戏库：设备绑定归属页面、网页人工标注不被上报覆�
   });
   annotated = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}`, { headers: adminHeaders }))).games.find(g => g.id === gameA.id);
   assert.equal(annotated.title, "游戏 A 改名", "上报字段照常更新");
-  assert.equal(annotated.status, "cleared", "人工标注的状态不被上报覆盖");
+  assert.deepEqual(annotated.tags, ["cleared", "uninstalled"], "人工标签不被上报覆盖，且可同时多个");
   assert.equal(annotated.note, "上周通关");
   assert.equal(annotated.review, "剧情很强");
   assert.equal(annotated.rating, 9);
 
-  // 状态筛选 + 不存在的游戏 id。
-  const clearedOnly = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}&status=cleared`, { headers: adminHeaders }))).games;
+  // 按标签筛选（命中任一即显示）+ 不存在的游戏 id。
+  const clearedOnly = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}&tag=cleared`, { headers: adminHeaders }))).games;
   assert.deepEqual(clearedOnly.map(g => g.id), [gameA.id]);
+  const anyOfTags = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}&tag=uninstalled,playing`, { headers: adminHeaders }))).games;
+  assert.deepEqual(anyOfTags.map(g => g.id), [gameA.id], "多标签筛选命中任一即显示");
+  const noTagMatch = (await readJson(await runApi(onRequest, env, `/api/report/games?page=${pageId}&tag=playing`, { headers: adminHeaders }))).games;
+  assert.equal(noTagMatch.length, 0, "没有该标签的游戏不返回");
   assert.equal((await runApi(onRequest, env, "/api/report/games/nope", {
-    method: "PUT", headers: adminHeaders, body: JSON.stringify({ status: "cleared" })
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ tags: ["cleared"] })
   })).status, 404);
 
   // 移除（隐藏）扫描错误 / 非 galgame 的条目：软删除后默认不再出现，hidden=1 可见，可恢复。
@@ -2715,17 +2719,17 @@ test("网站端手动添加游戏：录入 / 改名，且虚拟设备不出现�
     method: "POST", headers: adminHeaders, body: JSON.stringify({ title: "   " })
   })).status, 400);
 
-  // 正常添加：默认落到主页面。
+  // 正常添加：默认落到主页面，可带多个标签。
   const created = await readJson(await runApi(onRequest, env, "/api/report/games", {
     method: "POST", headers: adminHeaders,
-    body: JSON.stringify({ title: "手动新游戏", status: "playing", rating: 8, note: "待玩" })
+    body: JSON.stringify({ title: "手动新游戏", tags: ["playing", "cleared"], rating: 8, note: "待玩" })
   }));
   assert.equal(created.pageId, "main");
 
   const manual = (await readJson(await runApi(onRequest, env, "/api/report/games?page=main", { headers: adminHeaders }))).games.find(g => g.id === created.gameId);
   assert.ok(manual, "应在主页面游戏库里看到手动添加的游戏");
   assert.equal(manual.title, "手动新游戏");
-  assert.equal(manual.status, "playing");
+  assert.deepEqual(manual.tags, ["playing", "cleared"]);
   assert.equal(manual.rating, 8);
   assert.equal(manual.note, "待玩");
   assert.match(manual.key, /^manual:/);

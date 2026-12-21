@@ -124,8 +124,10 @@ const REPORT_SYNC_RATE_WINDOW_MS = 60 * 1000;
 // 上报体上限：游戏库可能较大，单独放宽（普通写操作仍受 MAX_BODY 限制）。
 const MAX_REPORT_BODY = 1024 * 1024;
 const MAX_REPORT_GAMES = 5000;
-// 游戏库人工标注：状态（留空=未标注）+ 备注 + 评价 + 评分（0-10，0=未评分）。
-const REPORT_GAME_STATUSES = new Set(["", "playing", "cleared", "uninstalled", "deleted"]);
+// 游戏库人工标注：多标签 + 备注 + 评价 + 评分（0-10，0=未评分）。
+// 一条游戏可同时打多个标签（如「已通关」+「已卸载」），标签存进 report_games.tags（逗号分隔）。
+const REPORT_GAME_TAGS = new Set(["playing", "cleared", "uninstalled", "deleted"]);
+const MAX_REPORT_TAGS = 20;
 const MAX_REPORT_NOTE = 300;
 const MAX_REPORT_REVIEW = 2000;
 // 封面图代理白名单：只允许抓取这些已知图床（VNDB / Bangumi / Steam / 未萌 NextMoe），
@@ -339,8 +341,8 @@ const SCHEMA_DDL = [
   // 设备上报（0014）：把多台设备的游戏库汇总到本站。page_id = 该设备游戏库归属的自定义页面。
   "CREATE TABLE IF NOT EXISTS report_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, page_id TEXT NOT NULL DEFAULT 'main', created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_devices_token ON report_devices(token)",
-  // status/note/review/rating 为人工标注（网页上填），上报同步不会覆盖它们。
-  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', cover_override TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  // tags/note/review/rating 为人工标注（网页上填），上报同步不会覆盖它们。
+  "CREATE TABLE IF NOT EXISTS report_games (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 1, cover_url TEXT NOT NULL DEFAULT '', cover_override TEXT NOT NULL DEFAULT '', playtime_ms INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_report_games_device_key ON report_games(device_id, game_key)",
   "CREATE INDEX IF NOT EXISTS idx_report_games_device ON report_games(device_id, installed)",
   "CREATE TABLE IF NOT EXISTS report_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, device_id TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')",
@@ -381,12 +383,14 @@ async function ensureSchema(db) {
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
     "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)",
-    // 设备上报（0015）：设备游戏库归属页面 + 每条游戏的人工标注（状态 / 备注 / 评价 / 评分）。
+    // 设备上报（0015）：设备游戏库归属页面 + 每条游戏的人工标注（备注 / 评价 / 评分 / 标签）。
     "ALTER TABLE report_devices ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
-    "ALTER TABLE report_games ADD COLUMN status TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE report_games ADD COLUMN note TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE report_games ADD COLUMN review TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE report_games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0",
+    // 多标签（0018）：一条游戏可同时打多个标签（如「已通关」+「已卸载」），逗号分隔。
+    // 取代旧版单值 status 列。
+    "ALTER TABLE report_games ADD COLUMN tags TEXT NOT NULL DEFAULT ''",
     // 移除（隐藏）扫描错误的条目（0016）：上报同步不覆盖隐藏标记，移除后不会又被加回来。
     "ALTER TABLE report_games ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
     // 手动指定的封面（0017）：网页上挑的封面写在这里，上报同步只改 cover_url、不碰这一列，
@@ -396,6 +400,11 @@ async function ensureSchema(db) {
   for (const sql of columnMigrations) {
     try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
   }
+  // 0018：把旧版单值 status 迁成多标签 tags（一条游戏可打多个标签）。
+  // 只在 tags 为空、且旧 status 有值时迁一次，迁完把 status 清空，避免重复执行。
+  try {
+    await stmt(db, "UPDATE report_games SET tags = status, status = '' WHERE tags = '' AND status <> ''").run();
+  } catch (error) { /* 忽略：旧库无 status 列 / 表不存在 */ }
   // 内置「最高管理员」：确保它存在且固定拥有全部页面管理权（幂等）。
   await ensureSuperManager(db);
 }
@@ -479,6 +488,19 @@ function clipStr(value, max) {
   return String(value == null ? "" : value).slice(0, max);
 }
 
+// 解析 / 归一化游戏标签（逗号分隔的字符串 <-> 合法标签数组，去重、限长）。
+function parseReportTags(value) {
+  const out = [];
+  for (const raw of String(value == null ? "" : value).split(",")) {
+    const tag = raw.trim();
+    if (REPORT_GAME_TAGS.has(tag) && !out.includes(tag)) out.push(tag);
+  }
+  return out.slice(0, MAX_REPORT_TAGS);
+}
+function normalizeReportTags(list) {
+  return parseReportTags((Array.isArray(list) ? list : []).join(","));
+}
+
 function mapReportGame(row) {
   return {
     id: row.id,
@@ -497,7 +519,7 @@ function mapReportGame(row) {
     lastPlayedAt: row.last_played_at,
     // 人工标注（网页上维护，上报同步不覆盖）。
     hidden: !!row.hidden,
-    status: row.status || "",
+    tags: parseReportTags(row.tags),
     note: row.note || "",
     review: row.review || "",
     rating: num(row.rating),
@@ -632,7 +654,8 @@ async function reportSync(db, request) {
 async function reportListGames(db, url) {
   const deviceId = url.searchParams.get("device") || "";
   const pageId = url.searchParams.get("page") || "";
-  const status = url.searchParams.get("status") || "";
+  // 按标签筛选：多个标签用逗号分隔，命中其中任意一个即显示（tags 以逗号包裹匹配，避免子串误伤）。
+  const tagFilter = normalizeReportTags((url.searchParams.get("tag") || "").split(","));
   const installedOnly = url.searchParams.get("installed") === "1";
   // 默认不显示被「移除（隐藏）」的条目；hidden=1 时只显示被移除的，便于恢复。
   const showHidden = url.searchParams.get("hidden") === "1";
@@ -641,7 +664,10 @@ async function reportListGames(db, url) {
   const values = [showHidden ? 1 : 0];
   if (deviceId) { sql += " AND g.device_id = ?"; values.push(deviceId); }
   if (pageId) { sql += " AND d.page_id = ?"; values.push(pageId); }
-  if (status && REPORT_GAME_STATUSES.has(status)) { sql += " AND g.status = ?"; values.push(status); }
+  if (tagFilter.length) {
+    sql += " AND (" + tagFilter.map(() => "(',' || g.tags || ',') LIKE ?").join(" OR ") + ")";
+    for (const tag of tagFilter) values.push(`%,${tag},%`);
+  }
   if (installedOnly) sql += " AND g.installed = 1";
   if (q) { sql += " AND g.title LIKE ?"; values.push(`%${q}%`); }
   sql += " ORDER BY g.installed DESC, g.last_played_at DESC, g.last_seen_at DESC LIMIT 2000";
@@ -649,7 +675,7 @@ async function reportListGames(db, url) {
   return json({ games: rows.map(mapReportGame) });
 }
 
-// 人工标注一条游戏（状态 / 备注 / 评价 / 评分）。上报同步不会覆盖这些字段。
+// 人工标注一条游戏（标签 / 备注 / 评价 / 评分）。上报同步不会覆盖这些字段。
 async function reportGameUpdate(db, request, gameId) {
   const row = await first(
     db,
@@ -669,9 +695,8 @@ async function reportGameUpdate(db, request, gameId) {
     if (!title) return json({ error: "游戏名不能为空" }, 400);
     sets.push("title = ?"); values.push(title);
   }
-  if (typeof body.status === "string") {
-    const status = REPORT_GAME_STATUSES.has(body.status) ? body.status : "";
-    sets.push("status = ?"); values.push(status);
+  if (Array.isArray(body.tags)) {
+    sets.push("tags = ?"); values.push(normalizeReportTags(body.tags).join(","));
   }
   if (typeof body.note === "string") {
     sets.push("note = ?"); values.push(clipStr(body.note, MAX_REPORT_NOTE));
@@ -733,18 +758,18 @@ async function reportGameCreate(db, request, siteOperator, managerScope) {
   }
   const id = `rg_${randomHex(8)}`;
   const key = `manual:${randomHex(8)}`;
-  const status = REPORT_GAME_STATUSES.has(body.status) ? body.status : "";
+  const tags = normalizeReportTags(body.tags).join(",");
   const rating = Math.max(0, Math.min(10, Math.floor(num(body.rating))));
   const cover = clipStr(body.coverUrl, 500).trim();
   await stmt(
     db,
     `INSERT INTO report_games(id, device_id, game_key, title, engine, source, installed, cover_url, cover_override,
-        status, note, review, rating, hidden, first_seen_at, last_seen_at, updated_at)
+        tags, note, review, rating, hidden, first_seen_at, last_seen_at, updated_at)
      VALUES(?, ?, ?, ?, ?, ?, 1, '', ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
     id, deviceId, key, title,
     clipStr(body.engine, 64), clipStr(body.source, 32) || "manual",
     /^https:\/\//i.test(cover) ? cover : "",
-    status, clipStr(body.note, MAX_REPORT_NOTE), clipStr(body.review, MAX_REPORT_REVIEW), rating,
+    tags, clipStr(body.note, MAX_REPORT_NOTE), clipStr(body.review, MAX_REPORT_REVIEW), rating,
     now, now, now
   ).run();
   return json({ ok: true, gameId: id, pageId }, 201);
