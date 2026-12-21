@@ -85,9 +85,18 @@ class MainActivity : AppCompatActivity() {
             savePrefs()
             pickReportPage()
         }
+        findViewById<Button>(R.id.btnGuide).setOnClickListener {
+            startActivity(Intent(this, GuideActivity::class.java))
+        }
 
         ensurePermissions()
         tvStatus.text = prefs.lastStatus.ifBlank { "尚未上报。填写配置后点「立即扫描并上报」。" }
+
+        // 首次打开且还没填令牌：自动弹出「使用教程 / 快速上手」，照着 6 步即可上手。
+        if (!prefs.guideSeen && prefs.token.isBlank()) {
+            prefs.guideSeen = true
+            startActivity(Intent(this, GuideActivity::class.java))
+        }
     }
 
     override fun onResume() {

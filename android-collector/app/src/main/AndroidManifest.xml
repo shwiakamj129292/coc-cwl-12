@@ -58,5 +58,10 @@
             android:name=".FolderPickerActivity"
             android:exported="false"
             android:label="@string/folder_title" />
+
+        <activity
+            android:name=".GuideActivity"
+            android:exported="false"
+            android:label="@string/guide_title" />
     </application>
 </manifest>
