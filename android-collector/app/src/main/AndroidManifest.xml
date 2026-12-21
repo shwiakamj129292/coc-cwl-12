@@ -77,5 +77,33 @@
             android:name=".GuideActivity"
             android:exported="false"
             android:label="@string/guide_title" />
+
+        <!-- 接收网站发来的 galcollector://open?key=… ：在本机把某条游戏打开（启动应用 / 打开安装包 / 压缩包 / 定位目录）。
+             不显示界面，处理完即结束。 -->
+        <activity
+            android:name=".OpenTargetActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="galcollector" />
+            </intent-filter>
+        </activity>
+
+        <!-- 让「打开方式」能拿到本机存储里的文件（安装包 / 压缩包）的临时读取授权。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

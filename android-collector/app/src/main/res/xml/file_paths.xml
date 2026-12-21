@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 允许共享的路径：本机存储（含存储卡）里的安装包 / 压缩包等，
+     用于网页点「打开」时把文件交给系统的「打开方式」处理。 -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <root-path name="root" path="/" />
+    <external-path name="external" path="." />
+    <external-files-path name="external_files" path="." />
+    <external-cache-path name="external_cache" path="." />
+</paths>

@@ -11,13 +11,26 @@ android {
         applicationId = "com.galreport.collector"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    // 固定签名密钥（故意纳入版本库，见 android-collector/HANDOVER.md）：
+    // 只有始终用同一个密钥签名，老用户才能「覆盖安装」升级，而不用先卸载。
+    // 密钥丢失 = 以后所有版本都无法覆盖升级，所以务必不要删。
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("release.keystore")
+            storePassword = "galcollector2026"
+            keyAlias = "galcollector"
+            keyPassword = "galcollector2026"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

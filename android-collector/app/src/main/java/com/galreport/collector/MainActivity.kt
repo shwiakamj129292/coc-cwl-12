@@ -1,6 +1,8 @@
 package com.galreport.collector
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,6 +11,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Process
 import android.provider.Settings
+import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -95,6 +98,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnGuide).setOnClickListener {
             startActivity(Intent(this, GuideActivity::class.java))
         }
+        findViewById<Button>(R.id.btnBackup).setOnClickListener { backupConfig() }
+        findViewById<Button>(R.id.btnRestore).setOnClickListener { restoreConfig() }
 
         ensurePermissions()
         tvStatus.text = prefs.lastStatus.ifBlank { "尚未上报。填写配置后点「立即扫描并上报」。" }
@@ -364,6 +369,63 @@ class MainActivity : AppCompatActivity() {
             null
         }
         tvVersion.text = "当前版本 v${name ?: "未知"}　—　对照网站上的「最新版本」即可判断是否有更新"
+    }
+
+    /**
+     * 备份：把全部设置导出成一段「备份码」，复制到剪贴板并弹窗展示。
+     * 换新包 / 换手机后，用「从备份恢复配置」粘贴这段码即可恢复——尤其是 `#R-` 令牌，
+     * 填回同一个令牌，网站上已有的游戏库与人工标注会全部继承回来。
+     */
+    private fun backupConfig() {
+        savePrefs() // 先把当前输入落盘，保证备份的是最新设置
+        val code = prefs.exportBackupJson()
+        try {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("gal-collector-config", code))
+        } catch (_: Exception) {
+        }
+        val tv = TextView(this).apply {
+            text = code
+            setTextIsSelectable(true)
+            textSize = 12f
+            setPadding(32, 24, 32, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.backup_title)
+            .setMessage(R.string.backup_msg)
+            .setView(tv)
+            .setPositiveButton(R.string.dialog_ok, null)
+            .show()
+    }
+
+    /** 恢复：粘贴备份码，解析写回全部设置并刷新界面。 */
+    private fun restoreConfig() {
+        val pasted = try {
+            getSystemService(ClipboardManager::class.java)
+                ?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        val input = EditText(this).apply {
+            hint = getString(R.string.restore_hint)
+            setText(pasted)
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 3
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.restore_title)
+            .setView(input)
+            .setPositiveButton(R.string.restore_ok) { _, _ ->
+                if (prefs.importBackupJson(input.text.toString())) {
+                    loadPrefs()
+                    onResume()
+                    toast("已恢复全部配置，点「保存设置」后长期生效")
+                } else {
+                    toast("备份码无法识别，请确认粘贴完整")
+                }
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
     }
 
     private fun toast(message: String) {

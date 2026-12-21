@@ -2,6 +2,7 @@ package com.galreport.collector
 
 import android.content.Context
 import android.os.Build
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** 本地设置与缓存（服务器地址、上报令牌、扫描目录、上次结果、封面缓存等）。 */
@@ -135,6 +136,82 @@ class Prefs(context: Context) {
         return if (model.isNullOrBlank()) "Android 设备" else model
     }
 
+    /**
+     * 把全部设置导出成一段可复制的「备份码」（单行 JSON）。
+     * 换新包 / 换手机后粘贴它即可恢复全部设置；其中最关键的是 [token]——
+     * 填回同一个 `#R-` 令牌，网站上已有的游戏库与人工标注（状态 / 评分 / 备注 / 封面 / 标签）
+     * 就会全部继承回来，不会因为重装而丢失。
+     */
+    fun exportBackupJson(): String {
+        val obj = JSONObject()
+        obj.put("app", BACKUP_APP)
+        obj.put("v", 1)
+        obj.put(K_BASE_URL, baseUrl)
+        obj.put(K_TOKEN, token)
+        obj.put(K_DEVICE_NAME, deviceName)
+        obj.put(K_SCAN_EMULATOR, scanEmulator)
+        obj.put(K_SCAN_ARCHIVES, scanArchives)
+        obj.put(K_SCAN_APPS, scanApps)
+        obj.put(K_SCAN_APK, scanApkFiles)
+        obj.put(K_ONLY_GAME_APPS, onlyGameApps)
+        obj.put(K_LOOKUP_COVER, lookupCover)
+        obj.put(K_DAILY_HOUR, dailyHour)
+        obj.put(K_DAILY_MINUTE, dailyMinute)
+        obj.put(K_SCAN_DEPTH, scanDepth)
+        obj.put(K_GAME_DIRS, JSONArray(gameDirs))
+        obj.put(K_DOWNLOAD_DIRS, JSONArray(downloadDirs))
+        obj.put(K_KEYWORDS, JSONArray(keywords))
+        obj.put(K_EXCLUDE, JSONArray(excludeKeywords))
+        obj.put(K_CONTAINERS, JSONArray(containerNames))
+        obj.put(K_SELECTED_APPS, JSONArray(selectedAppPackages.toList()))
+        obj.put(K_REPORT_PAGE, reportPageId)
+        obj.put(K_REPORT_PAGE_TITLE, reportPageTitle)
+        return obj.toString()
+    }
+
+    /** 解析备份码并写回全部设置；不是本 App 的备份码或格式损坏时返回 false。 */
+    fun importBackupJson(raw: String): Boolean {
+        val text = raw.trim()
+        if (text.isEmpty()) return false
+        val obj = try {
+            JSONObject(text)
+        } catch (_: Exception) {
+            return false
+        }
+        if (obj.optString("app") != BACKUP_APP) return false
+        if (obj.has(K_BASE_URL)) baseUrl = obj.optString(K_BASE_URL)
+        if (obj.has(K_TOKEN)) token = obj.optString(K_TOKEN)
+        if (obj.has(K_DEVICE_NAME)) deviceName = obj.optString(K_DEVICE_NAME)
+        if (obj.has(K_SCAN_EMULATOR)) scanEmulator = obj.optBoolean(K_SCAN_EMULATOR, scanEmulator)
+        if (obj.has(K_SCAN_ARCHIVES)) scanArchives = obj.optBoolean(K_SCAN_ARCHIVES, scanArchives)
+        if (obj.has(K_SCAN_APPS)) scanApps = obj.optBoolean(K_SCAN_APPS, scanApps)
+        if (obj.has(K_SCAN_APK)) scanApkFiles = obj.optBoolean(K_SCAN_APK, scanApkFiles)
+        if (obj.has(K_ONLY_GAME_APPS)) onlyGameApps = obj.optBoolean(K_ONLY_GAME_APPS, onlyGameApps)
+        if (obj.has(K_LOOKUP_COVER)) lookupCover = obj.optBoolean(K_LOOKUP_COVER, lookupCover)
+        if (obj.has(K_DAILY_HOUR)) dailyHour = obj.optInt(K_DAILY_HOUR, dailyHour)
+        if (obj.has(K_DAILY_MINUTE)) dailyMinute = obj.optInt(K_DAILY_MINUTE, dailyMinute)
+        if (obj.has(K_SCAN_DEPTH)) scanDepth = obj.optInt(K_SCAN_DEPTH, scanDepth)
+        if (obj.has(K_GAME_DIRS)) gameDirs = readStringList(obj, K_GAME_DIRS)
+        if (obj.has(K_DOWNLOAD_DIRS)) downloadDirs = readStringList(obj, K_DOWNLOAD_DIRS)
+        if (obj.has(K_KEYWORDS)) keywords = readStringList(obj, K_KEYWORDS)
+        if (obj.has(K_EXCLUDE)) excludeKeywords = readStringList(obj, K_EXCLUDE)
+        if (obj.has(K_CONTAINERS)) containerNames = readStringList(obj, K_CONTAINERS)
+        if (obj.has(K_SELECTED_APPS)) selectedAppPackages = readStringList(obj, K_SELECTED_APPS).toSet()
+        if (obj.has(K_REPORT_PAGE)) reportPageId = obj.optString(K_REPORT_PAGE)
+        if (obj.has(K_REPORT_PAGE_TITLE)) reportPageTitle = obj.optString(K_REPORT_PAGE_TITLE)
+        return true
+    }
+
+    private fun readStringList(obj: JSONObject, key: String): List<String> {
+        val arr = obj.optJSONArray(key) ?: return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val v = arr.optString(i).trim()
+            if (v.isNotEmpty()) out.add(v)
+        }
+        return out
+    }
+
     // 封面缓存：游戏名 -> 封面 URL，避免每次扫描都重复联网查询。
     private val coverCacheMap: MutableMap<String, String> by lazy {
         val map = HashMap<String, String>()
@@ -160,6 +237,8 @@ class Prefs(context: Context) {
     }
 
     companion object {
+        /** 备份码里的应用标识，用来确认「这是本 App 导出的配置」。 */
+        private const val BACKUP_APP = "gal-collector"
         private const val K_BASE_URL = "baseUrl"
         private const val K_TOKEN = "token"
         private const val K_DEVICE_NAME = "deviceName"

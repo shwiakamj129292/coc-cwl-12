@@ -54,7 +54,8 @@ android-collector/
 1. 在站点（用站点所有者账号）先建一台「上报设备」，拿到 `#R-` 开头的令牌。
    接口：`POST /api/admin/report-devices`，body `{"name":"我的手机"}`。
 2. 用 Android Studio 打开 `android-collector/` 目录并同步 Gradle（首次会下载 Gradle 8.7 与依赖）。
-3. 运行 / 打包：`./gradlew assembleDebug`（产物 `app/build/outputs/apk/debug/app-debug.apk`）。
+3. 运行 / 打包：`./gradlew assembleRelease`（正式签名，产物 `app/build/outputs/apk/release/app-release.apk`）。
+   **发新版本务必用仓库里的固定密钥 `release.keystore`**，否则老用户无法覆盖升级——完整流程见 [HANDOVER.md](file:///workspace/android-collector/HANDOVER.md) 的「采集 App · 打包 / 签名 / 发布」。
 4. 装到设备后打开 App，填写：
    - **服务器地址**：你的站点根地址，如 `https://你的站点.workers.dev`
    - **上报令牌**：第 1 步拿到的 `#R-...`
@@ -70,6 +71,14 @@ android-collector/
 
 **四类来源都支持**：① 下载的**压缩包**（下载目录）② **解压**出来的游戏文件夹（游戏文件夹）③ **安装的独立 App** 游戏（App 选择器）。
 每类都能在主界面用勾选框单独开关，且都能用「关键词 / 排除 / 勾选」自定义；扫描结果里会标注各自来源（archive / emulator / app）。
+
+## 换新包 / 换手机：配置与网站记录都不会丢
+
+设备身份由 **`#R-` 令牌**决定（服务器按「设备 + 游戏 key」存游戏库与人工标注）。因此只要**填回同一个令牌**，网站上已有的游戏库、状态 / 评分 / 备注 / 封面 / 标签等标注都会**全部继承回来**，换包或换手机都不受影响。
+
+- 主界面 **「备份配置」**：把全部设置（服务器地址、`#R-` 令牌、目录、开关等）导出成一段**可复制的备份码**（会同时复制到剪贴板并弹窗展示）。
+- 主界面 **「从备份恢复配置」**：在新装 / 新手机上粘贴这段备份码，一键恢复全部设置。
+- 令牌也能在网站「设备上报管理」里随时查看 / 复制，手填回去同样有效。
 
 ## 任务记录 / 诊断（看每天跑得怎么样）
 
