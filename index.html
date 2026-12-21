@@ -2937,20 +2937,24 @@
             if (!k) return;
             const query = 'key=' + encodeURIComponent(k) + '&title=' + encodeURIComponent(String(title || ''));
             // 唤起要点：安卓 Chrome 会拦截 iframe 里的自定义 scheme（用隐藏 iframe 的老写法因此点了没反应），
-            // 必须用顶层跳转；且用 intent:// 指定包名最可靠，App 未安装时也不会把页面导去错误页。
-            const href = /Android/i.test(navigator.userAgent || '')
-                ? 'intent://open?' + query + '#Intent;scheme=galcollector;package=com.galreport.collector;end'
-                : 'galcollector://open?' + query;
-            // 被成功唤起时页面会转入后台，据此判断「到底有没有打开」，避免每次点击都弹提示打扰。
+            // 必须用顶层跳转；intent:// 能指定包名、最稳，但少数国产 / 内置浏览器只认自定义协议，
+            // 于是两路都试一遍：先 intent://，没反应再退回 galcollector://，都不行才提示。
+            const isAndroid = /Android/i.test(navigator.userAgent || '');
+            const intentUrl = 'intent://open?' + query + '#Intent;scheme=galcollector;package=com.galreport.collector;end';
+            const schemeUrl = 'galcollector://open?' + query;
+            // 被成功唤起时本页会转入后台，据此判断「到底有没有打开」，避免每次点击都弹提示打扰。
             let opened = false;
             const onVisibility = () => { if (document.hidden) opened = true; };
             document.addEventListener('visibilitychange', onVisibility);
-            window.location.href = href;
+            const gone = () => opened || document.hidden;
+            window.location.href = isAndroid ? intentUrl : schemeUrl;
+            const retry = setTimeout(() => { if (!gone()) window.location.href = schemeUrl; }, 1000);
             setTimeout(() => {
+                clearTimeout(retry);
                 document.removeEventListener('visibilitychange', onVisibility);
-                if (opened || document.hidden) return;
-                alert('已尝试用「游戏库采集」App 打开这条游戏，但没能唤起它。\n\n· 需要手机装了 v1.2 及以上的采集 App 才支持这个跳转；\n· 没装 / 版本太旧的话，到「设备上报管理」下载安装最新版；\n· 或点旁边的「复制」，把这条内容拿到别处用。');
-            }, 1500);
+                if (gone()) return;
+                alert('已尝试用「游戏库采集」App 打开这条游戏，但没能唤起它。\n\n· 请确认手机装了 v1.2 以上的采集 App；\n· 若你是在微信 / QQ 等内置浏览器里打开的，请点右上角「在浏览器打开」后重试（内置浏览器常拦截这类跳转）；\n· 或点旁边的「复制」，把内容拿到别处用。');
+            }, 2400);
         }
         // 页面下拉选项：主页面 + 全部自定义页面。
         function reportPageOptions() {
