@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.Process
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
@@ -309,15 +308,18 @@ class MainActivity : AppCompatActivity() {
                 button.isEnabled = true
                 toast(outcome.summary.substringBefore('\n'))
                 // 采集 + 上传完成、网站接收录入后，主动关闭本机进程，不常驻后台。
-                tvStatus.postDelayed({ closeToSavePower() }, 2500)
+                closeToSavePower()
             }
         }.start()
     }
 
-    /** 关掉界面与进程：手动跑完一轮就退出，不留任何后台耗电。 */
+    /**
+     * 关掉界面与进程：手动跑完一轮就退出，不留任何后台耗电。
+     * 走 [closeProcessSoon]（主线程 Looper）而非绑在 TextView 上的延时回调，
+     * 这样即便界面已被回收 / 重建，也一定能结束进程。
+     */
     private fun closeToSavePower() {
-        finishAndRemoveTask()
-        Process.killProcess(Process.myPid())
+        closeProcessSoon(2500L) { if (!isFinishing && !isDestroyed) finishAndRemoveTask() }
     }
 
     private fun ensurePermissions() {
