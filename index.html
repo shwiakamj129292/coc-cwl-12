@@ -5495,6 +5495,8 @@
             const contentCard = page.content
                 ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                 : '';
+            // 本页「数据填报表」：开启后按字段定义渲染填写控件 + 提交按钮 + 已提交数据列表。
+            const formSection = page.formEnabled ? renderPageForm(page) : '';
             // 本页游戏库：仅当本页开启了「游戏库」模块、且当前身份可管理该页（站点级操作者 / 本页管理者）时展示。
             const showLibrary = !!(page.modules && page.modules.library) && (isSiteOperator() || managerCanAccessPage(page.id));
             const librarySection = showLibrary ? `<div id="page-library-container"></div>` : '';
@@ -5513,6 +5515,7 @@
                 </div>`;
             wrap.innerHTML = `
                 ${contentCard}
+                ${formSection}
                 ${librarySection}
                 ${filterBar}
                 ${clansSection}
@@ -5577,6 +5580,217 @@
                 totalCap += clan.capacity;
             });
             el.innerHTML = `正选：${totalSigned}/${totalCap} | 替补：${totalSubs} 人`;
+        }
+
+        // ===== 本页「数据填报表」用户端 UI =====
+        // 填报控件统一样式。
+        const PAGE_FORM_INPUT = 'w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500';
+        // 正在编辑的填报记录 id（null 表示「新建」），仅影响本页表单的预填与提交方式。
+        let pageFormEditId = null;
+
+        // 把本页「数据填报表」渲染成卡片：填写控件 + 提交按钮 + 已提交数据列表。
+        function renderPageForm(page) {
+            if (!page.formEnabled) return '';
+            const fields = page.fields || [];
+            const items = page.items || [];
+            const canSubmit = !!page.canSubmit;
+            const canManage = !!page.canEditItems;
+            const editing = pageFormEditId ? items.find(it => it.id === pageFormEditId) : null;
+            // 处于编辑态但记录已不存在（被删 / 刷新丢失）时自动退回新建。
+            if (pageFormEditId && !editing) pageFormEditId = null;
+            const editData = editing ? (editing.data || {}) : {};
+            const ranks = page.ranks || [];
+            const thOptions = page.thOptions || [];
+            // 填写控件：先放系统字段（段位 / 本数，仅本页配置了才出现），再放自定义字段。
+            const controls = [];
+            if (ranks.length) {
+                const opts = ['<option value="">（不选段位）</option>'].concat(
+                    ranks.map(r => `<option value="${escapeAttr(r.value)}"${editData.__rank === r.value ? ' selected' : ''}>${escapeHtml(r.label)}</option>`)
+                ).join('');
+                controls.push(`<label class="block"><span class="block text-xs text-slate-300 mb-1">段位</span><select data-pf-key="__rank" data-pf-type="select" class="${PAGE_FORM_INPUT}">${opts}</select></label>`);
+            }
+            if (thOptions.length) {
+                const opts = ['<option value="">（不选本数）</option>'].concat(
+                    thOptions.map(t => `<option value="${escapeAttr(t)}"${editData.__th === t ? ' selected' : ''}>${escapeHtml(t)}</option>`)
+                ).join('');
+                controls.push(`<label class="block"><span class="block text-xs text-slate-300 mb-1">本数</span><select data-pf-key="__th" data-pf-type="select" class="${PAGE_FORM_INPUT}">${opts}</select></label>`);
+            }
+            fields.forEach(f => controls.push(renderPageFormField(f, editData[f.key])));
+            const fieldsHtml = controls.length
+                ? `<div id="page-form-fields" class="grid grid-cols-1 md:grid-cols-2 gap-3">${controls.join('')}</div>`
+                : `<p class="text-xs text-slate-400">本页暂未配置填写字段，请联系管理者。</p>`;
+            const submitBar = canSubmit
+                ? `<div class="flex flex-wrap items-center gap-3 pt-1">
+                        <button onclick="submitPageItem('${escapeQuotes(page.id)}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-5 py-2.5 rounded-xl text-sm shadow transition"><i class="fa-solid fa-paper-plane mr-1"></i>${editing ? '保存修改' : '提交填报'}</button>
+                        ${editing ? `<button onclick="cancelEditPageItem()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2.5 rounded-xl text-sm transition">取消编辑</button>` : ''}
+                        <span class="text-[11px] text-slate-400">${editing ? '正在修改一条记录' : '提交后将绑定你的认证符号，仅你本人可修改'}</span>
+                    </div>`
+                : `<p class="text-[11px] text-slate-400">本页当前未开放填报（仅管理者可提交）。</p>`;
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-list-check"></i> 在线填报</h3>
+                        <span class="text-[11px] text-slate-400">已提交 ${items.length} 条</span>
+                    </div>
+                    ${fieldsHtml}
+                    ${submitBar}
+                </div>
+                ${renderPageItemsList(page, items, canManage)}`;
+        }
+
+        // 单个填写控件：按字段类型生成对应输入控件。
+        // 支持 text / textarea / number / date / email / url / checkbox / select / radio / multiselect。
+        function renderPageFormField(f, value) {
+            const key = escapeAttr(f.key);
+            const labelText = escapeHtml(f.label);
+            const label = `<span class="block text-xs text-slate-300 mb-1">${labelText}</span>`;
+            const v = value == null ? '' : value;
+            if (f.type === 'textarea') {
+                return `<label class="block md:col-span-2">${label}<textarea data-pf-key="${key}" data-pf-type="textarea" rows="2" class="${PAGE_FORM_INPUT}">${escapeHtml(v)}</textarea></label>`;
+            }
+            if (f.type === 'checkbox') {
+                return `<label class="flex items-center gap-2 text-sm text-slate-200 pt-5"><input type="checkbox" data-pf-key="${key}" data-pf-type="checkbox" class="w-4 h-4 accent-amber-500"${v === '1' ? ' checked' : ''}> ${labelText}</label>`;
+            }
+            if (f.type === 'select') {
+                const opts = ['<option value="">（请选择）</option>'].concat(
+                    (f.options || []).map(o => `<option value="${escapeAttr(o)}"${v === o ? ' selected' : ''}>${escapeHtml(o)}</option>`)
+                ).join('');
+                return `<label class="block">${label}<select data-pf-key="${key}" data-pf-type="select" class="${PAGE_FORM_INPUT}">${opts}</select></label>`;
+            }
+            if (f.type === 'radio') {
+                const opts = (f.options || []).map(o => `<label class="inline-flex items-center gap-1.5 text-sm text-slate-200 mr-4 mb-1"><input type="radio" name="pf-${key}" data-pf-key="${key}" data-pf-type="radio" value="${escapeAttr(o)}" class="accent-amber-500"${v === o ? ' checked' : ''}>${escapeHtml(o)}</label>`).join('');
+                return `<div class="block md:col-span-2">${label}<div class="flex flex-wrap">${opts}</div></div>`;
+            }
+            if (f.type === 'multiselect') {
+                const set = Array.isArray(v) ? v : [];
+                const opts = (f.options || []).map(o => `<label class="inline-flex items-center gap-1.5 text-sm text-slate-200 mr-4 mb-1"><input type="checkbox" data-pf-key="${key}" data-pf-type="multiselect" value="${escapeAttr(o)}" class="accent-amber-500"${set.includes(o) ? ' checked' : ''}>${escapeHtml(o)}</label>`).join('');
+                return `<div class="block md:col-span-2">${label}<div class="flex flex-wrap">${opts}</div></div>`;
+            }
+            const inputType = f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text';
+            return `<label class="block">${label}<input type="${inputType}" data-pf-key="${key}" data-pf-type="${escapeAttr(f.type)}" value="${escapeAttr(v)}" class="${PAGE_FORM_INPUT}"></label>`;
+        }
+
+        // 已提交数据列表：展示每条记录（字段名：值）。管理者可改删任意记录，普通填报者仅能改删自己的。
+        function renderPageItemsList(page, items, canManage) {
+            if (!items.length) return '';
+            const cols = [];
+            if ((page.ranks || []).length) cols.push({ key: '__rank', label: '段位' });
+            if ((page.thOptions || []).length) cols.push({ key: '__th', label: '本数' });
+            (page.fields || []).forEach(f => cols.push({ key: f.key, label: f.label, type: f.type }));
+            const fmtValue = (col, raw) => {
+                if (Array.isArray(raw)) return raw.length ? raw.map(escapeHtml).join('、') : '—';
+                if (col.type === 'checkbox') return raw === '1' ? '✓' : '—';
+                return raw ? escapeHtml(String(raw)) : '—';
+            };
+            const rows = items.map(item => {
+                const mine = !!item.mine;
+                const canEdit = canManage || mine;
+                const data = item.data || {};
+                const cells = cols.map(col => `<div class="flex gap-1 text-xs"><span class="text-slate-400 shrink-0">${escapeHtml(col.label)}：</span><span class="text-slate-100 break-all">${fmtValue(col, data[col.key])}</span></div>`).join('');
+                const actions = canEdit
+                    ? `<div class="flex items-center gap-2 shrink-0">
+                            <button onclick="startEditPageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 rounded transition" title="修改"><i class="fa-solid fa-pen"></i></button>
+                            <button onclick="deletePageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>`
+                    : '';
+                return `<div class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3 space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="space-y-1 min-w-0 flex-1">${cells || '<span class="text-xs text-slate-500">（无内容）</span>'}</div>
+                            ${actions}
+                        </div>
+                        <div class="text-[10px] text-slate-500">${escapeHtml(item.createdAt || '')}${mine ? ' · 我的记录' : ''}</div>
+                    </div>`;
+            }).join('');
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-table-list text-amber-400"></i> 已提交数据</h3>
+                    <div class="space-y-2">${rows}</div>
+                </div>`;
+        }
+
+        // 读取表单控件，组装成一条填报数据（key -> 值），口径与后端 sanitizePageItemData 一致。
+        function collectPageFormData() {
+            const wrap = document.getElementById('page-form-fields');
+            if (!wrap) return {};
+            const data = {};
+            wrap.querySelectorAll('[data-pf-key]').forEach(el => {
+                const key = el.dataset.pfKey;
+                const type = el.dataset.pfType;
+                if (type === 'multiselect') {
+                    if (!Array.isArray(data[key])) data[key] = [];
+                    if (el.checked) data[key].push(el.value);
+                } else if (type === 'radio') {
+                    if (el.checked) data[key] = el.value;
+                } else if (type === 'checkbox') {
+                    data[key] = el.checked ? '1' : '';
+                } else {
+                    data[key] = el.value;
+                }
+            });
+            return data;
+        }
+
+        // 提交 / 保存一条填报数据：编辑态走 PUT，否则走 POST。
+        async function submitPageItem(pageId) {
+            const page = customPages.find(p => p.id === pageId);
+            if (!page) return;
+            const payload = collectPageFormData();
+            const editingId = pageFormEditId;
+            const send = async () => {
+                await ensureDeviceToken();
+                const body = { data: payload };
+                if (editingId) {
+                    return api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(editingId),
+                        { method: 'PUT', device: true, auth: true, body });
+                }
+                return api('/api/pages/' + encodeURIComponent(pageId) + '/items',
+                    { method: 'POST', device: true, auth: true, body });
+            };
+            try {
+                try {
+                    await send();
+                } catch (err) {
+                    if (err.status === 403 && err.data && err.data.error === 'invalid_device_token') {
+                        await renewDeviceToken();
+                        await send();
+                    } else {
+                        throw err;
+                    }
+                }
+                pageFormEditId = null;
+                await fetchState(true);
+                alert(editingId ? '修改成功！' : '提交成功！');
+            } catch (err) {
+                alert('提交失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
+        }
+
+        // 进入编辑态：预填该条记录并滚动到表单。
+        function startEditPageItem(pageId, itemId) {
+            pageFormEditId = itemId;
+            renderCustomPage();
+            const el = document.getElementById('page-form-fields');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        // 退出编辑态。
+        function cancelEditPageItem() {
+            pageFormEditId = null;
+            renderCustomPage();
+        }
+
+        // 删除一条填报数据（后端会校验权限：管理者或记录归属者本人）。
+        async function deletePageItem(pageId, itemId) {
+            if (!confirm('确定删除这条填报数据吗？')) return;
+            try {
+                await ensureDeviceToken();
+                await api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(itemId),
+                    { method: 'DELETE', device: true, auth: true });
+                if (pageFormEditId === itemId) pageFormEditId = null;
+                await fetchState(true);
+            } catch (err) {
+                alert('删除失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
         }
 
         // 切换本页段位筛选并重绘本页。
