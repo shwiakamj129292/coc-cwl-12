@@ -45,7 +45,10 @@ const MAX_TH_OPTIONS = 60;
 const MAX_TH_LABEL = 20;
 const MAX_PAGE_ITEMS = 2000;
 const PAGE_ACCESS = new Set(["public", "admin"]);
-const PAGE_FIELD_TYPES = new Set(["text", "textarea", "number", "select"]);
+// 自定义填报表支持的字段类型：文本 / 数字 / 日期 / 勾选 / 单选 / 下拉 / 多选 / 邮箱 / 网址。
+const PAGE_FIELD_TYPES = new Set(["text", "textarea", "number", "select", "date", "checkbox", "radio", "multiselect", "email", "url"]);
+// 需要「选项」才算有效的字段类型（下拉 / 单选 / 多选）：没有选项时回落为单行文本。
+const PAGE_OPTION_FIELD_TYPES = new Set(["select", "radio", "multiselect"]);
 // 页面访问密码：可选开启，用于让页面所有者（站点所有者或被分配的管理者）限制他人访问。
 const PAGE_PASSWORD_MIN = 4;
 const PAGE_PASSWORD_MAX = 64;
@@ -2058,7 +2061,7 @@ function parsePageFields(raw) {
       if (!label) continue;
       let type = PAGE_FIELD_TYPES.has(item && item.type) ? item.type : "text";
       const entry = { key: item && item.key ? String(item.key) : `f${clean.length}`, label, type };
-      if (type === "select") {
+      if (PAGE_OPTION_FIELD_TYPES.has(type)) {
         entry.options = (Array.isArray(item.options) ? item.options : [])
           .map(option => String(option).trim().slice(0, MAX_FIELD_LABEL)).filter(Boolean).slice(0, MAX_FIELD_OPTIONS);
         if (!entry.options.length) entry.type = "text";
@@ -2082,7 +2085,7 @@ function sanitizePageFields(input) {
     seen.add(label);
     let type = PAGE_FIELD_TYPES.has(item && item.type) ? item.type : "text";
     const entry = { key: `f${clean.length}`, label, type };
-    if (type === "select") {
+    if (PAGE_OPTION_FIELD_TYPES.has(type)) {
       entry.options = (Array.isArray(item.options) ? item.options : [])
         .map(option => String(option).trim().slice(0, MAX_FIELD_LABEL)).filter(Boolean).slice(0, MAX_FIELD_OPTIONS);
       if (!entry.options.length) entry.type = "text";
@@ -2162,16 +2165,34 @@ function sanitizeThOptions(input) {
   return clean;
 }
 
-// 依据字段定义清洗一条录入数据：仅保留已定义字段，限长，数字字段只留数字，选项字段校验取值。
+// 依据字段定义清洗一条录入数据：仅保留已定义字段，限长，并按类型归一化。
+// 文本 / 数字 / 日期：留字符串；勾选：'1' 或 ''；下拉 / 单选：须命中选项；多选：选项数组。
 // ranks 非空时额外保留一个系统段位字段 __rank；thOptions 非空时额外保留一个系统本数字段 __th
 // （取值须在对应选项库内）。
 function sanitizePageItemData(fields, input, ranks = [], thOptions = []) {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const data = {};
   for (const field of fields) {
-    let value = String(source[field.key] == null ? "" : source[field.key]).trim().slice(0, MAX_FIELD_VALUE);
+    const raw = source[field.key];
+    if (field.type === "checkbox") {
+      data[field.key] = (raw === true || raw === 1 || raw === "1" || raw === "on" || raw === "true") ? "1" : "";
+      continue;
+    }
+    if (field.type === "multiselect") {
+      const list = Array.isArray(raw) ? raw : String(raw == null ? "" : raw).split(",");
+      const seen = [];
+      for (const v of list) {
+        const value = String(v).trim().slice(0, MAX_FIELD_LABEL);
+        if (value && field.options.includes(value) && !seen.includes(value)) seen.push(value);
+        if (seen.length >= MAX_FIELD_OPTIONS) break;
+      }
+      data[field.key] = seen;
+      continue;
+    }
+    let value = String(raw == null ? "" : raw).trim().slice(0, MAX_FIELD_VALUE);
     if (field.type === "number") value = value.replace(/[^0-9.\-]/g, "").slice(0, 40);
-    if (field.type === "select" && value && !field.options.includes(value)) value = "";
+    else if (field.type === "date") value = value.replace(/[^0-9-]/g, "").slice(0, 10);
+    else if (field.type === "radio" && value && !field.options.includes(value)) value = "";
     data[field.key] = value;
   }
   if (Array.isArray(ranks) && ranks.length) {
@@ -2185,6 +2206,11 @@ function sanitizePageItemData(fields, input, ranks = [], thOptions = []) {
     data.__th = th;
   }
   return data;
+}
+
+// 一条清洗后的数据是否「至少填写了一项」：多选是数组，空数组不算已填。
+function hasAnyFieldValue(data) {
+  return Object.values(data || {}).some(value => Array.isArray(value) ? value.length > 0 : Boolean(value));
 }
 
 // 校验并归一化 IANA 时区名（如 Asia/Kuala_Lumpur）。非法值一律回落为空字符串，
@@ -3289,7 +3315,7 @@ async function handle(request, env) {
       const ranks = parseRanks(page.rank_options);
       const thOptions = parseThOptions(page.th_options);
       const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks, thOptions);
-      if (!Object.values(data).some(value => value)) return json({ error: "请至少填写一项内容" }, 400);
+      if (!hasAnyFieldValue(data)) return json({ error: "请至少填写一项内容" }, 400);
       const id = `pi_${randomHex(8)}`;
       const statements = [
         stmt(
@@ -3341,7 +3367,7 @@ async function handle(request, env) {
       const ranks = parseRanks(page.rank_options);
       const thOptions = parseThOptions(page.th_options);
       const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks, thOptions);
-      if (!Object.values(data).some(value => value)) return json({ error: "请至少填写一项内容" }, 400);
+      if (!hasAnyFieldValue(data)) return json({ error: "请至少填写一项内容" }, 400);
       const statements = [
         stmt(db, "UPDATE page_items SET data = ? WHERE id = ? AND page_id = ?", JSON.stringify(data), itemId, pageId),
         revStatement(db)

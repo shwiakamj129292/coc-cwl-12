@@ -191,6 +191,26 @@
         }
         #page-shortcut:hover { transform: translateX(-50%) translateY(-2px); }
         #page-shortcut:active { transform: translateX(-50%); }
+
+        /* ===== 右侧固定「菜单」标签（新手入口）：贴在屏幕右边、始终同一位置，一眼可点。
+           与漂浮气泡二选一：body.menu-dock 时显示本标签、隐藏漂浮气泡；否则相反。
+           默认给初次访问的人用固定标签，老用户可在菜单里一键切回漂浮气泡。 */
+        #menu-dock {
+            position: fixed; right: 0; top: 44%; z-index: 45;
+            display: none; align-items: center; gap: .4rem;
+            padding: .55rem .7rem .55rem .95rem;
+            border-radius: 1rem 0 0 1rem;
+            background: var(--panel-strong); color: var(--ink);
+            border: 1px solid var(--panel-brd); border-right: none;
+            font-size: .8rem; font-weight: 800; cursor: pointer; white-space: nowrap;
+            box-shadow: -4px 6px 18px var(--shadow);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            transition: transform .15s ease, background .15s ease, color .15s ease;
+        }
+        #menu-dock:hover { transform: translateX(-3px); }
+        #menu-dock.is-open { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+        body.menu-dock #menu-dock { display: inline-flex; }
+        body.menu-dock #floating-bubbles { display: none; }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 46px; height: 46px; border-radius: 50%;
@@ -316,6 +336,7 @@
         /* ===== 「只看背景」沉浸模式：隐藏所有界面，只留海景背景与右上角一个退出按钮 ===== */
         body.ui-immersive .ocean-header,
         body.ui-immersive #floating-bubbles,
+        body.ui-immersive #menu-dock,
         body.ui-immersive main,
         body.ui-immersive [id$="-modal"] { display: none !important; }
         #immersive-exit {
@@ -546,6 +567,11 @@
 
     <!-- 浮动角色气泡容器：访客（青）/ 管理者（湖绿）/ 站点所有者（海蓝），由 JS 按权限渲染，在屏幕上飘来飘去 -->
     <div id="floating-bubbles"></div>
+
+    <!-- 右侧固定「菜单」标签：新手友好入口（默认显示）。可在菜单里一键切换回漂浮气泡。 -->
+    <button id="menu-dock" type="button" onclick="toggleRolePanel(defaultRoleId())" title="打开菜单" aria-label="打开菜单">
+        <i class="fa-solid fa-bars"></i><span>菜单</span>
+    </button>
 
     <!-- 「只看背景」沉浸模式的退出按钮：仅在该模式下显示于右上角，点一下恢复界面 -->
     <button id="immersive-exit" type="button" onclick="setViewMode('normal')" title="显示界面">
@@ -2571,13 +2597,18 @@
             // 我的时区：三种气泡（访客 / 管理者 / 站点所有者）都有，各自改自己看到的时钟 / 同步时间显示。
             actionBtns.push(barBtn('openTimezoneModal(\'personal\')', 'fa-clock', '我的时区',
                 { title: '设置你本机看到的时区 / 国家时间（只影响显示，不影响联赛报名固定锚点）' }));
-            // 泡泡固定 / 自动漂：按「当前身份 + 令牌主人」分别记忆。
-            // 固定只作用于「当前这颗」泡泡，其它泡泡照常自动漂浮。
-            const pinRole = activeRole || 'visitor';
-            const pinnedThis = isRolePinned(pinRole);
-            actionBtns.push(barBtn(`toggleBubblePin('${pinRole}')`, pinnedThis ? 'fa-thumbtack' : 'fa-wind',
-                pinnedThis ? '这颗泡泡已固定' : '固定这颗泡泡',
-                { active: pinnedThis, title: pinnedThis ? '这颗泡泡已钉住：可直接拖动改位置，其它泡泡照常漂浮；点此恢复自动漂浮' : '只把当前身份这颗泡泡钉在固定位置：开启后拖动即可放置，按令牌主人 + 身份分别记住' }));
+            // 菜单入口样式：固定标签（默认，新手好上手）/ 漂浮气泡（老用户可一键切回原来的样子）。
+            actionBtns.push(barBtn('toggleBubbleMode()', bubbleMode === 'dock' ? 'fa-window-maximize' : 'fa-wind',
+                bubbleMode === 'dock' ? '入口：固定标签' : '入口：漂浮气泡',
+                { title: '切换菜单入口：右侧固定「菜单」标签 / 屏幕漂浮气泡（按本设备记住）' }));
+            // 泡泡固定 / 自动漂：仅「漂浮气泡」模式有意义（固定标签始终在右侧，无需拖动）。
+            if (bubbleMode === 'float') {
+                const pinRole = activeRole || 'visitor';
+                const pinnedThis = isRolePinned(pinRole);
+                actionBtns.push(barBtn(`toggleBubblePin('${pinRole}')`, pinnedThis ? 'fa-thumbtack' : 'fa-wind',
+                    pinnedThis ? '这颗泡泡已固定' : '固定这颗泡泡',
+                    { active: pinnedThis, title: pinnedThis ? '这颗泡泡已钉住：可直接拖动改位置，其它泡泡照常漂浮；点此恢复自动漂浮' : '只把当前身份这颗泡泡钉在固定位置：开启后拖动即可放置，按令牌主人 + 身份分别记住' }));
+            }
             // 自助建页：任何人都能给自己开一个页面（站点所有者可一键关闭）。
             if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
                 { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
@@ -2736,6 +2767,9 @@
         const BUBBLE_PREF_PREFIX = 'coc-bubble-pref:';
         let bubblePinnedRoles = {};      // 哪些身份的泡泡被固定：{ visitor: true, admin: true }；未列出的继续自动漂
         let bubblePinnedPos = {};        // 固定泡泡各自的坐标（视口百分比）：{ visitor: { l, t } }
+        // 菜单入口样式：'dock' = 右侧固定「菜单」标签（初次访问默认）；'float' = 屏幕漂浮气泡。
+        // 初次访问给固定标签，好上手；老用户在菜单里一键即可切回原来的漂浮气泡。
+        let bubbleMode = 'dock';
         function bubblePrefKey() { return BUBBLE_PREF_PREFIX + (deviceToken || 'guest'); }
         function isRolePinned(roleId) { return !!bubblePinnedRoles[roleId]; }
         // 固定模式的默认落点：靠右侧依次排开，用户可再拖动微调。
@@ -2751,10 +2785,34 @@
             else if (raw.pin === true) bubblePinnedRoles = Object.fromEntries(ROLE_DEFS.map(r => [r.id, true]));  // 兼容旧的「全部固定」
             else bubblePinnedRoles = {};
             bubblePinnedPos = (raw.pos && typeof raw.pos === 'object') ? raw.pos : {};
+            bubbleMode = raw.mode === 'float' ? 'float' : 'dock';   // 缺省 = 固定标签（给初次访问的人好上手）
         }
         function saveBubblePref() {
-            try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinnedRoles, pos: bubblePinnedPos })); } catch (e) { /* 隐私模式忽略 */ }
+            try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinnedRoles, pos: bubblePinnedPos, mode: bubbleMode })); } catch (e) { /* 隐私模式忽略 */ }
         }
+        // 当前身份里权限最高的那颗（固定标签默认打开它）：站点所有者 > 管理者 > 访客。
+        function defaultRoleId() {
+            const ids = visibleRoles().map(r => r.id);
+            if (ids.includes('admin')) return 'admin';
+            if (ids.includes('manager')) return 'manager';
+            return 'visitor';
+        }
+        // 应用「固定标签 / 漂浮气泡」两种入口样式：切 body 类 + 同步标签高亮。
+        function syncMenuDock() {
+            document.body.classList.toggle('menu-dock', bubbleMode === 'dock');
+            const el = document.getElementById('menu-dock');
+            if (el) el.classList.toggle('is-open', !!activeRole);
+        }
+        function setBubbleMode(mode) {
+            bubbleMode = mode === 'float' ? 'float' : 'dock';
+            saveBubblePref();
+            syncMenuDock();
+            const box = document.getElementById('floating-bubbles');
+            if (box) box.dataset.roles = '';   // 清缓存键，强制重建漂浮气泡
+            renderRoleBubbles();
+            renderManagerPanel();
+        }
+        function toggleBubbleMode() { setBubbleMode(bubbleMode === 'dock' ? 'float' : 'dock'); }
         // 切换「某颗泡泡」的自动漂 ↔ 固定：固定后由用户拖动这颗泡泡钉到喜欢的位置，其它泡泡不受影响。
         function toggleBubblePin(roleId) {
             const id = roleId || activeRole || 'visitor';
@@ -2833,6 +2891,7 @@
         // 渲染屏幕上的浮动角色气泡；角色集合没变时只更新高亮，不重建 DOM，
         // 否则每次刷新都会重新触发漂浮动画，气泡会「跳一下」显得半残、飘得也慢。
         function renderRoleBubbles() {
+            syncMenuDock();   // 同步「固定标签 / 漂浮气泡」入口样式与标签高亮
             const box = document.getElementById('floating-bubbles');
             if (!box) return;
             const roles = visibleRoles();
@@ -2843,6 +2902,7 @@
                 box.querySelectorAll('.role-bubble-core').forEach(el => {
                     el.classList.toggle('is-open', el.getAttribute('data-role') === activeRole);
                 });
+                syncMenuDock();
                 return;
             }
             box.dataset.roles = key;
@@ -2875,12 +2935,14 @@
             activeRole = role;
             renderManagerPanel();   // 刷新按钮与气泡高亮
             setRolePanelOpen(true);
+            syncMenuDock();
         }
         function closeRolePanel() {
             activeRole = null;
             setRolePanelOpen(false);
             renderModules();
             renderRoleBubbles();
+            syncMenuDock();
         }
         function toggleRolePanel(role) {
             if (activeRole === role) closeRolePanel();
@@ -2892,7 +2954,7 @@
             const core = path.find(el => el && el.classList && el.classList.contains('role-bubble-core'));
             if (core) { toggleRolePanel(core.getAttribute('data-role')); return; }
             if (!activeRole) return;
-            if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
+            if (path.some(el => el && (el.id === 'topbar-panel' || el.id === 'menu-dock' || (el.classList && el.classList.contains('role-bubble'))))) return;
             // 从气泡里打开的功能弹窗（*-modal）内的点击，不应被当成「点面板外」而收起气泡；
             // 否则关掉弹窗后气泡也一起消失，没法接着用其它功能。
             if (path.some(el => el && typeof el.id === 'string' && el.id.endsWith('-modal'))) return;
@@ -5865,35 +5927,43 @@
                         <option value="text">单行文本</option>
                         <option value="textarea">多行文本</option>
                         <option value="number">数字</option>
+                        <option value="date">日期</option>
+                        <option value="email">邮箱</option>
+                        <option value="url">网址</option>
+                        <option value="checkbox">勾选（是/否）</option>
                         <option value="select">下拉选择</option>
+                        <option value="radio">单选按钮</option>
+                        <option value="multiselect">多选</option>
                     </select>
                     <button type="button" onclick="this.closest('.paf-row').remove()" class="text-rose-400 hover:text-rose-300 px-1" title="删除字段"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
-                <input type="text" data-role="options" class="paf-options bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 ${f.type === 'select' ? '' : 'hidden'}" placeholder="下拉选项，用英文逗号分隔，如 A,B,C" value="${escapeAttr(Array.isArray(f.options) ? f.options.join(',') : '')}">`;
+                <input type="text" data-role="options" class="paf-options bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 ${['select', 'radio', 'multiselect'].includes(f.type) ? '' : 'hidden'}" placeholder="选项，用英文逗号分隔，如 A,B,C" value="${escapeAttr(Array.isArray(f.options) ? f.options.join(',') : '')}">`;
             box.appendChild(row);
             const typeSel = row.querySelector('.paf-type');
             if (typeSel) typeSel.value = f.type || 'text';
             onPageFieldTypeChange(typeSel);
         }
-        // 切换字段类型：只有「下拉选择」才显示选项输入。
+        // 切换字段类型：只有需要「选项」的类型（下拉 / 单选 / 多选）才显示选项输入。
+        const PAGE_OPTION_TYPES = ['select', 'radio', 'multiselect'];
         function onPageFieldTypeChange(sel) {
             const row = sel.closest('.paf-row');
             if (!row) return;
             const opt = row.querySelector('.paf-options');
-            if (opt) opt.classList.toggle('hidden', sel.value !== 'select');
+            if (opt) opt.classList.toggle('hidden', !PAGE_OPTION_TYPES.includes(sel.value));
         }
         // 收集字段编辑行 → 提交给后端的 fields 数组。
         function collectPageFieldRows(containerId) {
             const box = document.getElementById(containerId);
             if (!box) return [];
+            const validTypes = ['text', 'textarea', 'number', 'select', 'date', 'checkbox', 'radio', 'multiselect', 'email', 'url'];
             const out = [];
             box.querySelectorAll('.paf-row').forEach(row => {
                 const label = (row.querySelector('.paf-label').value || '').trim();
                 const type = row.querySelector('.paf-type').value;
                 const optionsRaw = (row.querySelector('.paf-options').value || '').trim();
                 if (!label) return;
-                const field = { label, type: ['text', 'textarea', 'number', 'select'].includes(type) ? type : 'text' };
-                if (field.type === 'select') {
+                const field = { label, type: validTypes.includes(type) ? type : 'text' };
+                if (PAGE_OPTION_TYPES.includes(field.type)) {
                     field.options = optionsRaw.split(',').map(s => s.trim()).filter(Boolean);
                 }
                 out.push(field);
