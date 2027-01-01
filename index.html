@@ -183,6 +183,26 @@
         .role-bubble.is-pinned.is-dragging { z-index: 60; }
         .role-bubble.is-pinned.is-dragging .role-bubble-bob,
         .role-bubble.is-pinned.is-dragging .role-bubble-core { cursor: grabbing; }
+
+        /* ===== 固定菜单入口（默认）：贴屏幕右侧、写着「菜单」二字，给首次使用的人一眼可见的入口 =====
+           点它同样展开功能菜单面板；用户可在面板里切换回「漂浮气泡」模式，切换按令牌主人记住。
+           两种模式互斥：固定标签显示时隐藏漂浮气泡，反之亦然。 */
+        #menu-dock {
+            position: fixed; right: 0; top: 44%; z-index: 45; display: none;
+            align-items: center; gap: .35rem;
+            padding: .6rem .9rem .6rem 1rem; border-radius: 1rem 0 0 1rem;
+            font-size: .82rem; font-weight: 700; color: var(--ink); cursor: pointer;
+            background: var(--panel-strong); border: 1px solid var(--panel-brd); border-right: none;
+            box-shadow: 0 6px 20px var(--shadow);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
+        }
+        #menu-dock:hover { transform: translateX(-3px); background: var(--accent); color: var(--on-accent); }
+        #menu-dock > i { font-size: 1rem; }
+        body.menu-dock #menu-dock { display: inline-flex; }
+        /* 固定菜单模式下不再显示漂浮气泡（避免两套入口重复）。 */
+        body.menu-dock #floating-bubbles { display: none; }
+
         /* 底部「选择页面」快捷入口：固定在底部居中，沿用气泡按钮的玻璃质感，轻量不挡内容。 */
         #page-shortcut {
             position: fixed; left: 50%; bottom: 1rem; z-index: 35; transform: translateX(-50%);
@@ -316,6 +336,7 @@
         /* ===== 「只看背景」沉浸模式：隐藏所有界面，只留海景背景与右上角一个退出按钮 ===== */
         body.ui-immersive .ocean-header,
         body.ui-immersive #floating-bubbles,
+        body.ui-immersive #menu-dock,
         body.ui-immersive main,
         body.ui-immersive [id$="-modal"] { display: none !important; }
         #immersive-exit {
@@ -546,6 +567,12 @@
 
     <!-- 浮动角色气泡容器：访客（青）/ 管理者（湖绿）/ 站点所有者（海蓝），由 JS 按权限渲染，在屏幕上飘来飘去 -->
     <div id="floating-bubbles"></div>
+
+    <!-- 固定菜单入口：默认显示在屏幕右侧、带「菜单」二字，点它展开功能面板（给首次使用的人一眼可见的入口）。
+         用户可在面板里切换回「漂浮气泡」模式；两种模式互斥，选择按令牌主人记住。 -->
+    <button id="menu-dock" type="button" onclick="toggleRolePanel(defaultRoleId())" title="打开功能菜单" aria-label="打开功能菜单">
+        <i class="fa-solid fa-bars"></i><span>菜单</span>
+    </button>
 
     <!-- 「只看背景」沉浸模式的退出按钮：仅在该模式下显示于右上角，点一下恢复界面 -->
     <button id="immersive-exit" type="button" onclick="setViewMode('normal')" title="显示界面">
@@ -2571,13 +2598,19 @@
             // 我的时区：三种气泡（访客 / 管理者 / 站点所有者）都有，各自改自己看到的时钟 / 同步时间显示。
             actionBtns.push(barBtn('openTimezoneModal(\'personal\')', 'fa-clock', '我的时区',
                 { title: '设置你本机看到的时区 / 国家时间（只影响显示，不影响联赛报名固定锚点）' }));
-            // 泡泡固定 / 自动漂：按「当前身份 + 令牌主人」分别记忆。
+            // 入口形态切换：右侧固定「菜单」标签（默认）↔ 原来的漂浮气泡。
+            actionBtns.push(barBtn('toggleBubbleMode()', bubbleMode === 'dock' ? 'fa-wind' : 'fa-window-maximize',
+                bubbleMode === 'dock' ? '入口：固定菜单' : '入口：漂浮气泡',
+                { title: bubbleMode === 'dock' ? '当前是右侧固定的「菜单」标签入口：点此切回原来的漂浮气泡入口' : '当前是漂浮气泡入口：点此切回右侧固定的「菜单」标签入口' }));
+            // 泡泡固定 / 自动漂：仅在「漂浮气泡」入口下才有意义。
             // 固定只作用于「当前这颗」泡泡，其它泡泡照常自动漂浮。
-            const pinRole = activeRole || 'visitor';
-            const pinnedThis = isRolePinned(pinRole);
-            actionBtns.push(barBtn(`toggleBubblePin('${pinRole}')`, pinnedThis ? 'fa-thumbtack' : 'fa-wind',
-                pinnedThis ? '这颗泡泡已固定' : '固定这颗泡泡',
-                { active: pinnedThis, title: pinnedThis ? '这颗泡泡已钉住：可直接拖动改位置，其它泡泡照常漂浮；点此恢复自动漂浮' : '只把当前身份这颗泡泡钉在固定位置：开启后拖动即可放置，按令牌主人 + 身份分别记住' }));
+            if (bubbleMode === 'float') {
+                const pinRole = activeRole || 'visitor';
+                const pinnedThis = isRolePinned(pinRole);
+                actionBtns.push(barBtn(`toggleBubblePin('${pinRole}')`, pinnedThis ? 'fa-thumbtack' : 'fa-wind',
+                    pinnedThis ? '这颗泡泡已固定' : '固定这颗泡泡',
+                    { active: pinnedThis, title: pinnedThis ? '这颗泡泡已钉住：可直接拖动改位置，其它泡泡照常漂浮；点此恢复自动漂浮' : '只把当前身份这颗泡泡钉在固定位置：开启后拖动即可放置，按令牌主人 + 身份分别记住' }));
+            }
             // 自助建页：任何人都能给自己开一个页面（站点所有者可一键关闭）。
             if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
                 { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
@@ -2736,8 +2769,36 @@
         const BUBBLE_PREF_PREFIX = 'coc-bubble-pref:';
         let bubblePinnedRoles = {};      // 哪些身份的泡泡被固定：{ visitor: true, admin: true }；未列出的继续自动漂
         let bubblePinnedPos = {};        // 固定泡泡各自的坐标（视口百分比）：{ visitor: { l, t } }
+        // 入口形态：'dock' = 屏幕右侧固定「菜单」标签（默认，方便首次使用）；'float' = 原来的漂浮气泡。
+        let bubbleMode = 'dock';
         function bubblePrefKey() { return BUBBLE_PREF_PREFIX + (deviceToken || 'guest'); }
         function isRolePinned(roleId) { return !!bubblePinnedRoles[roleId]; }
+        // 固定菜单标签默认打开哪个身份的面板：优先站点所有者，其次管理者，否则访客。
+        function defaultRoleId() {
+            const ids = visibleRoles().map(r => r.id);
+            if (ids.includes('admin')) return 'admin';
+            if (ids.includes('manager')) return 'manager';
+            return 'visitor';
+        }
+        // 应用入口形态：加/去 body.menu-dock，并同步固定标签的高亮态。
+        function syncMenuDock() {
+            document.body.classList.toggle('menu-dock', bubbleMode === 'dock');
+            const el = document.getElementById('menu-dock');
+            if (el) el.classList.toggle('is-open', !!activeRole);
+        }
+        // 切换入口形态（固定菜单标签 ↔ 漂浮气泡）。选择按令牌主人持久化。
+        function setBubbleMode(mode) {
+            bubbleMode = mode === 'float' ? 'float' : 'dock';
+            saveBubblePref();
+            syncMenuDock();
+            const box = document.getElementById('floating-bubbles');
+            if (box) box.dataset.roles = '';   // 清缓存键，强制重建 DOM 以应用新外观
+            renderRoleBubbles();
+            renderManagerPanel();
+            renderModules();
+        }
+        // 面板里的入口切换按钮：在两种形态之间来回切。
+        function toggleBubbleMode() { setBubbleMode(bubbleMode === 'dock' ? 'float' : 'dock'); }
         // 固定模式的默认落点：靠右侧依次排开，用户可再拖动微调。
         function defaultPinnedPos(roleId) {
             const idx = Math.max(0, ROLE_DEFS.findIndex(r => r.id === roleId));
@@ -2751,9 +2812,11 @@
             else if (raw.pin === true) bubblePinnedRoles = Object.fromEntries(ROLE_DEFS.map(r => [r.id, true]));  // 兼容旧的「全部固定」
             else bubblePinnedRoles = {};
             bubblePinnedPos = (raw.pos && typeof raw.pos === 'object') ? raw.pos : {};
+            // 入口形态：默认固定「菜单」标签，仅当用户显式切到漂浮气泡时才用 float。
+            bubbleMode = raw.mode === 'float' ? 'float' : 'dock';
         }
         function saveBubblePref() {
-            try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinnedRoles, pos: bubblePinnedPos })); } catch (e) { /* 隐私模式忽略 */ }
+            try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinnedRoles, pos: bubblePinnedPos, mode: bubbleMode })); } catch (e) { /* 隐私模式忽略 */ }
         }
         // 切换「某颗泡泡」的自动漂 ↔ 固定：固定后由用户拖动这颗泡泡钉到喜欢的位置，其它泡泡不受影响。
         function toggleBubblePin(roleId) {
@@ -2837,6 +2900,7 @@
             if (!box) return;
             const roles = visibleRoles();
             if (activeRole && !roles.some(r => r.id === activeRole)) { activeRole = null; }
+            syncMenuDock();   // 入口形态与高亮态每次渲染都同步一次（含缓存命中分支）
             // 每个身份的固定 / 自动漂状态都纳入缓存键：任一颗切换状态时强制重建 DOM。
             const key = roles.map(r => r.id + (isRolePinned(r.id) ? '*' : '')).join(',');
             if (box.dataset.roles === key) {
@@ -2875,12 +2939,14 @@
             activeRole = role;
             renderManagerPanel();   // 刷新按钮与气泡高亮
             setRolePanelOpen(true);
+            syncMenuDock();
         }
         function closeRolePanel() {
             activeRole = null;
             setRolePanelOpen(false);
             renderModules();
             renderRoleBubbles();
+            syncMenuDock();
         }
         function toggleRolePanel(role) {
             if (activeRole === role) closeRolePanel();
@@ -2892,7 +2958,7 @@
             const core = path.find(el => el && el.classList && el.classList.contains('role-bubble-core'));
             if (core) { toggleRolePanel(core.getAttribute('data-role')); return; }
             if (!activeRole) return;
-            if (path.some(el => el && (el.id === 'topbar-panel' || (el.classList && el.classList.contains('role-bubble'))))) return;
+            if (path.some(el => el && (el.id === 'topbar-panel' || el.id === 'menu-dock' || (el.classList && el.classList.contains('role-bubble'))))) return;
             // 从气泡里打开的功能弹窗（*-modal）内的点击，不应被当成「点面板外」而收起气泡；
             // 否则关掉弹窗后气泡也一起消失，没法接着用其它功能。
             if (path.some(el => el && typeof el.id === 'string' && el.id.endsWith('-modal'))) return;
@@ -5433,6 +5499,8 @@
             const contentCard = page.content
                 ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                 : '';
+            // 本页「数据填报表」：开启后按字段定义渲染填写控件 + 提交按钮 + 已提交数据列表。
+            const formSection = page.formEnabled ? renderPageForm(page) : '';
             // 本页游戏库：仅当本页开启了「游戏库」模块、且当前身份可管理该页（站点级操作者 / 本页管理者）时展示。
             const showLibrary = !!(page.modules && page.modules.library) && (isSiteOperator() || managerCanAccessPage(page.id));
             const librarySection = showLibrary ? `<div id="page-library-container"></div>` : '';
@@ -5451,6 +5519,7 @@
                 </div>`;
             wrap.innerHTML = `
                 ${contentCard}
+                ${formSection}
                 ${librarySection}
                 ${filterBar}
                 ${clansSection}
@@ -5515,6 +5584,217 @@
                 totalCap += clan.capacity;
             });
             el.innerHTML = `正选：${totalSigned}/${totalCap} | 替补：${totalSubs} 人`;
+        }
+
+        // ===== 本页「数据填报表」用户端 UI =====
+        // 填报控件统一样式。
+        const PAGE_FORM_INPUT = 'w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500';
+        // 正在编辑的填报记录 id（null 表示「新建」），仅影响本页表单的预填与提交方式。
+        let pageFormEditId = null;
+
+        // 把本页「数据填报表」渲染成卡片：填写控件 + 提交按钮 + 已提交数据列表。
+        function renderPageForm(page) {
+            if (!page.formEnabled) return '';
+            const fields = page.fields || [];
+            const items = page.items || [];
+            const canSubmit = !!page.canSubmit;
+            const canManage = !!page.canEditItems;
+            const editing = pageFormEditId ? items.find(it => it.id === pageFormEditId) : null;
+            // 处于编辑态但记录已不存在（被删 / 刷新丢失）时自动退回新建。
+            if (pageFormEditId && !editing) pageFormEditId = null;
+            const editData = editing ? (editing.data || {}) : {};
+            const ranks = page.ranks || [];
+            const thOptions = page.thOptions || [];
+            // 填写控件：先放系统字段（段位 / 本数，仅本页配置了才出现），再放自定义字段。
+            const controls = [];
+            if (ranks.length) {
+                const opts = ['<option value="">（不选段位）</option>'].concat(
+                    ranks.map(r => `<option value="${escapeAttr(r.value)}"${editData.__rank === r.value ? ' selected' : ''}>${escapeHtml(r.label)}</option>`)
+                ).join('');
+                controls.push(`<label class="block"><span class="block text-xs text-slate-300 mb-1">段位</span><select data-pf-key="__rank" data-pf-type="select" class="${PAGE_FORM_INPUT}">${opts}</select></label>`);
+            }
+            if (thOptions.length) {
+                const opts = ['<option value="">（不选本数）</option>'].concat(
+                    thOptions.map(t => `<option value="${escapeAttr(t)}"${editData.__th === t ? ' selected' : ''}>${escapeHtml(t)}</option>`)
+                ).join('');
+                controls.push(`<label class="block"><span class="block text-xs text-slate-300 mb-1">本数</span><select data-pf-key="__th" data-pf-type="select" class="${PAGE_FORM_INPUT}">${opts}</select></label>`);
+            }
+            fields.forEach(f => controls.push(renderPageFormField(f, editData[f.key])));
+            const fieldsHtml = controls.length
+                ? `<div id="page-form-fields" class="grid grid-cols-1 md:grid-cols-2 gap-3">${controls.join('')}</div>`
+                : `<p class="text-xs text-slate-400">本页暂未配置填写字段，请联系管理者。</p>`;
+            const submitBar = canSubmit
+                ? `<div class="flex flex-wrap items-center gap-3 pt-1">
+                        <button onclick="submitPageItem('${escapeQuotes(page.id)}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-5 py-2.5 rounded-xl text-sm shadow transition"><i class="fa-solid fa-paper-plane mr-1"></i>${editing ? '保存修改' : '提交填报'}</button>
+                        ${editing ? `<button onclick="cancelEditPageItem()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2.5 rounded-xl text-sm transition">取消编辑</button>` : ''}
+                        <span class="text-[11px] text-slate-400">${editing ? '正在修改一条记录' : '提交后将绑定你的认证符号，仅你本人可修改'}</span>
+                    </div>`
+                : `<p class="text-[11px] text-slate-400">本页当前未开放填报（仅管理者可提交）。</p>`;
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-list-check"></i> 在线填报</h3>
+                        <span class="text-[11px] text-slate-400">已提交 ${items.length} 条</span>
+                    </div>
+                    ${fieldsHtml}
+                    ${submitBar}
+                </div>
+                ${renderPageItemsList(page, items, canManage)}`;
+        }
+
+        // 单个填写控件：按字段类型生成对应输入控件。
+        // 支持 text / textarea / number / date / email / url / checkbox / select / radio / multiselect。
+        function renderPageFormField(f, value) {
+            const key = escapeAttr(f.key);
+            const labelText = escapeHtml(f.label);
+            const label = `<span class="block text-xs text-slate-300 mb-1">${labelText}</span>`;
+            const v = value == null ? '' : value;
+            if (f.type === 'textarea') {
+                return `<label class="block md:col-span-2">${label}<textarea data-pf-key="${key}" data-pf-type="textarea" rows="2" class="${PAGE_FORM_INPUT}">${escapeHtml(v)}</textarea></label>`;
+            }
+            if (f.type === 'checkbox') {
+                return `<label class="flex items-center gap-2 text-sm text-slate-200 pt-5"><input type="checkbox" data-pf-key="${key}" data-pf-type="checkbox" class="w-4 h-4 accent-amber-500"${v === '1' ? ' checked' : ''}> ${labelText}</label>`;
+            }
+            if (f.type === 'select') {
+                const opts = ['<option value="">（请选择）</option>'].concat(
+                    (f.options || []).map(o => `<option value="${escapeAttr(o)}"${v === o ? ' selected' : ''}>${escapeHtml(o)}</option>`)
+                ).join('');
+                return `<label class="block">${label}<select data-pf-key="${key}" data-pf-type="select" class="${PAGE_FORM_INPUT}">${opts}</select></label>`;
+            }
+            if (f.type === 'radio') {
+                const opts = (f.options || []).map(o => `<label class="inline-flex items-center gap-1.5 text-sm text-slate-200 mr-4 mb-1"><input type="radio" name="pf-${key}" data-pf-key="${key}" data-pf-type="radio" value="${escapeAttr(o)}" class="accent-amber-500"${v === o ? ' checked' : ''}>${escapeHtml(o)}</label>`).join('');
+                return `<div class="block md:col-span-2">${label}<div class="flex flex-wrap">${opts}</div></div>`;
+            }
+            if (f.type === 'multiselect') {
+                const set = Array.isArray(v) ? v : [];
+                const opts = (f.options || []).map(o => `<label class="inline-flex items-center gap-1.5 text-sm text-slate-200 mr-4 mb-1"><input type="checkbox" data-pf-key="${key}" data-pf-type="multiselect" value="${escapeAttr(o)}" class="accent-amber-500"${set.includes(o) ? ' checked' : ''}>${escapeHtml(o)}</label>`).join('');
+                return `<div class="block md:col-span-2">${label}<div class="flex flex-wrap">${opts}</div></div>`;
+            }
+            const inputType = f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text';
+            return `<label class="block">${label}<input type="${inputType}" data-pf-key="${key}" data-pf-type="${escapeAttr(f.type)}" value="${escapeAttr(v)}" class="${PAGE_FORM_INPUT}"></label>`;
+        }
+
+        // 已提交数据列表：展示每条记录（字段名：值）。管理者可改删任意记录，普通填报者仅能改删自己的。
+        function renderPageItemsList(page, items, canManage) {
+            if (!items.length) return '';
+            const cols = [];
+            if ((page.ranks || []).length) cols.push({ key: '__rank', label: '段位' });
+            if ((page.thOptions || []).length) cols.push({ key: '__th', label: '本数' });
+            (page.fields || []).forEach(f => cols.push({ key: f.key, label: f.label, type: f.type }));
+            const fmtValue = (col, raw) => {
+                if (Array.isArray(raw)) return raw.length ? raw.map(escapeHtml).join('、') : '—';
+                if (col.type === 'checkbox') return raw === '1' ? '✓' : '—';
+                return raw ? escapeHtml(String(raw)) : '—';
+            };
+            const rows = items.map(item => {
+                const mine = !!item.mine;
+                const canEdit = canManage || mine;
+                const data = item.data || {};
+                const cells = cols.map(col => `<div class="flex gap-1 text-xs"><span class="text-slate-400 shrink-0">${escapeHtml(col.label)}：</span><span class="text-slate-100 break-all">${fmtValue(col, data[col.key])}</span></div>`).join('');
+                const actions = canEdit
+                    ? `<div class="flex items-center gap-2 shrink-0">
+                            <button onclick="startEditPageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 rounded transition" title="修改"><i class="fa-solid fa-pen"></i></button>
+                            <button onclick="deletePageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>`
+                    : '';
+                return `<div class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3 space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="space-y-1 min-w-0 flex-1">${cells || '<span class="text-xs text-slate-500">（无内容）</span>'}</div>
+                            ${actions}
+                        </div>
+                        <div class="text-[10px] text-slate-500">${escapeHtml(item.createdAt || '')}${mine ? ' · 我的记录' : ''}</div>
+                    </div>`;
+            }).join('');
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-table-list text-amber-400"></i> 已提交数据</h3>
+                    <div class="space-y-2">${rows}</div>
+                </div>`;
+        }
+
+        // 读取表单控件，组装成一条填报数据（key -> 值），口径与后端 sanitizePageItemData 一致。
+        function collectPageFormData() {
+            const wrap = document.getElementById('page-form-fields');
+            if (!wrap) return {};
+            const data = {};
+            wrap.querySelectorAll('[data-pf-key]').forEach(el => {
+                const key = el.dataset.pfKey;
+                const type = el.dataset.pfType;
+                if (type === 'multiselect') {
+                    if (!Array.isArray(data[key])) data[key] = [];
+                    if (el.checked) data[key].push(el.value);
+                } else if (type === 'radio') {
+                    if (el.checked) data[key] = el.value;
+                } else if (type === 'checkbox') {
+                    data[key] = el.checked ? '1' : '';
+                } else {
+                    data[key] = el.value;
+                }
+            });
+            return data;
+        }
+
+        // 提交 / 保存一条填报数据：编辑态走 PUT，否则走 POST。
+        async function submitPageItem(pageId) {
+            const page = customPages.find(p => p.id === pageId);
+            if (!page) return;
+            const payload = collectPageFormData();
+            const editingId = pageFormEditId;
+            const send = async () => {
+                await ensureDeviceToken();
+                const body = { data: payload };
+                if (editingId) {
+                    return api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(editingId),
+                        { method: 'PUT', device: true, auth: true, body });
+                }
+                return api('/api/pages/' + encodeURIComponent(pageId) + '/items',
+                    { method: 'POST', device: true, auth: true, body });
+            };
+            try {
+                try {
+                    await send();
+                } catch (err) {
+                    if (err.status === 403 && err.data && err.data.error === 'invalid_device_token') {
+                        await renewDeviceToken();
+                        await send();
+                    } else {
+                        throw err;
+                    }
+                }
+                pageFormEditId = null;
+                await fetchState(true);
+                alert(editingId ? '修改成功！' : '提交成功！');
+            } catch (err) {
+                alert('提交失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
+        }
+
+        // 进入编辑态：预填该条记录并滚动到表单。
+        function startEditPageItem(pageId, itemId) {
+            pageFormEditId = itemId;
+            renderCustomPage();
+            const el = document.getElementById('page-form-fields');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        // 退出编辑态。
+        function cancelEditPageItem() {
+            pageFormEditId = null;
+            renderCustomPage();
+        }
+
+        // 删除一条填报数据（后端会校验权限：管理者或记录归属者本人）。
+        async function deletePageItem(pageId, itemId) {
+            if (!confirm('确定删除这条填报数据吗？')) return;
+            try {
+                await ensureDeviceToken();
+                await api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(itemId),
+                    { method: 'DELETE', device: true, auth: true });
+                if (pageFormEditId === itemId) pageFormEditId = null;
+                await fetchState(true);
+            } catch (err) {
+                alert('删除失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
         }
 
         // 切换本页段位筛选并重绘本页。
@@ -5850,7 +6130,7 @@
             box.innerHTML = '';
             (fields || []).forEach(f => addPageFieldRow('page-edit-fields', f));
         }
-        // 追加一行字段编辑：label + 类型下拉 + （下拉类型时）选项输入。
+        // 追加一行字段编辑：label + 类型下拉 + （需要选项的类型时）选项输入。
         function addPageFieldRow(containerId, field) {
             const box = document.getElementById(containerId);
             if (!box) return;
@@ -5865,35 +6145,44 @@
                         <option value="text">单行文本</option>
                         <option value="textarea">多行文本</option>
                         <option value="number">数字</option>
+                        <option value="date">日期</option>
+                        <option value="email">邮箱</option>
+                        <option value="url">网址</option>
+                        <option value="checkbox">勾选（是/否）</option>
                         <option value="select">下拉选择</option>
+                        <option value="radio">单选按钮</option>
+                        <option value="multiselect">多选</option>
                     </select>
                     <button type="button" onclick="this.closest('.paf-row').remove()" class="text-rose-400 hover:text-rose-300 px-1" title="删除字段"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
-                <input type="text" data-role="options" class="paf-options bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 ${f.type === 'select' ? '' : 'hidden'}" placeholder="下拉选项，用英文逗号分隔，如 A,B,C" value="${escapeAttr(Array.isArray(f.options) ? f.options.join(',') : '')}">`;
+                <input type="text" data-role="options" class="paf-options bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 ${['select', 'radio', 'multiselect'].includes(f.type) ? '' : 'hidden'}" placeholder="选项，用英文逗号分隔，如 A,B,C" value="${escapeAttr(Array.isArray(f.options) ? f.options.join(',') : '')}">`;
             box.appendChild(row);
             const typeSel = row.querySelector('.paf-type');
             if (typeSel) typeSel.value = f.type || 'text';
             onPageFieldTypeChange(typeSel);
         }
-        // 切换字段类型：只有「下拉选择」才显示选项输入。
+        // 需要「选项」的字段类型（下拉 / 单选 / 多选）。
+        const PAGE_OPTION_TYPES = ['select', 'radio', 'multiselect'];
+        // 切换字段类型：只有需要「选项」的类型才显示选项输入。
         function onPageFieldTypeChange(sel) {
             const row = sel.closest('.paf-row');
             if (!row) return;
             const opt = row.querySelector('.paf-options');
-            if (opt) opt.classList.toggle('hidden', sel.value !== 'select');
+            if (opt) opt.classList.toggle('hidden', !PAGE_OPTION_TYPES.includes(sel.value));
         }
         // 收集字段编辑行 → 提交给后端的 fields 数组。
         function collectPageFieldRows(containerId) {
             const box = document.getElementById(containerId);
             if (!box) return [];
+            const validTypes = ['text', 'textarea', 'number', 'select', 'date', 'checkbox', 'radio', 'multiselect', 'email', 'url'];
             const out = [];
             box.querySelectorAll('.paf-row').forEach(row => {
                 const label = (row.querySelector('.paf-label').value || '').trim();
                 const type = row.querySelector('.paf-type').value;
                 const optionsRaw = (row.querySelector('.paf-options').value || '').trim();
                 if (!label) return;
-                const field = { label, type: ['text', 'textarea', 'number', 'select'].includes(type) ? type : 'text' };
-                if (field.type === 'select') {
+                const field = { label, type: validTypes.includes(type) ? type : 'text' };
+                if (PAGE_OPTION_TYPES.includes(field.type)) {
                     field.options = optionsRaw.split(',').map(s => s.trim()).filter(Boolean);
                 }
                 out.push(field);
@@ -6517,6 +6806,7 @@
         window.onload = async function() {
             initTheme();
             loadBubblePref();   // 先按本地已存令牌恢复泡泡固定 / 自动漂偏好
+            syncMenuDock();     // 立即应用入口形态（默认右侧固定「菜单」标签）
             renderSystemMeta();
             renderClock();
             renderManagerPanel();
@@ -6536,6 +6826,7 @@
             catch (e) { console.warn('设备令牌获取失败:', e); }
             // 拿到（或更新）设备令牌后，按「令牌主人」重新载入泡泡偏好并重绘。
             loadBubblePref();
+            syncMenuDock();
             renderManagerPanel();
 
             // 2. 校验已保存的管理端会话（站点所有者或管理者）
