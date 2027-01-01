@@ -681,7 +681,7 @@ const server = http.createServer(async (req, res) => {
           if (cnt >= clan.capacity) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'full', message: '正选名额已满，请改报替补' }); }
         } else {
           const cnt = db.prepare("SELECT COUNT(*) AS n FROM entries WHERE clan_id = ? AND role = 'sub'").get(clan.id).n;
-          if (cnt >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系本页管理者' }); }
+          if (cnt >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系本页管理员' }); }
         }
         db.prepare('INSERT INTO entries(id, clan_id, role, name, owner_token, created_at) VALUES(?,?,?,?,?,?)').run(entryId, clan.id, role, text, actor, now);
         db.exec('COMMIT');
@@ -716,7 +716,7 @@ const server = http.createServer(async (req, res) => {
           if (!current) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: '报名不存在' }); }
           if (toSub && current.role !== 'sub') {
             const count = db.prepare("SELECT COUNT(*) AS n FROM entries WHERE clan_id = ? AND role = 'sub'").get(entry.clan_id).n;
-            if (count >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系本页管理者' }); }
+            if (count >= MAX_SUBS_PER_CLAN) { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'sub_full', message: '替补席位已满，请联系本页管理员' }); }
           }
           if (!toSub && current.role !== 'main') {
             const count = db.prepare("SELECT COUNT(*) AS n FROM entries WHERE clan_id = ? AND role = 'main'").get(entry.clan_id).n;

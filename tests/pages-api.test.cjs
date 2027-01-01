@@ -1638,7 +1638,7 @@ test("self-serve: anyone can create a page and gets its page-scoped manager acco
   }));
   assert.match(created.pageId, /^page_/, "应创建出一个新页面");
   assert.equal(created.managerName, "小明");
-  assert.ok(created.managerToken, "应返回该页管理者会话令牌");
+  assert.ok(created.managerToken, "应返回该页管理员会话令牌");
   assert.ok(created.manager.permissions.includes("manage_items"), "默认应含本页数据管理权限");
   assert.deepEqual(created.manager.pageIds, [created.pageId]);
 
@@ -1646,36 +1646,36 @@ test("self-serve: anyone can create a page and gets its page-scoped manager acco
   const published = await readJson(await runApi(onRequest, env, "/api/pages"));
   assert.ok(published.pages.some(page => page.id === created.pageId && page.access === "public"), "自助页面应公开可见");
 
-  // 用自助注册的管理者账号登录，应恰好管理自己那一页。
+  // 用自助注册的管理员账号登录，应恰好管理自己那一页。
   const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username: "小明", password: "my-pass-123" })
   }));
-  assert.ok(login.managerToken, "自助注册的管理者应能登录");
+  assert.ok(login.managerToken, "自助注册的管理员应能登录");
   assert.deepEqual(login.manager.pageIds, [created.pageId]);
 
-  // 该管理者可以改自己这一页（PUT 成功）。
+  // 该管理员可以改自己这一页（PUT 成功）。
   const edited = await runApi(onRequest, env, `/api/pages/${created.pageId}`, {
     method: "PUT",
     headers: { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" },
     body: JSON.stringify({ title: "我的游玩记录（改名）", fontFamily: "KaiTi" })
   });
-  assert.equal(edited.status, 200, "页面管理者应能修改自己页面的设置");
+  assert.equal(edited.status, 200, "页面管理员应能修改自己页面的设置");
 
-  // 页面管理者可把本页设为「隐藏」：访客不再可见，但管理者本人登录后仍可见。
+  // 页面管理员可把本页设为「隐藏」：访客不再可见，但管理员本人登录后仍可见。
   const hide = await runApi(onRequest, env, `/api/pages/${created.pageId}`, {
     method: "PUT",
     headers: { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" },
     body: JSON.stringify({ title: "我的游玩记录（改名）", access: "admin" })
   });
-  assert.equal(hide.status, 200, "页面管理者应能把本页设为隐藏");
+  assert.equal(hide.status, 200, "页面管理员应能把本页设为隐藏");
   const afterHide = await readJson(await runApi(onRequest, env, "/api/pages"));
   assert.ok(!afterHide.pages.some(p => p.id === created.pageId), "隐藏后访客不应再看到该页");
   const mgrView = await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: { authorization: `Bearer ${login.managerToken}` }
   }));
-  assert.ok(mgrView.pages.some(p => p.id === created.pageId), "管理者登录后仍应看到自己隐藏的页");
+  assert.ok(mgrView.pages.some(p => p.id === created.pageId), "管理员登录后仍应看到自己隐藏的页");
 
   // 管理员一键关闭自助建页后，接口应拒绝继续创建。
   const adminHeaders = await adminHeadersFor(onRequest, env);
@@ -1700,7 +1700,7 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   const page = await readJson(await runApi(onRequest, env, "/api/pages", {
     method: "POST",
     headers: adminHeaders,
-    body: JSON.stringify({ title: "管理者页面", access: "public", formEnabled: true, fields: [{ label: "昵称", type: "text" }] })
+    body: JSON.stringify({ title: "管理员页面", access: "public", formEnabled: true, fields: [{ label: "昵称", type: "text" }] })
   }));
 
   const created = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
@@ -1708,7 +1708,7 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
     headers: adminHeaders,
     body: JSON.stringify({ name: "小助手", password: "mgr-pass-123", pageIds: [page.id], permissions: ["view", "manage_items", "submit"] })
   }));
-  assert.match(created.tag, /^#MGR-/, "管理者应有特别标签");
+  assert.match(created.tag, /^#MGR-/, "管理员应有特别标签");
 
   let list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
   // 内置「内置账号」始终存在，且排在列表最前。
@@ -1716,7 +1716,7 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   assert.equal(list.managers[0].builtin, true);
   assert.equal(list.managers[0].pageIds.includes("*"), true);
   const createdRow = list.managers.find(m => m.id === created.id);
-  assert.equal(createdRow.password, "mgr-pass-123", "管理员可查看管理者密码");
+  assert.equal(createdRow.password, "mgr-pass-123", "管理员可查看管理员密码");
   assert.equal(createdRow.disabled, false);
 
   const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
@@ -1726,13 +1726,13 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   }));
   assert.ok(login.managerToken);
   assert.equal(login.manager.permissions.includes("view"), true);
-  assert.equal(Object.hasOwn(login.manager, "tag"), false, "管理者自己看不到特别标签");
+  assert.equal(Object.hasOwn(login.manager, "tag"), false, "管理员自己看不到特别标签");
   const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
 
-  // 管理者不能跨页访问管理员接口。
+  // 管理员不能跨页访问管理员接口。
   assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: managerHeaders })).status, 403);
 
-  // 管理者可代他人报名（其归属为特别标签，管理员可见其打码后的标签）。
+  // 管理员可代他人报名（其归属为特别标签，管理员可见其打码后的标签）。
   const item = await readJson(await runApi(onRequest, env, `/api/pages/${page.id}/items`, {
     method: "POST",
     headers: managerHeaders,
@@ -1740,13 +1740,13 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   }));
   assert.match(item.id, /^pi_/);
 
-  // 管理者可删除其页面内的报名数据。
+  // 管理员可删除其页面内的报名数据。
   assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/items/${item.id}`, {
     method: "DELETE",
     headers: managerHeaders
   })).status, 200);
 
-  // 封禁管理者：会话立即失效，且无法再登入。
+  // 封禁管理员：会话立即失效，且无法再登入。
   assert.equal((await runApi(onRequest, env, `/api/admin/managers/${created.id}`, {
     method: "PUT",
     headers: adminHeaders,
@@ -1781,7 +1781,7 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "super-manager-admin" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
-  // 打开「管理者管理」后，内置内置账号自动出现并排在首位。
+  // 打开「管理员管理」后，内置内置账号自动出现并排在首位。
   const list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
   assert.equal(list.managers.length, 1, "初始只有内置内置账号");
   const superRow = list.managers.find(m => m.builtin);
@@ -1867,7 +1867,7 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
     method: "PUT", headers: adminHeaders,
     body: JSON.stringify({ permissions: ["view", "manage_items", "submit", "manage_clans", "manage_ranks"] })
   });
-  assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: superHeaders })).status, 200, "内置账号可进入管理者管理");
+  assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: superHeaders })).status, 200, "内置账号可进入管理员管理");
   assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: superHeaders })).status, 200);
   assert.equal((await runApi(onRequest, env, "/api/admin/storage/prune", { method: "POST", headers: superHeaders })).status, 200);
   assert.equal((await runApi(onRequest, env, "/api/admin/login-records", { headers: superHeaders })).status, 200);
@@ -1880,7 +1880,7 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
     method: "PUT", headers: superHeaders, body: JSON.stringify({ oldPassword: "super-manager-admin", newPassword: "whatever-12345" })
   })).status, 403, "内置账号不能修改管理员登录密码");
 
-  // 普通（非最高）管理者不受影响：站点级接口仍被拒绝。
+  // 普通（非最高）管理员不受影响：站点级接口仍被拒绝。
   const plain = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST", headers: adminHeaders,
     body: JSON.stringify({ name: "普通管理", password: "plain-pass-123", pageIds: [], permissions: ["view", "manage_items", "manage_clans", "manage_ranks"] })
@@ -1892,7 +1892,7 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
   const plainHeaders = { authorization: `Bearer ${plainLogin.managerToken}`, "content-type": "application/json" };
   assert.equal((await runApi(onRequest, env, "/api/settings", {
     method: "PUT", headers: plainHeaders, body: JSON.stringify({ timezone: "Asia/Tokyo" })
-  })).status, 403, "普通管理者不能改站点级设置");
+  })).status, 403, "普通管理员不能改站点级设置");
   assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: plainHeaders })).status, 403);
   assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: plainHeaders })).status, 403);
   assert.equal((await runApi(onRequest, env, "/api/logs", { headers: plainHeaders })).status, 403);
@@ -1952,7 +1952,7 @@ test("page access password: locks content, unlocks with token, owner/admin bypas
   assert.equal(vp.locked, false);
   assert.equal(vp.content, "秘密内容");
 
-  // 绑定该页面的管理者无需密码即可管理，并可自行开关页面访问密码。
+  // 绑定该页面的管理员无需密码即可管理，并可自行开关页面访问密码。
   await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST",
     headers: adminHeaders,
@@ -1967,7 +1967,7 @@ test("page access password: locks content, unlocks with token, owner/admin bypas
   const managerView = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
   assert.equal(managerView.pages.find(p => p.id === page.id).locked, false, "页面所有者无需密码");
 
-  // 页面管理者可关闭访问密码。
+  // 页面管理员可关闭访问密码。
   assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/password`, {
     method: "PUT",
     headers: managerHeaders,
@@ -1978,7 +1978,7 @@ test("page access password: locks content, unlocks with token, owner/admin bypas
   vp = visitorView.pages.find(p => p.id === page.id);
   assert.equal(vp.locked, false, "关闭访问密码后所有人可见");
 
-  // 非该页面的管理者不能设置其访问密码。
+  // 非该页面的管理员不能设置其访问密码。
   const other = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST",
     headers: adminHeaders,
@@ -1994,7 +1994,7 @@ test("page access password: locks content, unlocks with token, owner/admin bypas
     method: "PUT",
     headers: { authorization: `Bearer ${otherLogin.managerToken}`, "content-type": "application/json" },
     body: JSON.stringify({ pagePasswordEnabled: true, pagePassword: "nope" })
-  })).status, 403, "未绑定该页面的管理者无权设置其密码");
+  })).status, 403, "未绑定该页面的管理员无权设置其密码");
 });
 
 test("main page: admin customizes label/content and default landing page", async () => {
@@ -2058,7 +2058,7 @@ test("page ranks: manager can add ranks for own page and edit page records", asy
   assert.equal(ap.canManageRanks, true);
   assert.equal(ap.canEditItems, true);
 
-  // 绑定该页面且拥有「增删改页面数据」权限的管理者可新增段位。
+  // 绑定该页面且拥有「增删改页面数据」权限的管理员可新增段位。
   const created = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST",
     headers: adminHeaders,
@@ -2077,7 +2077,7 @@ test("page ranks: manager can add ranks for own page and edit page records", asy
     headers: managerHeaders,
     body: JSON.stringify({ rankOptions: [{ label: "传奇", color: "amber" }, { label: "大师", color: "sky" }] })
   }));
-  assert.equal(saved.ranks.length, 2, "管理者可为自己的页面新增段位");
+  assert.equal(saved.ranks.length, 2, "管理员可为自己的页面新增段位");
 
   // 访客按页面的段位库提交一条带 __rank 的记录。
   const device = (await readJson(await runApi(onRequest, env, "/api/device", { method: "POST" }))).deviceToken;
@@ -2088,7 +2088,7 @@ test("page ranks: manager can add ranks for own page and edit page records", asy
   }));
   assert.match(item.id, /^pi_/);
 
-  // 管理者可修改该记录。
+  // 管理员可修改该记录。
   assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/items/${item.id}`, {
     method: "PUT",
     headers: managerHeaders,
@@ -2110,7 +2110,7 @@ test("page ranks: manager can add ranks for own page and edit page records", asy
   vp = view.pages.find(p => p.id === page.id);
   assert.equal(vp.items.find(i => i.id === bad.id).data.__rank, "");
 
-  // 未绑定该页面的管理者无权修改其段位。
+  // 未绑定该页面的管理员无权修改其段位。
   const other = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST",
     headers: adminHeaders,
@@ -2150,7 +2150,7 @@ test("page th options: manager can add 20本 for own page and records keep __th"
   assert.deepEqual(ap.thOptions, ["19本", "18本"]);
   assert.equal(ap.canManageTh, true);
 
-  // 绑定该页面且拥有「增删改页面数据」权限的管理者可新增「20本」。
+  // 绑定该页面且拥有「增删改页面数据」权限的管理员可新增「20本」。
   const created = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST",
     headers: adminHeaders,
@@ -2169,7 +2169,7 @@ test("page th options: manager can add 20本 for own page and records keep __th"
     headers: managerHeaders,
     body: JSON.stringify({ thOptions: ["20本", "19本", "18本"] })
   }));
-  assert.deepEqual(saved.thOptions, ["20本", "19本", "18本"], "管理者可为自己的页面新增 20本");
+  assert.deepEqual(saved.thOptions, ["20本", "19本", "18本"], "管理员可为自己的页面新增 20本");
 
   // 访客按页面的本数库提交一条带 __th 的记录。
   const device = (await readJson(await runApi(onRequest, env, "/api/device", { method: "POST" }))).deviceToken;
@@ -2180,7 +2180,7 @@ test("page th options: manager can add 20本 for own page and records keep __th"
   }));
   assert.match(item.id, /^pi_/);
 
-  // 管理者可修改该记录的本数（含不在库内的取值会被清空）。
+  // 管理员可修改该记录的本数（含不在库内的取值会被清空）。
   assert.equal((await runApi(onRequest, env, `/api/pages/${page.id}/items/${item.id}`, {
     method: "PUT",
     headers: managerHeaders,
@@ -2200,7 +2200,7 @@ test("page th options: manager can add 20本 for own page and records keep __th"
   vp = view.pages.find(p => p.id === page.id);
   assert.equal(vp.items.find(i => i.id === bad.id).data.__th, "");
 
-  // 未绑定该页面的管理者无权修改其本数选项。
+  // 未绑定该页面的管理员无权修改其本数选项。
   const other = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST",
     headers: adminHeaders,
@@ -2247,7 +2247,7 @@ test("managers never receive pages they are not assigned to (hidden pages stay h
     }));
   };
 
-  // 只绑定「公开页」的管理者：看不到任何隐藏页（名字与带锁标记都不下发）。
+  // 只绑定「公开页」的管理员：看不到任何隐藏页（名字与带锁标记都不下发）。
   const onlyPublic = await makeManager("只看公开", [publicPage.id]);
   let view = await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: { authorization: `Bearer ${onlyPublic.managerToken}` }
@@ -2257,7 +2257,7 @@ test("managers never receive pages they are not assigned to (hidden pages stay h
   assert.equal(ids.includes(otherHidden.id), false);
   assert.equal(ids.includes(thirdHidden.id), false);
 
-  // 绑定自己隐藏页的管理者：只看得到公开页 + 自己那一页，绝看不到其他隐藏页。
+  // 绑定自己隐藏页的管理员：只看得到公开页 + 自己那一页，绝看不到其他隐藏页。
   const own = await makeManager("看自己", [ownHidden.id]);
   view = await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: { authorization: `Bearer ${own.managerToken}` }
@@ -2267,7 +2267,7 @@ test("managers never receive pages they are not assigned to (hidden pages stay h
   assert.equal(ids.includes(otherHidden.id), false);
   assert.equal(ids.includes(thirdHidden.id), false);
 
-  // 未绑定任何页面（但仍拥有查看权限）的管理者：只看得到公开页。
+  // 未绑定任何页面（但仍拥有查看权限）的管理员：只看得到公开页。
   const none = await makeManager("未绑定", []);
   view = await readJson(await runApi(onRequest, env, "/api/pages", {
     headers: { authorization: `Bearer ${none.managerToken}` }
@@ -2334,7 +2334,7 @@ test("page texts: manager can rename terms for own page only (isolated)", async 
     body: JSON.stringify({ title: "B 页", access: "public" })
   }));
 
-  // 只被分配到 A 页的管理者。
+  // 只被分配到 A 页的管理员。
   await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST", headers: adminHeaders,
     body: JSON.stringify({ name: "术语管", password: "mgr-pass-text", pageIds: [pageA.id], permissions: ["view", "manage_items"] })
@@ -2345,14 +2345,14 @@ test("page texts: manager can rename terms for own page only (isolated)", async 
   }));
   const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
 
-  // 管理者只提交 texts，即可为本页自定义术语（服务端按字段部分更新，标题等不受影响）。
+  // 管理员只提交 texts，即可为本页自定义术语（服务端按字段部分更新，标题等不受影响）。
   const saved = await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
     method: "PUT", headers: managerHeaders,
     body: JSON.stringify({ texts: { "clan.name.label": "游戏记录名称：", "signup.submit": "确认报名并绑定", "empty.key": "" } })
   });
-  assert.equal(saved.status, 200, "页面管理者应能保存本页文案");
+  assert.equal(saved.status, 200, "页面管理员应能保存本页文案");
 
-  // 管理者视角：A 页带覆盖，空值键被丢弃；B 页不受影响。
+  // 管理员视角：A 页带覆盖，空值键被丢弃；B 页不受影响。
   let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
   const aView = view.pages.find(p => p.id === pageA.id);
   const bView = view.pages.find(p => p.id === pageB.id);
@@ -2366,7 +2366,7 @@ test("page texts: manager can rename terms for own page only (isolated)", async 
   view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
   assert.equal(view.pages.find(p => p.id === pageA.id).texts["clan.name.label"], "游戏记录名称：");
 
-  // 未分配到 B 页的管理者无权修改 B 页文案。
+  // 未分配到 B 页的管理员无权修改 B 页文案。
   assert.equal((await runApi(onRequest, env, `/api/pages/${pageB.id}`, {
     method: "PUT", headers: managerHeaders,
     body: JSON.stringify({ texts: { "clan.name.label": "越权修改" } })
@@ -2387,7 +2387,7 @@ test("page timezone & modules: manager sets own page only, invalid tz falls back
     body: JSON.stringify({ title: "时区页 B", access: "public" })
   }));
 
-  // 只被分配到 A 页的管理者。
+  // 只被分配到 A 页的管理员。
   await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST", headers: adminHeaders,
     body: JSON.stringify({ name: "时区管", password: "mgr-pass-tz", pageIds: [pageA.id], permissions: ["view", "manage_items"] })
@@ -2398,12 +2398,12 @@ test("page timezone & modules: manager sets own page only, invalid tz falls back
   }));
   const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
 
-  // 管理者为本页设置时区（IANA）与功能模块：未知模块键被丢弃、war=false 被丢弃。
+  // 管理员为本页设置时区（IANA）与功能模块：未知模块键被丢弃、war=false 被丢弃。
   const saved = await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
     method: "PUT", headers: managerHeaders,
     body: JSON.stringify({ timezone: "Asia/Kuala_Lumpur", modules: { league: true, war: false, bogus: true } })
   });
-  assert.equal(saved.status, 200, "管理者应能保存本页时区与模块");
+  assert.equal(saved.status, 200, "管理员应能保存本页时区与模块");
 
   let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
   const aView = view.pages.find(p => p.id === pageA.id);
@@ -2424,7 +2424,7 @@ test("page timezone & modules: manager sets own page only, invalid tz falls back
   assert.equal(aAfter.timezone, "", "非法时区应回落为空");
   assert.deepEqual(aAfter.modules, { league: true }, "只改时区不应清掉已存的模块");
 
-  // 未分配到 B 页的管理者无权改 B 页时区。
+  // 未分配到 B 页的管理员无权改 B 页时区。
   assert.equal((await runApi(onRequest, env, `/api/pages/${pageB.id}`, {
     method: "PUT", headers: managerHeaders,
     body: JSON.stringify({ timezone: "Asia/Tokyo" })
@@ -2701,12 +2701,12 @@ test("游戏库：设备绑定归属页面、网页人工标注不被上报覆�
   assert.equal((await runApi(onRequest, env, "/api/report/games/nope", { method: "DELETE", headers: adminHeaders })).status, 404);
 });
 
-test("设备上报：页面管理者只能管理自己页面的设备", async () => {
+test("设备上报：页面管理员只能管理自己页面的设备", async () => {
   const { onRequest } = await import(workerUrl);
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "report-scope-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
-  // 两个自助页面，各自的管理者账号（甲 / 乙）。
+  // 两个自助页面，各自的管理员账号（甲 / 乙）。
   const jia = await readJson(await runApi(onRequest, env, "/api/pages/self-serve", {
     method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "8.8.8.1" },
     body: JSON.stringify({ title: "甲页", managerName: "甲", managerPassword: "pass-jia-1" })
@@ -2717,18 +2717,18 @@ test("设备上报：页面管理者只能管理自己页面的设备", async ()
   }));
   const jiaHeaders = { authorization: `Bearer ${jia.managerToken}`, "content-type": "application/json" };
 
-  // 甲管理者给自己页面建设备：即便请求绑定主页面，也应回落到自己有权限的页面。
+  // 甲管理员给自己页面建设备：即便请求绑定主页面，也应回落到自己有权限的页面。
   const created = await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
     method: "POST", headers: jiaHeaders, body: JSON.stringify({ name: "甲的手机", pageId: "main" })
   }));
-  assert.equal(created.device.pageId, jia.pageId, "管理者只能把设备绑到自己页面");
+  assert.equal(created.device.pageId, jia.pageId, "管理员只能把设备绑到自己页面");
 
-  // 甲管理者只能看到自己页面的设备。
+  // 甲管理员只能看到自己页面的设备。
   const jiaList = await readJson(await runApi(onRequest, env, "/api/admin/report-devices", { headers: jiaHeaders }));
   assert.equal(jiaList.devices.length, 1);
   assert.equal(jiaList.devices[0].pageId, jia.pageId);
 
-  // 管理员给乙页建设备，甲管理者看不到、也不能改 / 删。
+  // 管理员给乙页建设备，甲管理员看不到、也不能改 / 删。
   const yiDevice = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
     method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "乙的手机", pageId: yi.pageId })
   }))).device;
@@ -2741,7 +2741,7 @@ test("设备上报：页面管理者只能管理自己页面的设备", async ()
     method: "DELETE", headers: jiaHeaders
   })).status, 403, "不能删其他页面的设备");
 
-  // 甲管理者可以改 / 删自己的设备。
+  // 甲管理员可以改 / 删自己的设备。
   assert.equal((await runApi(onRequest, env, `/api/admin/report-devices/${created.device.id}`, {
     method: "PUT", headers: jiaHeaders, body: JSON.stringify({ name: "甲的手机2" })
   })).status, 200);
