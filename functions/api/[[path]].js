@@ -1075,15 +1075,21 @@ async function reportListEvents(db, url) {
   });
 }
 
-async function reportDeviceList(db) {
-  const rows = await all(
-    db,
-    `SELECT d.*,
+// 设备列表：站点级操作者看全部；被分配页面的管理者只看自己页面的设备。
+async function reportDeviceList(db, scope, siteOperator) {
+  let sql = `SELECT d.*,
        (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id) AS game_count,
        (SELECT COUNT(*) FROM report_games g WHERE g.device_id = d.id AND g.installed = 1) AS installed_count
-     FROM report_devices d WHERE d.id NOT LIKE ? ORDER BY d.created_at ASC`,
-    `${MANUAL_DEVICE_PREFIX}%`
-  );
+     FROM report_devices d WHERE d.id NOT LIKE ?`;
+  const params = [`${MANUAL_DEVICE_PREFIX}%`];
+  if (!siteOperator) {
+    const ids = (scope && scope.ids) || [];
+    if (!ids.length) return json({ devices: [] });
+    sql += ` AND d.page_id IN (${ids.map(() => "?").join(", ")})`;
+    params.push(...ids);
+  }
+  sql += " ORDER BY d.created_at ASC";
+  const rows = await all(db, sql, ...params);
   return json({ devices: rows.map(mapReportDevice) });
 }
 
@@ -1095,10 +1101,19 @@ async function resolveDevicePageId(db, value) {
   return page ? pageId : MAIN_PAGE_ID;
 }
 
-async function reportDeviceCreate(db, request) {
+// 新建设备令牌：站点级操作者可任意绑定页面；被分配页面的管理者只能绑到自己被授权的页面。
+async function reportDeviceCreate(db, request, scope, siteOperator) {
   const body = await readJson(request);
   const name = clipStr(body.name, 64).trim() || "未命名设备";
-  const pageId = await resolveDevicePageId(db, body.pageId);
+  let pageId = await resolveDevicePageId(db, body.pageId);
+  if (!siteOperator) {
+    // 越权（含默认主页面）时回退到其第一个被授权页面；没有可管理页面则拒绝。
+    if (!scope.has(pageId)) {
+      const fallback = (scope.ids || [])[0];
+      if (!fallback) return json({ error: "没有可管理的页面" }, 403);
+      pageId = fallback;
+    }
+  }
   const now = Date.now();
   const id = `rdev_${randomHex(8)}`;
   const token = newReportToken();
@@ -1115,9 +1130,11 @@ async function reportDeviceCreate(db, request) {
   return json({ device: mapReportDevice(row) }, 201);
 }
 
-async function reportDeviceUpdate(db, request, id) {
+async function reportDeviceUpdate(db, request, id, scope, siteOperator) {
   const row = await first(db, "SELECT * FROM report_devices WHERE id = ?", id);
   if (!row) return json({ error: "设备不存在" }, 404);
+  // 非站点级操作者：只能改「自己被授权页面」上的设备。
+  if (!siteOperator && !scope.has(row.page_id || MAIN_PAGE_ID)) return json({ error: "没有操作权限" }, 403);
   const body = await readJson(request);
   const sets = [];
   const values = [];
@@ -1130,8 +1147,11 @@ async function reportDeviceUpdate(db, request, id) {
     values.push(body.enabled ? 1 : 0);
   }
   if (body.pageId != null) {
+    const nextPage = await resolveDevicePageId(db, body.pageId);
+    // 非站点级操作者：不能把设备改绑到自己无权限的页面。
+    if (!siteOperator && !scope.has(nextPage)) return json({ error: "没有操作权限" }, 403);
     sets.push("page_id = ?");
-    values.push(await resolveDevicePageId(db, body.pageId));
+    values.push(nextPage);
   }
   if (body.regenerateToken) {
     sets.push("token = ?");
@@ -1151,9 +1171,11 @@ async function reportDeviceUpdate(db, request, id) {
   return json({ device: mapReportDevice(updated) });
 }
 
-async function reportDeviceDelete(db, id) {
-  const row = await first(db, "SELECT id FROM report_devices WHERE id = ?", id);
+async function reportDeviceDelete(db, id, scope, siteOperator) {
+  const row = await first(db, "SELECT id, page_id FROM report_devices WHERE id = ?", id);
   if (!row) return json({ error: "设备不存在" }, 404);
+  // 非站点级操作者：只能删「自己被授权页面」上的设备。
+  if (!siteOperator && !scope.has(row.page_id || MAIN_PAGE_ID)) return json({ error: "没有操作权限" }, 403);
   await batch(db, [
     stmt(db, "DELETE FROM report_games WHERE device_id = ?", id),
     stmt(db, "DELETE FROM report_events WHERE device_id = ?", id),
@@ -1659,7 +1681,8 @@ function managerPageScope(row) {
   const ids = parseStringArray(row && row.page_ids);
   const wildcard = ids.includes(ALL_PAGES_WILDCARD);
   const set = new Set(ids);
-  return { wildcard, has: (id) => wildcard || set.has(id) };
+  // ids 为「非通配」的被授权页面集合，供按页面过滤（设备上报等）使用；wildcard 时对任何页面都放行。
+  return { wildcard, ids: [...set].filter(id => id !== ALL_PAGES_WILDCARD), has: (id) => wildcard || set.has(id) };
 }
 
 // 「站点级管理者」：持有「全部页面」通配的管理者（内置管理员）。
@@ -3896,17 +3919,21 @@ async function handle(request, env) {
       if (denied) return denied;
       return reportListEvents(db, url);
     }
+    // 设备上报管理：站点级操作者可管理全部；被分配到页面的管理者只能管理自己页面的设备。
+    const canManageDevices = siteOperator || !!reportManager;
+    const deviceDenied = canManageDevices ? null : json({ error: "没有操作权限" }, 403);
+
     if (path === "/api/admin/report-devices") {
-      if (denied) return denied;
-      if (method === "GET") return reportDeviceList(db);
-      if (method === "POST") return reportDeviceCreate(db, request);
+      if (deviceDenied) return deviceDenied;
+      if (method === "GET") return reportDeviceList(db, managerScope, siteOperator);
+      if (method === "POST") return reportDeviceCreate(db, request, managerScope, siteOperator);
       return json({ error: "method" }, 405);
     }
     if (reportDeviceMatch) {
-      if (denied) return denied;
+      if (deviceDenied) return deviceDenied;
       const reportDeviceId = reportDeviceMatch[1];
-      if (method === "PUT") return reportDeviceUpdate(db, request, reportDeviceId);
-      if (method === "DELETE") return reportDeviceDelete(db, reportDeviceId);
+      if (method === "PUT") return reportDeviceUpdate(db, request, reportDeviceId, managerScope, siteOperator);
+      if (method === "DELETE") return reportDeviceDelete(db, reportDeviceId, managerScope, siteOperator);
       return json({ error: "method" }, 405);
     }
   }

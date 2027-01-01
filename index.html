@@ -1274,7 +1274,7 @@
                 <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-mobile-screen-button"></i> 设备上报管理</h3>
                 <button onclick="closeReportDevicesModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p class="text-xs text-slate-400">每台手机一个上报令牌（<span class="text-emerald-400">#R-</span> 开头）。在这里可改名、停用 / 启用、删除，以及指定「这台的游戏库归属哪个页面」。绑定到某页面后，该页面的管理者也能看到这台的游戏库。</p>
+            <p class="text-xs text-slate-400">每台手机一个上报令牌（<span class="text-emerald-400">#R-</span> 开头）。在这里可改名、停用 / 启用、删除，以及指定「这台的游戏库归属哪个页面」。绑定到某页面后，该页面的管理者也能看到这台的游戏库。<b>普通管理者只能管理自己页面的设备</b>，管理员可管理全部。</p>
             <div id="report-devices-list" class="overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 text-sm">
                 <p class="text-xs text-slate-500">加载中...</p>
             </div>
@@ -1436,6 +1436,45 @@
             <div class="flex space-x-3 pt-2">
                 <button type="button" onclick="closeSelfServeModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
                 <button type="button" id="self-serve-submit" onclick="submitSelfServe()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">创建并登录</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 新手指引（所有人）：初次使用说明——如何创建自己的页面、设密码、获得管理者权限与可用功能 -->
+    <div id="guide-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[78] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-circle-question"></i> 新手指引</h3>
+                <button type="button" onclick="closeGuide()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+                <p class="text-slate-400">本站人人都能免费使用。看完这一页，你就能独立开一个自己的页面并管理它。</p>
+                <div class="bg-slate-800/60 border border-slate-700 rounded-xl p-3 space-y-1">
+                    <p class="font-semibold text-amber-300">① 创建你自己的页面（就能获得管理者权限）</p>
+                    <p>点右上方气泡菜单里的「创建我的页面」→ 填个标题、自己设一个密码 → 系统会立刻建好页面，并自动给你分配一个「管理者」账号。<b>你就是这一页的管理员了，不需要任何人批准</b>，请记住你的用户名和密码。</p>
+                </div>
+                <div class="bg-slate-800/60 border border-slate-700 rounded-xl p-3 space-y-1">
+                    <p class="font-semibold text-amber-300">② 成为管理者后你能做什么</p>
+                    <ul class="list-disc pl-4 space-y-0.5">
+                        <li>改本页标题 / 图标 / 正文 / 字体，以及页面上的任意文字</li>
+                        <li>管理本页的报名、部落、段位与本数</li>
+                        <li>开启「数据填报表」，让他人来报名 / 填表</li>
+                        <li>开启「游戏库」：把手机里的游戏同步上来并做标注</li>
+                        <li>给页面设「访问密码」，只让自己人进</li>
+                    </ul>
+                </div>
+                <div class="bg-slate-800/60 border border-slate-700 rounded-xl p-3 space-y-1">
+                    <p class="font-semibold text-amber-300">③ 想让手机自动同步游戏？用「采集 App」</p>
+                    <p>下载「采集 App」（安卓）→ 在气泡菜单「设备上报管理」里给<b>你自己的页面</b>建一个上报令牌 → 把令牌填进 App，手机就会每天自动把游戏同步到你的页面，再在网页上标注。</p>
+                </div>
+                <div class="bg-slate-800/60 border border-slate-700 rounded-xl p-3 space-y-1">
+                    <p class="font-semibold text-amber-300">④ 主界面是公共页面</p>
+                    <p>主界面由网站管理员统一维护，任何人都能浏览；想自己随便改，就用你自己创建的页面。</p>
+                </div>
+            </div>
+            <div class="flex space-x-3 pt-1">
+                <button type="button" onclick="closeGuide()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">我知道了</button>
+                <button type="button" id="guide-create-btn" onclick="closeGuide();openSelfServeModal()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">创建我的页面</button>
             </div>
         </div>
     </div>
@@ -2718,6 +2757,23 @@
                 }
             }
 
+            // —— 常用工具：访客 / 管理者 / 管理员都能用到的通用入口（下放给普通用户）——
+            const toolBtns = [
+                barBtn('openGuide()', 'fa-circle-question', '新手指引',
+                    { title: '初次使用？看看怎么创建自己的页面、设置密码并获得管理者权限' }),
+                barBtn('downloadCollectorApp()', 'fa-download', '采集 App',
+                    { title: '下载「游戏库采集」Android App（APK）：装到手机 / 平板后填入上报令牌，就能每天自动把本机游戏同步到网页' }),
+                barBtn('downloadTranslateApp()', 'fa-language', '翻译 App',
+                    { title: '下载「实时翻译」Android App（APK，日→中）：实时把游戏画面里的日文翻译成中文' })
+            ];
+            // 设备上报管理 / 游戏库：为自己建过页面的管理者与管理员都能用（各自只看自己页面）。
+            if (isManager || isAdmin) {
+                toolBtns.push(barBtn('openReportDevicesModal()', 'fa-mobile-screen-button', '设备上报管理',
+                    { title: '给自己管理的页面创建 / 管理上报令牌；把令牌填进采集 App 即可自动同步游戏库' }));
+                toolBtns.push(barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库',
+                    { title: '查看并标注已同步的游戏（状态 / 评分 / 备注 / 评价）' }));
+            }
+
             // —— 全局管理：管理员气泡（或管理者气泡里的管理员）——
             const adminBtns = [];
             if (asAdmin) {
@@ -2735,12 +2791,6 @@
                 }
                 adminBtns.push(
                     barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'),
-                    barBtn('openReportDevicesModal()', 'fa-mobile-screen-button', '设备上报管理'),
-                    barBtn('downloadCollectorApp()', 'fa-download', '采集 App',
-                        { title: '下载「游戏库采集」Android App（APK）：装到手机 / 平板后填入上报令牌，就能每天自动把本机游戏上报到本站' }),
-                    barBtn('downloadTranslateApp()', 'fa-language', '翻译 App',
-                        { title: '下载「实时翻译」Android App（APK，日→中）：实时把游戏画面里的日文翻译成中文，悬浮按钮控制开始 / 暂停，底部悬浮字幕条显示译文' }),
-                    barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库'),
                     barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计')
                 );
                 if (!mainAsPage) {
@@ -2766,6 +2816,7 @@
 
             toolbar.innerHTML =
                 menuGroup('页面', pageBtns) +
+                menuGroup('常用工具', toolBtns) +
                 menuGroup('本页工具', pageToolBtns) +
                 menuGroup('全局管理', adminBtns);
             const teBtn = document.getElementById('text-edit-toggle-btn');
@@ -3084,7 +3135,9 @@
         }
         // 页面下拉选项：主页面 + 全部自定义页面。
         function reportPageOptions() {
-            return [{ id: 'main', title: '主页面（默认）' }].concat(customPages.map(p => ({ id: p.id, title: p.title })));
+            // 站点级管理员可选全部页面；普通管理者只能选自己被授权的页面（各自隔离）。
+            if (isSiteOperator()) return [{ id: 'main', title: '主页面（默认）' }].concat(customPages.map(p => ({ id: p.id, title: p.title })));
+            return customPages.filter(p => managerCanAccessPage(p.id)).map(p => ({ id: p.id, title: p.title }));
         }
         function reportPageTitle(id) {
             const found = reportPageOptions().find(p => p.id === (id || 'main'));
@@ -3748,7 +3801,8 @@
 
         // —— 设备上报管理弹窗（站点级操作者）——
         function openReportDevicesModal() {
-            if (!isSiteOperator()) { alert('只有管理员可管理设备。'); return; }
+            if (!isSiteOperator() && !isManager) { alert('请先登录管理员或页面管理者账号后再管理设备。'); return; }
+            if (!reportPageOptions().length) { alert('你还没有可管理的页面：先「创建我的页面」，再来建设备令牌。'); return; }
             const modal = document.getElementById('report-devices-modal');
             if (!modal) return;
             reportFillPageSelect(document.getElementById('report-device-new-page'), 'main');
@@ -4143,6 +4197,18 @@
             setTimeout(() => document.getElementById('self-serve-title').focus(), 50);
         }
         function closeSelfServeModal() { document.getElementById('self-serve-modal').classList.add('hidden'); }
+        // 新手指引：所有人可看（说明如何创建自己的页面、设密码、获得管理者权限与可用功能）。
+        function openGuide() {
+            const createBtn = document.getElementById('guide-create-btn');
+            // 站点关闭自助建页时，隐藏「创建我的页面」按钮（指引仍可阅读）。
+            if (createBtn) createBtn.classList.toggle('hidden', !selfServeEnabled);
+            const modal = document.getElementById('guide-modal');
+            if (modal) modal.classList.remove('hidden');
+        }
+        function closeGuide() {
+            const modal = document.getElementById('guide-modal');
+            if (modal) modal.classList.add('hidden');
+        }
         async function submitSelfServe() {
             const title = document.getElementById('self-serve-title').value.trim();
             const password = document.getElementById('self-serve-password').value;
@@ -5502,11 +5568,22 @@
                     <i class="fa-solid fa-arrow-right text-amber-400 shrink-0"></i>
                 </button>`;
             }).join('');
+            // 新手指引卡片：给初次进入的人一个简短说明与入口（任何人可见）。
+            const guideCard = `<div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-4">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm font-bold text-amber-300"><i class="fa-solid fa-circle-question"></i> 第一次来？</span>
+                        <button type="button" onclick="openGuide()" class="bub-btn"><i class="fa-solid fa-book-open"></i> 30 秒上手教程</button>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">${selfServeEnabled
+                        ? '任何人都能免费创建自己的页面：点「创建我的页面」，填个标题、设个密码，就自动获得该页面的「管理者」权限（可改外观、开报名表、开游戏库、设访问密码）。'
+                        : '点上面的教程，看看怎么使用本站。'} 主界面是公共页面，只有网站管理员能修改。</p>
+                </div>`;
             wrap.innerHTML = `
                 <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center shadow-xl space-y-2">
                     <h2 class="text-xl font-bold text-amber-400"><i class="fa-solid fa-hand-pointer"></i> 请选择要进入的页面</h2>
                     <p class="text-xs text-slate-300">${escapeHtml(title)} · 点击下方页面进入（主界面或各报名页）；带「需密码」的页面进入后需输入密码。</p>
                 </div>
+                ${guideCard}
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${mainCard}${cards}</div>
             `;
         }

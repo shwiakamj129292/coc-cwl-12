@@ -2701,6 +2701,58 @@ test("游戏库：设备绑定归属页面、网页人工标注不被上报覆�
   assert.equal((await runApi(onRequest, env, "/api/report/games/nope", { method: "DELETE", headers: adminHeaders })).status, 404);
 });
 
+test("设备上报：页面管理者只能管理自己页面的设备", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "report-scope-password" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  // 两个自助页面，各自的管理者账号（甲 / 乙）。
+  const jia = await readJson(await runApi(onRequest, env, "/api/pages/self-serve", {
+    method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "8.8.8.1" },
+    body: JSON.stringify({ title: "甲页", managerName: "甲", managerPassword: "pass-jia-1" })
+  }));
+  const yi = await readJson(await runApi(onRequest, env, "/api/pages/self-serve", {
+    method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "8.8.8.2" },
+    body: JSON.stringify({ title: "乙页", managerName: "乙", managerPassword: "pass-yi-1" })
+  }));
+  const jiaHeaders = { authorization: `Bearer ${jia.managerToken}`, "content-type": "application/json" };
+
+  // 甲管理者给自己页面建设备：即便请求绑定主页面，也应回落到自己有权限的页面。
+  const created = await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: jiaHeaders, body: JSON.stringify({ name: "甲的手机", pageId: "main" })
+  }));
+  assert.equal(created.device.pageId, jia.pageId, "管理者只能把设备绑到自己页面");
+
+  // 甲管理者只能看到自己页面的设备。
+  const jiaList = await readJson(await runApi(onRequest, env, "/api/admin/report-devices", { headers: jiaHeaders }));
+  assert.equal(jiaList.devices.length, 1);
+  assert.equal(jiaList.devices[0].pageId, jia.pageId);
+
+  // 管理员给乙页建设备，甲管理者看不到、也不能改 / 删。
+  const yiDevice = (await readJson(await runApi(onRequest, env, "/api/admin/report-devices", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ name: "乙的手机", pageId: yi.pageId })
+  }))).device;
+  const jiaList2 = await readJson(await runApi(onRequest, env, "/api/admin/report-devices", { headers: jiaHeaders }));
+  assert.ok(!jiaList2.devices.some(d => d.id === yiDevice.id), "不应看到其他页面的设备");
+  assert.equal((await runApi(onRequest, env, `/api/admin/report-devices/${yiDevice.id}`, {
+    method: "PUT", headers: jiaHeaders, body: JSON.stringify({ name: "x" })
+  })).status, 403, "不能改其他页面的设备");
+  assert.equal((await runApi(onRequest, env, `/api/admin/report-devices/${yiDevice.id}`, {
+    method: "DELETE", headers: jiaHeaders
+  })).status, 403, "不能删其他页面的设备");
+
+  // 甲管理者可以改 / 删自己的设备。
+  assert.equal((await runApi(onRequest, env, `/api/admin/report-devices/${created.device.id}`, {
+    method: "PUT", headers: jiaHeaders, body: JSON.stringify({ name: "甲的手机2" })
+  })).status, 200);
+  assert.equal((await runApi(onRequest, env, `/api/admin/report-devices/${created.device.id}`, {
+    method: "DELETE", headers: jiaHeaders
+  })).status, 200);
+
+  // 未登录仍被拒。
+  assert.equal((await runApi(onRequest, env, "/api/admin/report-devices")).status, 403);
+});
+
 test("网站端手动添加游戏：录入 / 改名，且虚拟设备不出现在设备列表", async () => {
   const { onRequest } = await import(workerUrl);
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "manual-admin-password" };
