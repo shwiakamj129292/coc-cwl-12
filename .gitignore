@@ -35,7 +35,7 @@ android-collector/*.iml
 !public/*.apk
 
 # 采集 App 的签名密钥与口令：不再纳入版本库（避免公开泄露）。
-# 密钥改由站点「签名密钥保险箱」托管，仅站点所有者 / 最高管理员可查看；
+# 密钥改由站点「签名密钥保险箱」托管，仅管理员可查看；
 # 本地构建时把密钥放在 android-collector/release.keystore，口令放在 android-collector/keystore.properties。
 # 详见 android-collector/HANDOVER.md「采集 App · 打包 / 签名 / 发布」。
 android-collector/keystore.properties
