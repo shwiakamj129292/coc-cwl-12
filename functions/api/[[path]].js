@@ -46,7 +46,7 @@ const MAX_TH_LABEL = 20;
 const MAX_PAGE_ITEMS = 2000;
 const PAGE_ACCESS = new Set(["public", "admin"]);
 // 自定义填报表支持的字段类型：文本 / 数字 / 日期 / 勾选 / 单选 / 下拉 / 多选 / 邮箱 / 网址。
-const PAGE_FIELD_TYPES = new Set(["text", "textarea", "number", "select", "date", "checkbox", "radio", "multiselect", "email", "url"]);
+const PAGE_FIELD_TYPES = new Set(["text", "textarea", "number", "select", "date", "time", "checkbox", "radio", "multiselect", "email", "url"]);
 // 需要「选项」才算有效的字段类型（下拉 / 单选 / 多选）：没有选项时回落为单行文本。
 const PAGE_OPTION_FIELD_TYPES = new Set(["select", "radio", "multiselect"]);
 // 页面访问密码：可选开启，用于让页面所有者（站点所有者或被分配的管理者）限制他人访问。
@@ -86,6 +86,22 @@ const DEFAULT_PAGE_TH_OPTIONS = [...ALLOWED_TH].filter(Boolean);
 // 主页面在「部落归属」中的保留页面 id：主页面不在 custom_pages 中，单独用一个常量标识，
 // 使部落（clans）/ 报名（entries）可以像自定义页面一样按页面隔离。
 const MAIN_PAGE_ID = "main";
+// 工作记录：一个保留 id 的内置自定义页面。用于记录每天出发 / 回家时间、当日收入与油费保养等花费，
+// 前端据此展示「每月工时与收入」汇总。它复用自定义页面的全部能力（公开 / 隐藏 / 页面密码 / 管理者分配），
+// 因此「跟普通页面一样可以设置隐藏」天然成立。字段固定，由 /api/worklog/ensure 一键创建。
+const WORKLOG_PAGE_ID = "worklog";
+const WORKLOG_FIELDS = [
+  { key: "date", label: "日期", type: "date" },
+  { key: "start", label: "早班出发", type: "time" },
+  { key: "end", label: "早班回家", type: "time" },
+  { key: "start2", label: "晚班出发（可选）", type: "time" },
+  { key: "end2", label: "晚班回家（可选）", type: "time" },
+  { key: "income", label: "当日收入 (RM)", type: "number" },
+  { key: "fuel", label: "油费 (RM)", type: "number" },
+  { key: "upkeep", label: "保养 / 维修 (RM)", type: "number" },
+  { key: "other", label: "其他花费 (RM)", type: "number" },
+  { key: "note", label: "备注", type: "text" }
+];
 const VALID_COLORS = new Set([
   "rose", "orange", "amber", "emerald", "cyan",
   "sky", "indigo", "purple", "pink", "slate"
@@ -2165,6 +2181,16 @@ function sanitizeThOptions(input) {
   return clean;
 }
 
+// 归一化「时间」字段：仅接受 HH:MM（24 小时制），非法值回落为空字符串。
+function normalizeTimeValue(raw) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw == null ? "" : raw).trim());
+  if (!m) return "";
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour > 23 || minute > 59) return "";
+  return String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+}
+
 // 依据字段定义清洗一条录入数据：仅保留已定义字段，限长，并按类型归一化。
 // 文本 / 数字 / 日期 / 邮箱 / 网址：留字符串；勾选：'1' 或 ''；下拉 / 单选：须命中选项；多选：选项数组。
 // ranks 非空时额外保留一个系统段位字段 __rank；thOptions 非空时额外保留一个系统本数字段 __th
@@ -2192,6 +2218,7 @@ function sanitizePageItemData(fields, input, ranks = [], thOptions = []) {
     let value = String(raw == null ? "" : raw).trim().slice(0, MAX_FIELD_VALUE);
     if (field.type === "number") value = value.replace(/[^0-9.\-]/g, "").slice(0, 40);
     else if (field.type === "date") value = value.replace(/[^0-9-]/g, "").slice(0, 10);
+    else if (field.type === "time") value = normalizeTimeValue(value);
     else if ((field.type === "radio" || field.type === "select") && value && !field.options.includes(value)) value = "";
     data[field.key] = value;
   }
@@ -3274,6 +3301,29 @@ async function handle(request, env) {
       managerToken: sessionToken,
       manager: { id: managerId, name: managerName, permissions: DEFAULT_MANAGER_PERMISSIONS, pageIds: [id] }
     });
+  }
+
+  // 工作记录：一键创建 / 打开内置「工作记录」页（保留 id = worklog）。
+  // 仅站点级操作者可创建；已存在则直接返回，前端据此进入该页。
+  if (path === "/api/worklog/ensure") {
+    if (method !== "POST") return json({ error: "method" }, 405);
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
+    const existing = await first(db, "SELECT id FROM custom_pages WHERE id = ?", WORKLOG_PAGE_ID);
+    if (existing) return json({ ok: true, id: WORKLOG_PAGE_ID, created: false });
+    const sortRow = await first(db, "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM custom_pages");
+    await batch(db, [
+      stmt(
+        db,
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', ?)",
+        WORKLOG_PAGE_ID, Number(sortRow.next) || 0, "工作记录", "", "fa-motorcycle", "admin", "",
+        1, JSON.stringify(WORKLOG_FIELDS), "admin", Date.now()
+      ),
+      logStatement(db, "ADD", "自定义页面", "创建工作记录页", op.name, op.token),
+      revStatement(db)
+    ]);
+    return json({ ok: true, id: WORKLOG_PAGE_ID, created: true });
   }
 
   // 页面内数据填报（报名 / 填报表 / 记录游玩状态等）。
