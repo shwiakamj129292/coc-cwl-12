@@ -4758,22 +4758,20 @@
             }
         }
 
-        // 决定登入后默认显示的页面：管理者优先进入其被分配的页面；站点所有者按默认首页；
-        // 访客每次进入先显示「引导选择页」（只列公开页面），没有公开页面时才回退主界面。
+        // 决定登入后默认显示的页面：站点所有者 / 最高管理员与访客一样先进入「引导选择页」
+        // （引导页里含主界面入口，一眼即可选页面）；普通管理者优先进入其被分配的页面；
+        // 访客先显示「引导选择页」（只列公开页面），没有可选页面时才回退主界面 / 默认首页。
         function applyInitialView() {
-            if (isManager && !isAdmin && managerHasAllPages()) {
-                // 内置最高管理员：默认进主界面，可自行切换 / 管理任意页面。
+            // 站点所有者 / 最高管理员：默认回到「引导选择页」（含主界面入口），与访客体验一致。
+            if (isSiteOperator()) {
+                if (customPages.length) { switchView('portal'); return; }
                 switchView('main');
                 return;
             }
-            if (isManager && !isAdmin && managerPages.length) {
+            // 普通管理者：优先进入被分配的第一个页面。
+            if (isManager && managerPages.length) {
                 const first = customPages.find(p => p.id === managerPages[0]);
                 if (first) { switchView(first.id); return; }
-            }
-            if (isAdmin) {
-                if (defaultPageId && customPages.some(p => p.id === defaultPageId)) { switchView(defaultPageId); return; }
-                switchView('main');
-                return;
             }
             if (customPages.some(p => p.access === 'public')) { switchView('portal'); return; }
             if (defaultPageId && customPages.some(p => p.id === defaultPageId)) { switchView(defaultPageId); return; }
@@ -5407,6 +5405,18 @@
                 return;
             }
             const title = String((systemMeta && systemMeta.mainTitle) || '').trim() || '游戏记录 · 多端同步 · 报名系统';
+            // 主界面入口：引导页始终保留一张「主界面」卡片，任何人（含站点所有者）都能从这里回到主页面。
+            const mainCard = `<button onclick="switchView('main')" class="w-full text-left bg-slate-800/90 border border-slate-700 hover:border-amber-500/70 hover:bg-slate-800 rounded-2xl p-5 shadow transition flex items-center gap-4">
+                    <span class="text-2xl w-10 text-center shrink-0"><i class="fa-solid fa-house text-amber-400"></i></span>
+                    <span class="min-w-0 flex-1">
+                        <span class="flex items-center gap-2 flex-wrap">
+                            <span class="text-base font-bold text-white truncate">主界面</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded-full border bg-sky-500/20 text-sky-300 border-sky-500/40">主页面</span>
+                        </span>
+                        <span class="block text-[11px] text-slate-400 mt-1">联赛报名主页面</span>
+                    </span>
+                    <i class="fa-solid fa-arrow-right text-amber-400 shrink-0"></i>
+                </button>`;
             const cards = pages.map(page => {
                 const badges = [];
                 if (page.access === 'admin') badges.push('<span class="text-[10px] px-2 py-0.5 rounded-full border bg-rose-500/20 text-rose-300 border-rose-500/40">已隐藏</span>');
@@ -5428,10 +5438,10 @@
             }).join('');
             wrap.innerHTML = `
                 <div class="bg-gradient-to-r from-amber-900/40 to-slate-800 border border-amber-500/30 rounded-2xl p-6 text-center shadow-xl space-y-2">
-                    <h2 class="text-xl font-bold text-amber-400"><i class="fa-solid fa-hand-pointer"></i> 请选择要报名的联赛页面</h2>
-                    <p class="text-xs text-slate-300">${escapeHtml(title)} · 点击下方页面对应进入报名；带「需密码」的页面进入后需输入密码。</p>
+                    <h2 class="text-xl font-bold text-amber-400"><i class="fa-solid fa-hand-pointer"></i> 请选择要进入的页面</h2>
+                    <p class="text-xs text-slate-300">${escapeHtml(title)} · 点击下方页面进入（主界面或各报名页）；带「需密码」的页面进入后需输入密码。</p>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${cards}</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${mainCard}${cards}</div>
             `;
         }
 
