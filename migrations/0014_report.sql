@@ -5,7 +5,7 @@
 -- 消失的记为 uninstalled（已卸载/移除），历史事件写入 report_events。
 -- 可安全重复执行。
 
--- 上报设备：站点所有者创建、可停用 / 删除；token 是设备的稳定身份。
+-- 上报设备：管理员创建、可停用 / 删除；token 是设备的稳定身份。
 CREATE TABLE IF NOT EXISTS report_devices (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',        -- 设备名（如「小米平板」「我的手机」）
