@@ -928,6 +928,26 @@
         </div>
     </div>
 
+    <!-- 默认登入页面设置弹窗：访客 / 管理者 / 站点所有者均可自设，存本机（由 openLandingModal 驱动） -->
+    <div id="landing-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-house-flag"></i> 默认登入页面</h3>
+                <button onclick="closeLandingModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">设置你每次打开（或刷新）本站时默认显示的页面。设置只保存在本机，访客 / 管理者 / 站点所有者都可各自设置，互不影响。</p>
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">进入本站时默认显示：</label>
+                <select id="landing-select" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"></select>
+                <p class="text-[10px] text-slate-500 mt-1">默认「引导选择页」：先列出主界面与所有可进入的页面，再点进去。</p>
+            </div>
+            <div class="flex space-x-3 pt-2">
+                <button type="button" onclick="closeLandingModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" onclick="saveLandingFromModal()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Rank (段位) Management Modal (Admin Only) -->
     <div id="rank-manage-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
@@ -2631,6 +2651,12 @@
             if (canOpenPortal && currentView !== 'portal') pageBtns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
             if (asManager || !customPages.length) pageBtns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
             visibleTabs.forEach(p => pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
+            // 工作记录：站点级操作者可一键创建 / 打开内置「工作记录」页（记录工时与收入）。
+            if (isSiteOperator()) pageBtns.push(barBtn('openWorklog()', 'fa-motorcycle', '工作记录',
+                { active: currentView === WORKLOG_PAGE_ID, title: '记录每天出发 / 回家时间、收入与花费，自动汇总每月工时与收入' }));
+            // 默认登入页面：访客 / 管理者 / 站点所有者都可各自设置（存本机）。
+            pageBtns.push(barBtn('openLandingModal()', 'fa-house-flag', '默认登入页',
+                { title: '设置你每次打开 / 刷新本站时默认显示的页面（默认引导选择页；设置只存本机）' }));
             if (asManager && page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
 
             // —— 本页工具：仅管理者（含站点所有者 / 最高管理员）气泡；访客气泡不出现 ——
@@ -4758,24 +4784,51 @@
             }
         }
 
-        // 决定登入后默认显示的页面：站点所有者 / 最高管理员与访客一样先进入「引导选择页」
-        // （引导页里含主界面入口，一眼即可选页面）；普通管理者优先进入其被分配的页面；
-        // 访客先显示「引导选择页」（只列公开页面），没有可选页面时才回退主界面 / 默认首页。
+        // ===== 默认登入页面（访客 / 管理者 / 站点所有者各自可设，存在本机）=====
+        // 值为 '' = 引导选择页（默认）；'main' = 主界面；其余为自定义页面 id。按令牌主人分别记忆。
+        function landingPrefKey() { return 'coc-landing:' + (deviceToken || 'guest'); }
+        function loadLandingPref() {
+            try { return String(localStorage.getItem(landingPrefKey()) || ''); } catch (e) { return ''; }
+        }
+        function saveLandingPref(v) {
+            try { if (v) localStorage.setItem(landingPrefKey(), v); else localStorage.removeItem(landingPrefKey()); }
+            catch (e) { /* 隐私模式忽略 */ }
+        }
+        // 解析出实际要进入的视图：所设页面若已不可见（权限变化 / 被删）则回落引导选择页，避免登入到打不开的页面。
+        function landingPrefTarget() {
+            const pref = loadLandingPref();
+            if (pref === 'main') return 'main';
+            if (pref && pref !== 'portal' && customPages.some(p => p.id === pref)) return pref;
+            // '' / 'portal' / 失效页面：引导选择页（没有任何可选页面时回退主界面）。
+            return customPages.length ? 'portal' : 'main';
+        }
+        // 打开「默认登入页面」设置弹窗：列出当前身份可进入的所有页面（与引导页一致）。
+        function openLandingModal() {
+            const sel = document.getElementById('landing-select');
+            if (!sel) return;
+            const pages = isAdmin
+                ? customPages.slice()
+                : customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
+            const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
+            const saved = loadLandingPref();
+            const opts = [{ value: '', label: '引导选择页（默认）' }, { value: 'main', label: mainLabel }];
+            pages.forEach(p => opts.push({ value: p.id, label: p.title + (p.locked ? '（需密码）' : '') }));
+            sel.innerHTML = opts.map(o => `<option value="${escapeAttr(o.value)}"${o.value === saved ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
+            const modal = document.getElementById('landing-modal');
+            if (modal) modal.classList.remove('hidden');
+        }
+        function closeLandingModal() { const el = document.getElementById('landing-modal'); if (el) el.classList.add('hidden'); }
+        function saveLandingFromModal() {
+            const sel = document.getElementById('landing-select');
+            saveLandingPref(sel ? sel.value : '');
+            closeLandingModal();
+            switchView(landingPrefTarget());   // 立即按新设置切换，给即时反馈
+        }
+
+        // 决定登入后默认显示的页面：优先本机设置的「默认登入页面」；未设置时默认回到「引导选择页」
+        // （引导页里含主界面入口，一眼即可选页面），没有任何可选页面时才回退主界面。
         function applyInitialView() {
-            // 站点所有者 / 最高管理员：默认回到「引导选择页」（含主界面入口），与访客体验一致。
-            if (isSiteOperator()) {
-                if (customPages.length) { switchView('portal'); return; }
-                switchView('main');
-                return;
-            }
-            // 普通管理者：优先进入被分配的第一个页面。
-            if (isManager && managerPages.length) {
-                const first = customPages.find(p => p.id === managerPages[0]);
-                if (first) { switchView(first.id); return; }
-            }
-            if (customPages.some(p => p.access === 'public')) { switchView('portal'); return; }
-            if (defaultPageId && customPages.some(p => p.id === defaultPageId)) { switchView(defaultPageId); return; }
-            switchView('main');
+            switchView(landingPrefTarget());
         }
 
         // ===== 微信批量导入 =====
@@ -5332,6 +5385,8 @@
         }
 
         // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅站点所有者 =====
+        // 工作记录页：保留 id，前端据此渲染专用界面（每月工时 / 收入汇总 + 快捷录入）。
+        const WORKLOG_PAGE_ID = 'worklog';
         function currentPage() {
             if (currentView === 'main' || currentView === 'portal') return null;
             return customPages.find(p => p.id === currentView) || null;
@@ -5503,6 +5558,15 @@
             if (active && wrap.contains(active) &&
                 ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
             wrap.dataset.lockedPage = '';
+            // 工作记录页：渲染专用界面（每月工时 / 收入汇总 + 快捷录入 + 记录明细 + 防疲劳提示）。
+            if (page.id === WORKLOG_PAGE_ID) {
+                const wlContent = page.content
+                    ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
+                    : '';
+                wrap.innerHTML = `${wlContent}${renderWorklogPage(page)}`;
+                paintSyncBadge(document.getElementById('page-sync-badge'));
+                return;
+            }
             // 本页筛选栏：按本页段位筛选部落 + 统计 + 我的专属认证符号（与主页面功能区对齐，各页独立）。
             const filterBar = renderPageFilterBar(page);
             // 本页部落报名（含报名名单）：只属于本页，绝不涉及主页面或其他页面。
@@ -5546,6 +5610,210 @@
             if (showLibrary) loadPageLibrary(page.id);
             // 重绘后立即恢复本页同步徽标（刷新按钮旁的实时同步时间）。
             paintSyncBadge(document.getElementById('page-sync-badge'));
+        }
+
+        // ===== 工作记录页：记录每天出发 / 回家时间、收入与花费，自动汇总每月工时与收入 =====
+        let worklogMonth = '';   // '' = 默认本月；'all' = 全部记录；'YYYY-MM' = 指定月份
+        function worklogCurrentMonthKey() {
+            const p = zonedParts(displayTz(), new Date());
+            return p.year + '-' + String(p.month).padStart(2, '0');
+        }
+        function worklogNum(v) {
+            const n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, ''));
+            return isFinite(n) ? n : 0;
+        }
+        // HH:MM -> 分钟；非法返回 null。
+        function worklogToMin(t) {
+            const m = /^(\d{1,2}):(\d{2})$/.exec(String(t == null ? '' : t).trim());
+            return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+        }
+        // 一段「出发 → 回家」的时长（小时）；跨零点自动 +24h；缺失返回 0。
+        function worklogSpanHours(start, end) {
+            const s = worklogToMin(start), e = worklogToMin(end);
+            if (s == null || e == null) return 0;
+            let d = e - s;
+            if (d < 0) d += 1440;
+            return d / 60;
+        }
+        // 一天的总工时（早班 + 晚班可选）。
+        function worklogRecordHours(d) {
+            return worklogSpanHours(d.start, d.end) + worklogSpanHours(d.start2, d.end2);
+        }
+        function worklogFmtHours(h) {
+            const total = Math.round((h || 0) * 60);
+            const hh = Math.floor(total / 60), mm = total % 60;
+            return hh + ' 小时' + (mm ? ' ' + mm + ' 分' : '');
+        }
+        // 月度目标（本机记忆，默认 RM1,700）。
+        function worklogTargetKey() { return 'coc-worklog-target:' + (deviceToken || 'guest'); }
+        function loadWorklogTarget() {
+            try {
+                const v = parseFloat(localStorage.getItem(worklogTargetKey()));
+                return isFinite(v) && v > 0 ? v : 1700;
+            } catch (e) { return 1700; }
+        }
+        function saveWorklogTarget(v) { try { localStorage.setItem(worklogTargetKey(), String(v)); } catch (e) { /* 隐私模式忽略 */ } }
+        function worklogSetMonth(v) { worklogMonth = v || ''; renderCustomPage(); }
+        function worklogSetTarget(v) { const n = worklogNum(v); if (n > 0) saveWorklogTarget(n); renderCustomPage(); }
+
+        // 汇总卡：所选月份的出勤天数 / 工时 / 收入 / 花费 / 净收入 / 时薪 + 目标进度。
+        function renderWorklogSummary(page, items) {
+            const month = worklogMonth || worklogCurrentMonthKey();
+            const rows = items.filter(it => month === 'all' || String((it.data || {}).date || '').startsWith(month));
+            let hours = 0, income = 0, expense = 0;
+            const daySet = new Set();
+            rows.forEach(it => {
+                const d = it.data || {};
+                hours += worklogRecordHours(d);
+                income += worklogNum(d.income);
+                expense += worklogNum(d.fuel) + worklogNum(d.upkeep) + worklogNum(d.other);
+                if (d.date) daySet.add(String(d.date));
+            });
+            const net = income - expense;
+            const netHour = hours > 0 ? net / hours : 0;
+            const target = loadWorklogTarget();
+            const pct = target > 0 ? Math.min(100, (income / target) * 100) : 0;
+            const reached = income >= target;
+            const stat = (label, value, cls) => `<div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5">
+                    <div class="text-[11px] text-slate-400">${label}</div>
+                    <div class="text-base font-bold ${cls || 'text-slate-100'} font-mono">${value}</div>
+                </div>`;
+            const monthLabel = month === 'all' ? '全部记录' : month;
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-chart-column"></i> 每月汇总</h3>
+                        <div class="flex items-center gap-2">
+                            <input type="month" value="${month === 'all' ? '' : escapeAttr(month)}" onchange="worklogSetMonth(this.value || '${worklogCurrentMonthKey()}')" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-500">
+                            <button onclick="worklogSetMonth('all')" class="${month === 'all' ? 'bg-amber-500 text-slate-900' : 'bg-slate-700 text-slate-200'} hover:opacity-90 px-2.5 py-1 rounded-lg text-xs transition">全部</button>
+                            <button onclick="worklogSetMonth('')" class="${month !== 'all' ? 'bg-amber-500 text-slate-900' : 'bg-slate-700 text-slate-200'} hover:opacity-90 px-2.5 py-1 rounded-lg text-xs transition">本月</button>
+                        </div>
+                    </div>
+                    <div class="text-[11px] text-slate-400">统计区间：<strong class="text-slate-200">${escapeHtml(monthLabel)}</strong> · 共 ${rows.length} 条记录</div>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        ${stat('出勤天数', daySet.size + ' 天')}
+                        ${stat('总工时', worklogFmtHours(hours))}
+                        ${stat('毛收入', 'RM ' + income.toFixed(2), 'text-amber-300')}
+                        ${stat('总花费', 'RM ' + expense.toFixed(2), 'text-rose-300')}
+                        ${stat('净收入', 'RM ' + net.toFixed(2), net >= 0 ? 'text-emerald-300' : 'text-rose-300')}
+                        ${stat('净时薪', 'RM ' + netHour.toFixed(2) + ' / 时', 'text-sky-300')}
+                    </div>
+                    <div class="space-y-1.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span class="text-slate-300">目标（毛收入）：RM
+                                <input type="number" min="0" step="10" value="${target}" onchange="worklogSetTarget(this.value)" class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-500">
+                            </span>
+                            <span class="${reached ? 'text-emerald-300' : 'text-amber-300'} font-bold">${pct.toFixed(0)}%（${reached ? '已达标' : '还差 RM ' + (target - income).toFixed(2)}）</span>
+                        </div>
+                        <div class="h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                            <div class="h-full ${reached ? 'bg-emerald-500' : 'bg-amber-500'}" style="width:${pct.toFixed(1)}%"></div>
+                        </div>
+                        <div class="text-[10px] text-slate-500">工时会按「早班 + 晚班」两段自动折算（跨零点按次日计算）。</div>
+                    </div>
+                </div>`;
+        }
+
+        // 记录明细：按日期倒序列出所选区间内的记录，含逐条工时 / 收入 / 花费 / 净额。
+        function renderWorklogRecords(page, items, canManage, month) {
+            if (!items.length) {
+                return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-6 shadow text-center text-xs text-slate-500">该区间暂无记录，先在上面录入一条吧。</div>`;
+            }
+            const rows = items.map(item => {
+                const d = item.data || {};
+                const mine = !!item.mine;
+                const canEdit = canManage || mine;
+                const hours = worklogRecordHours(d);
+                const income = worklogNum(d.income);
+                const expense = worklogNum(d.fuel) + worklogNum(d.upkeep) + worklogNum(d.other);
+                const net = income - expense;
+                const seg = (s, e) => (s || e) ? `${escapeHtml(s || '—')} → ${escapeHtml(e || '—')}` : '';
+                const spans = [seg(d.start, d.end), seg(d.start2, d.end2)].filter(Boolean).join(' ｜ ');
+                const actions = canEdit ? `<div class="flex items-center gap-2 shrink-0">
+                        <button onclick="startEditPageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 rounded transition" title="修改"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="deletePageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>` : '';
+                return `<div class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3 space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="space-y-1 min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                    <span class="font-bold text-amber-300"><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(d.date || '未填日期')}</span>
+                                    ${spans ? `<span class="text-slate-300">${spans}</span>` : ''}
+                                    <span class="text-sky-300">工时 ${worklogFmtHours(hours)}</span>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                    <span class="text-amber-200">收入 RM ${income.toFixed(2)}</span>
+                                    <span class="text-rose-200">花费 RM ${expense.toFixed(2)}</span>
+                                    <span class="${net >= 0 ? 'text-emerald-300' : 'text-rose-300'} font-semibold">净 RM ${net.toFixed(2)}</span>
+                                </div>
+                                ${d.note ? `<div class="text-[11px] text-slate-400 break-all">备注：${escapeHtml(d.note)}</div>` : ''}
+                            </div>
+                            ${actions}
+                        </div>
+                        <div class="text-[10px] text-slate-500">${escapeHtml(item.createdAt || '')}${mine ? ' · 我的记录' : ''}</div>
+                    </div>`;
+            }).join('');
+            return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-table-list text-amber-400"></i> 记录明细 <span class="text-[11px] text-slate-400 font-normal">（${month === 'all' ? '全部' : escapeHtml(month)}）</span></h3>
+                    <div class="space-y-2">${rows}</div>
+                </div>`;
+        }
+
+        // 骑行防疲劳与恢复提示（可折叠）。
+        function renderWorklogTips() {
+            return `<details class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-xs text-slate-300">
+                <summary class="cursor-pointer text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-heart-pulse"></i> 骑行防疲劳与恢复提示（点开查看）</summary>
+                <ul class="mt-3 space-y-2 list-disc pl-5 leading-relaxed">
+                    <li><strong>85 分钟法则</strong>：连续骑行约 1 小时 25 分钟后，手臂 / 肩颈 / 下背会进入明显疲劳期。每接单约 90 分钟，趁等餐或停在阴凉处下车、摘头盔站立 5～10 分钟，做扩胸 / 转腰拉伸。</li>
+                    <li><strong>避开高温</strong>：中午体感常达 36～38°C，尽量把主力时段放在清晨与傍晚，中午回家避暑。</li>
+                    <li><strong>补水</strong>：每小时喝几口白开水，别等口渴，也少喝高糖冰饮（血糖骤升骤降更易犯困）。</li>
+                    <li><strong>午睡</strong>：午饭后 13:30–15:00 之间安排 45～60 分钟小睡，能清空上午累积的神经疲劳；午饭七分饱。</li>
+                    <li><strong>危险信号</strong>：频繁打哈欠、转弯路线变宽、换挡生硬、盯着前车尾灯发呆 —— 说明接近「微睡眠」，立即下线回家。</li>
+                    <li><strong>睡眠底线</strong>：夜间保证 7.5～8 小时连续睡眠；长期不足 6 小时，反应速度等同酒驾。</li>
+                    <li><strong>保障</strong>：留意 PERKESO 自雇人士社险（SESSS）是否在有效期内，每天在路上跑几小时，有保障更安心。</li>
+                </ul>
+            </details>`;
+        }
+
+        // 工作记录页主体：汇总卡 + 录入表单 + 记录明细 + 防疲劳提示。
+        function renderWorklogPage(page) {
+            const items = page.items || [];
+            const canSubmit = !!page.canSubmit;
+            const canManage = !!page.canEditItems;
+            const fields = page.fields || [];
+            const editing = pageFormEditId ? items.find(it => it.id === pageFormEditId) : null;
+            if (pageFormEditId && !editing) pageFormEditId = null;
+            const editData = editing ? (editing.data || {}) : {};
+            const controls = fields.map(f => renderPageFormField(f, editData[f.key]));
+            const formCard = `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-motorcycle"></i> ${editing ? '修改这条记录' : '录入今天的工作'}</h3>
+                        ${canSubmit ? '' : '<span class="text-[11px] text-slate-400">只读（无填报权限）</span>'}
+                    </div>
+                    ${fields.length ? `<div id="page-form-fields" class="grid grid-cols-1 md:grid-cols-2 gap-3">${controls.join('')}</div>` : '<p class="text-xs text-slate-400">本页暂未配置字段。</p>'}
+                    ${canSubmit ? `<div class="flex flex-wrap items-center gap-3 pt-1">
+                        <button onclick="submitPageItem('${escapeQuotes(page.id)}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-5 py-2.5 rounded-xl text-sm shadow transition"><i class="fa-solid fa-paper-plane mr-1"></i>${editing ? '保存修改' : '提交记录'}</button>
+                        ${editing ? `<button onclick="cancelEditPageItem()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2.5 rounded-xl text-sm transition">取消编辑</button>` : ''}
+                        <span class="text-[11px] text-slate-400">时间填 HH:MM；只填一段也可以，工时按「出发 → 回家」自动折算。</span>
+                    </div>` : ''}
+                </div>`;
+            const month = worklogMonth || worklogCurrentMonthKey();
+            const listItems = month === 'all' ? items.slice() : items.filter(it => String((it.data || {}).date || '').startsWith(month));
+            listItems.sort((a, b) => String((b.data || {}).date || '').localeCompare(String((a.data || {}).date || '')));
+            return `${renderWorklogSummary(page, items)}${formCard}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogTips()}`;
+        }
+
+        // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。
+        async function openWorklog() {
+            if (customPages.some(p => p.id === WORKLOG_PAGE_ID)) { switchView(WORKLOG_PAGE_ID); return; }
+            try {
+                await api('/api/worklog/ensure', { method: 'POST', auth: true });
+                await fetchState(true);
+                if (customPages.some(p => p.id === WORKLOG_PAGE_ID)) switchView(WORKLOG_PAGE_ID);
+                else alert('创建失败：未能创建「工作记录」页，请稍后再试。');
+            } catch (e) {
+                alert('创建失败：' + (e.message || e));
+            }
         }
 
         // 本页筛选栏：段位筛选（用本页独立段位库）+ 统计 + 我的专属认证符号。
@@ -5683,7 +5951,7 @@
                 const opts = (f.options || []).map(o => `<label class="inline-flex items-center gap-1.5 text-sm text-slate-200 mr-4 mb-1"><input type="checkbox" data-pf-key="${key}" data-pf-type="multiselect" value="${escapeAttr(o)}" class="accent-amber-500"${set.includes(o) ? ' checked' : ''}>${escapeHtml(o)}</label>`).join('');
                 return `<div class="block md:col-span-2">${label}<div class="flex flex-wrap">${opts}</div></div>`;
             }
-            const inputType = f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text';
+            const inputType = f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'time' ? 'time' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text';
             return `<label class="block">${label}<input type="${inputType}" data-pf-key="${key}" data-pf-type="${escapeAttr(f.type)}" value="${escapeAttr(v)}" class="${PAGE_FORM_INPUT}"></label>`;
         }
 
@@ -6159,6 +6427,7 @@
                         <option value="textarea">多行文本</option>
                         <option value="number">数字</option>
                         <option value="date">日期</option>
+                        <option value="time">时间</option>
                         <option value="email">邮箱</option>
                         <option value="url">网址</option>
                         <option value="checkbox">勾选（是/否）</option>
@@ -6187,7 +6456,7 @@
         function collectPageFieldRows(containerId) {
             const box = document.getElementById(containerId);
             if (!box) return [];
-            const validTypes = ['text', 'textarea', 'number', 'select', 'date', 'checkbox', 'radio', 'multiselect', 'email', 'url'];
+            const validTypes = ['text', 'textarea', 'number', 'select', 'date', 'time', 'checkbox', 'radio', 'multiselect', 'email', 'url'];
             const out = [];
             box.querySelectorAll('.paf-row').forEach(row => {
                 const label = (row.querySelector('.paf-label').value || '').trim();
