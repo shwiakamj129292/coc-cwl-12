@@ -24,7 +24,7 @@
   | 方法 & 路径 | 鉴权 | 说明 |
   | --- | --- | --- |
   | `POST /api/report/sync` | 请求头 `x-report-token`（`#R-`，不要求登录） | 一次上报**整库快照**，服务端与上次对比 |
-  | `GET /api/report/games` | 管理员（含全部页面） | 查询参数 `device` / `installed=1` / `q=` |
+  | `GET /api/report/games` | 管理员 | 查询参数 `device` / `installed=1` / `q=` |
   | `GET /api/report/events` | 同上 | 查询参数 `limit`（≤500） |
   | `GET /api/admin/report-devices` | 同上 | 设备列表（含 `gameCount` / `installedCount`） |
   | `POST /api/admin/report-devices` | 同上 | 建设备，body `{"name":"我的手机"}`，返回含 `token` |

@@ -1711,7 +1711,7 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   assert.match(created.tag, /^#MGR-/, "管理员应有特别标签");
 
   let list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
-  // 内置「内置账号」始终存在，且排在列表最前。
+  // 内置账号始终存在，且排在列表最前。
   assert.equal(list.managers.length, 2);
   assert.equal(list.managers[0].builtin, true);
   assert.equal(list.managers[0].pageIds.includes("*"), true);
@@ -1776,34 +1776,34 @@ test("managers: admin creates/login, page-scoped permissions, and ban revokes ac
   assert.equal(list.managers.find(m => m.id === created.id).disabled, false);
 });
 
-test("super manager: built-in, all-pages scope, cannot delete/ban, and can manage the main interface", async () => {
+test("built-in manager: all-pages scope, cannot delete/ban, and can manage the main interface", async () => {
   const { onRequest } = await import(workerUrl);
-  const env = { DB: new TestD1(), ADMIN_PASSWORD: "super-manager-admin" };
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "builtin-manager-admin" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
-  // 打开「管理员管理」后，内置内置账号自动出现并排在首位。
+  // 打开「管理员管理」后，内置账号自动出现并排在首位。
   const list = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
-  assert.equal(list.managers.length, 1, "初始只有内置内置账号");
-  const superRow = list.managers.find(m => m.builtin);
-  assert.ok(superRow, "应内置一名内置账号");
-  assert.equal(superRow.id, "mgr_super");
-  assert.equal(superRow.name, "管理员");
-  assert.deepEqual(superRow.pageIds, ["*"], "内置账号固定拥有全部页面");
-  assert.equal(superRow.disabled, false);
+  assert.equal(list.managers.length, 1, "初始只有内置账号");
+  const builtinRow = list.managers.find(m => m.builtin);
+  assert.ok(builtinRow, "应内置一名内置账号");
+  assert.equal(builtinRow.id, "mgr_builtin");
+  assert.equal(builtinRow.name, "管理员");
+  assert.deepEqual(builtinRow.pageIds, ["*"], "内置账号固定拥有全部页面");
+  assert.equal(builtinRow.disabled, false);
 
   // 不可删除。
-  assert.equal((await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+  assert.equal((await runApi(onRequest, env, `/api/admin/managers/${builtinRow.id}`, {
     method: "DELETE", headers: adminHeaders
   })).status, 400);
   // 封禁请求被忽略：仍处于启用状态。
-  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+  await runApi(onRequest, env, `/api/admin/managers/${builtinRow.id}`, {
     method: "PUT", headers: adminHeaders, body: JSON.stringify({ disabled: true })
   });
   const afterBan = await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders }));
   assert.equal(afterBan.managers.find(m => m.builtin).disabled, false, "内置账号不可被封禁");
 
   // 权限可勾选。
-  assert.equal((await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+  assert.equal((await runApi(onRequest, env, `/api/admin/managers/${builtinRow.id}`, {
     method: "PUT", headers: adminHeaders, body: JSON.stringify({ permissions: ["view"] })
   })).status, 200);
   let builtinPerms = (await readJson(await runApi(onRequest, env, "/api/admin/managers", { headers: adminHeaders })))
@@ -1811,76 +1811,76 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
   assert.deepEqual(builtinPerms, ["view"]);
 
   // 恢复全部权限并设置密码后，内置账号可登入。
-  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+  await runApi(onRequest, env, `/api/admin/managers/${builtinRow.id}`, {
     method: "PUT", headers: adminHeaders,
-    body: JSON.stringify({ permissions: ["view", "manage_items", "submit", "manage_clans", "manage_ranks"], password: "super-pass-123" })
+    body: JSON.stringify({ permissions: ["view", "manage_items", "submit", "manage_clans", "manage_ranks"], password: "builtin-pass-123" })
   });
   const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username: "管理员", password: "super-pass-123" })
+    body: JSON.stringify({ username: "管理员", password: "builtin-pass-123" })
   }));
   assert.ok(login.managerToken);
   assert.deepEqual(login.manager.pageIds, ["*"], "内置账号登入后拥有全部页面");
-  const superHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+  const allPagesHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
 
   // 可管理主界面：新增一个主界面部落（默认归属主页面）。
   const clanRes = await runApi(onRequest, env, "/api/clans", {
-    method: "POST", headers: superHeaders,
+    method: "POST", headers: allPagesHeaders,
     body: JSON.stringify({
-      name: "内置账号部落", tag: "#SPR", rank: "传奇", category: "主力",
+      name: "内置账号部落", tag: "#BLT", rank: "传奇", category: "主力",
       capacity: 15, time: "每晚", requirement: "无"
     })
   });
   assert.equal(clanRes.status, 200);
   const clan = await readJson(clanRes);
-  const state = await readJson(await runApi(onRequest, env, "/api/state", { headers: superHeaders }));
+  const state = await readJson(await runApi(onRequest, env, "/api/state", { headers: allPagesHeaders }));
   assert.ok(state.clans.some(c => c.id === clan.id), "内置账号应能在主界面新增部落");
 
   // 可代他人报名到主界面部落。
   assert.equal((await runApi(onRequest, env, "/api/signup", {
-    method: "POST", headers: superHeaders,
-    body: JSON.stringify({ clanId: "xiyang", name: "超管代报名", role: "main", th: "19本" })
+    method: "POST", headers: allPagesHeaders,
+    body: JSON.stringify({ clanId: "xiyang", name: "内置账号代报名", role: "main", th: "19本" })
   })).status, 200);
 
-  // 站点级设置与站点级管理接口对内置账号全部放行。
+  // 全站设置与全站管理接口对内置账号全部放行。
   assert.equal((await runApi(onRequest, env, "/api/settings", {
-    method: "PUT", headers: superHeaders, body: JSON.stringify({ timezone: "Asia/Tokyo" })
-  })).status, 200, "内置账号可改站点级设置（含站点时区）");
+    method: "PUT", headers: allPagesHeaders, body: JSON.stringify({ timezone: "Asia/Tokyo" })
+  })).status, 200, "内置账号可改全站设置（含站点时区）");
   assert.equal((await runApi(onRequest, env, "/api/settings", {
-    method: "PUT", headers: superHeaders, body: JSON.stringify({ mainModules: { league: true } })
+    method: "PUT", headers: allPagesHeaders, body: JSON.stringify({ mainModules: { league: true } })
   })).status, 200, "内置账号可切换主界面功能模块");
   assert.equal((await runApi(onRequest, env, "/api/ranks", {
-    method: "PUT", headers: superHeaders, body: JSON.stringify({ rankOptions: [{ value: "传奇", label: "传奇", color: "sky" }] })
+    method: "PUT", headers: allPagesHeaders, body: JSON.stringify({ rankOptions: [{ value: "传奇", label: "传奇", color: "sky" }] })
   })).status, 200, "内置账号可维护全局段位库");
-  // 内置账号的站点级能力不依赖「权限勾选」：即便只勾了 view，仍可维护段位库与主界面设置。
-  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+  // 内置账号的全站能力不依赖「权限勾选」：即便只勾了 view，仍可维护段位库与主界面设置。
+  await runApi(onRequest, env, `/api/admin/managers/${builtinRow.id}`, {
     method: "PUT", headers: adminHeaders, body: JSON.stringify({ permissions: ["view"] })
   });
   assert.equal((await runApi(onRequest, env, "/api/ranks", {
-    method: "PUT", headers: superHeaders, body: JSON.stringify({ rankOptions: [{ value: "传奇", label: "传奇", color: "sky" }] })
-  })).status, 200, "内置账号的站点级能力不依赖权限勾选");
+    method: "PUT", headers: allPagesHeaders, body: JSON.stringify({ rankOptions: [{ value: "传奇", label: "传奇", color: "sky" }] })
+  })).status, 200, "内置账号的全站能力不依赖权限勾选");
   assert.equal((await runApi(onRequest, env, "/api/settings", {
-    method: "PUT", headers: superHeaders, body: JSON.stringify({ timezone: "Asia/Shanghai" })
-  })).status, 200, "内置账号即使只勾 view 也能改站点级设置");
+    method: "PUT", headers: allPagesHeaders, body: JSON.stringify({ timezone: "Asia/Shanghai" })
+  })).status, 200, "内置账号即使只勾 view 也能改全站设置");
   // 恢复全部权限，供后续断言使用。
-  await runApi(onRequest, env, `/api/admin/managers/${superRow.id}`, {
+  await runApi(onRequest, env, `/api/admin/managers/${builtinRow.id}`, {
     method: "PUT", headers: adminHeaders,
     body: JSON.stringify({ permissions: ["view", "manage_items", "submit", "manage_clans", "manage_ranks"] })
   });
-  assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: superHeaders })).status, 200, "内置账号可进入管理员管理");
-  assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: superHeaders })).status, 200);
-  assert.equal((await runApi(onRequest, env, "/api/admin/storage/prune", { method: "POST", headers: superHeaders })).status, 200);
-  assert.equal((await runApi(onRequest, env, "/api/admin/login-records", { headers: superHeaders })).status, 200);
-  assert.equal((await runApi(onRequest, env, "/api/admin/diagnose", { headers: superHeaders })).status, 200);
-  assert.equal((await runApi(onRequest, env, "/api/logs", { headers: superHeaders })).status, 200);
-  assert.equal((await runApi(onRequest, env, "/api/archives", { headers: superHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: allPagesHeaders })).status, 200, "内置账号可进入管理员管理");
+  assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: allPagesHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/admin/storage/prune", { method: "POST", headers: allPagesHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/admin/login-records", { headers: allPagesHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/admin/diagnose", { headers: allPagesHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/logs", { headers: allPagesHeaders })).status, 200);
+  assert.equal((await runApi(onRequest, env, "/api/archives", { headers: allPagesHeaders })).status, 200);
 
-  // 管理员身份凭证（修改登录密码）仍仅限真正的管理员：内置账号不可改。
+  // 管理员登录密码（站点凭证）仍仅限站点凭证本人可改：内置账号不可改。
   assert.equal((await runApi(onRequest, env, "/api/admin/password", {
-    method: "PUT", headers: superHeaders, body: JSON.stringify({ oldPassword: "super-manager-admin", newPassword: "whatever-12345" })
+    method: "PUT", headers: allPagesHeaders, body: JSON.stringify({ oldPassword: "builtin-manager-admin", newPassword: "whatever-12345" })
   })).status, 403, "内置账号不能修改管理员登录密码");
 
-  // 普通（非最高）管理员不受影响：站点级接口仍被拒绝。
+  // 被分配页面的普通管理员不受影响：全站接口仍被拒绝。
   const plain = await readJson(await runApi(onRequest, env, "/api/admin/managers", {
     method: "POST", headers: adminHeaders,
     body: JSON.stringify({ name: "普通管理", password: "plain-pass-123", pageIds: [], permissions: ["view", "manage_items", "manage_clans", "manage_ranks"] })
@@ -1892,7 +1892,7 @@ test("super manager: built-in, all-pages scope, cannot delete/ban, and can manag
   const plainHeaders = { authorization: `Bearer ${plainLogin.managerToken}`, "content-type": "application/json" };
   assert.equal((await runApi(onRequest, env, "/api/settings", {
     method: "PUT", headers: plainHeaders, body: JSON.stringify({ timezone: "Asia/Tokyo" })
-  })).status, 403, "普通管理员不能改站点级设置");
+  })).status, 403, "普通管理员不能改全站设置");
   assert.equal((await runApi(onRequest, env, "/api/admin/managers", { headers: plainHeaders })).status, 403);
   assert.equal((await runApi(onRequest, env, "/api/admin/storage", { headers: plainHeaders })).status, 403);
   assert.equal((await runApi(onRequest, env, "/api/logs", { headers: plainHeaders })).status, 403);
@@ -2451,7 +2451,7 @@ test("设备上报：令牌创建、整库同步、安装/卸载事件与权限�
   }))).adminToken;
   const adminHeaders = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
 
-  // 未登录 / 非站点级身份不能读取或管理设备。
+  // 未登录 / 非全站身份不能读取或管理设备。
   assert.equal((await runApi(onRequest, env, "/api/report/games")).status, 403);
   assert.equal((await runApi(onRequest, env, "/api/admin/report-devices", { headers: { authorization: "Bearer nope" } })).status, 403);
   assert.equal((await runApi(onRequest, env, "/api/admin/report-devices", {
@@ -2996,7 +2996,7 @@ test("网站端自动补全封面：多源择优，且不覆盖手机上报的�
   }
 });
 
-test("签名密钥保险箱：仅站点级身份可读写、加密存放、可清除", async () => {
+test("签名密钥保险箱：仅全站身份可读写、加密存放、可清除", async () => {
   const { onRequest } = await import(workerUrl);
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "vault-admin-password" };
 
