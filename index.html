@@ -5405,15 +5405,18 @@
                 return;
             }
             const title = String((systemMeta && systemMeta.mainTitle) || '').trim() || '游戏记录 · 多端同步 · 报名系统';
-            // 主界面入口：引导页始终保留一张「主界面」卡片，任何人（含站点所有者）都能从这里回到主页面。
+            // 主界面入口：把主界面也当作「一般页面」列进引导页，样式与普通页面卡片一致，
+            // 任何人（含站点所有者）都能从这里进入主页面。
+            const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
+            const mainCount = clansForPage('main').reduce((s, c) => s + (c.players || []).length + (c.subs || []).length, 0);
             const mainCard = `<button onclick="switchView('main')" class="w-full text-left bg-slate-800/90 border border-slate-700 hover:border-amber-500/70 hover:bg-slate-800 rounded-2xl p-5 shadow transition flex items-center gap-4">
                     <span class="text-2xl w-10 text-center shrink-0"><i class="fa-solid fa-house text-amber-400"></i></span>
                     <span class="min-w-0 flex-1">
                         <span class="flex items-center gap-2 flex-wrap">
-                            <span class="text-base font-bold text-white truncate">主界面</span>
+                            <span class="text-base font-bold text-white truncate">${escapeHtml(mainLabel)}</span>
                             <span class="text-[10px] px-2 py-0.5 rounded-full border bg-sky-500/20 text-sky-300 border-sky-500/40">主页面</span>
                         </span>
-                        <span class="block text-[11px] text-slate-400 mt-1">联赛报名主页面</span>
+                        <span class="block text-[11px] text-slate-400 mt-1">${mainCount} 条已报名记录</span>
                     </span>
                     <i class="fa-solid fa-arrow-right text-amber-400 shrink-0"></i>
                 </button>`;
