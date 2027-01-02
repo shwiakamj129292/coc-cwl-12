@@ -5769,6 +5769,57 @@
             renderCustomPage();
         }
 
+        // ---- 大件购买目标（电脑 / 摩托车等，本机记忆）----
+        function worklogLoadPurchases() {
+            const arr = worklogLoadJson('purchases', []);
+            return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
+        }
+        function worklogSavePurchases(arr) { worklogSaveJson('purchases', (arr || []).slice(-500)); }
+        function worklogAddPurchase() {
+            const nameEl = document.getElementById('wl-buy-name');
+            const targetEl = document.getElementById('wl-buy-target');
+            const savedEl = document.getElementById('wl-buy-saved');
+            const noteEl = document.getElementById('wl-buy-note');
+            const name = String((nameEl && nameEl.value) || '').trim();
+            const target = worklogNum(targetEl && targetEl.value);
+            if (!name) { alert('请输入要买的东西（例如：电脑 / 摩托车）'); if (nameEl) nameEl.focus(); return; }
+            if (!(target > 0)) { alert('请输入大于 0 的目标金额'); if (targetEl) targetEl.focus(); return; }
+            const list = worklogLoadPurchases();
+            list.push({
+                id: 'wp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                name: name.slice(0, 30),
+                target,
+                saved: Math.max(0, worklogNum(savedEl && savedEl.value)),
+                note: String((noteEl && noteEl.value) || '').slice(0, 100)
+            });
+            worklogSavePurchases(list);
+            renderCustomPage();
+        }
+        function worklogDeletePurchase(id) {
+            worklogSavePurchases(worklogLoadPurchases().filter(e => e.id !== id));
+            renderCustomPage();
+        }
+        function worklogSetPurchaseSaved(id, value) {
+            const list = worklogLoadPurchases();
+            const it = list.find(e => e.id === id);
+            if (it) { it.saved = Math.max(0, worklogNum(value)); worklogSavePurchases(list); }
+            renderCustomPage();
+        }
+        // 近 90 天日均净储蓄 → 月均净储蓄（收入 − 工作花费 − 手动开销），用于估算大件目标达成时间。
+        function worklogMonthlySaveRate(items) {
+            const today = worklogTodayKey();
+            const cutoff = worklogKeyMinusDays(today, 89);
+            const inWin = (ds) => { const s = String(ds || ''); return s && s >= cutoff && s <= today; };
+            let net = 0;
+            (items || []).forEach(it => {
+                const d = it.data || {};
+                if (!inWin(d.date)) return;
+                net += worklogNum(d.income) - worklogNum(d.fuel) - worklogNum(d.upkeep) - worklogNum(d.other);
+            });
+            worklogLoadExpenses().forEach(e => { if (inWin(e.date)) net -= worklogNum(e.amount); });
+            return net / 3; // 90 天 ≈ 3 个月
+        }
+
         // ---- 健康档案（身高 / 体重 → BMI）----
         function worklogLoadBody() {
             const b = worklogLoadJson('body', {});
@@ -5935,6 +5986,93 @@
                         <div class="space-y-1.5">${detail || '<div class="text-[11px] text-slate-500">暂无明细。</div>'}</div>
                     </div>
                 </div>`;
+        }
+
+        // 大件购买目标：记录想买的东西与金额，按近 90 天净储蓄率估算「多久能买到」，并给出不伤身体的存钱建议。
+        function renderWorklogPurchaseGoals(page, items) {
+            const goals = worklogLoadPurchases();
+            const monthlyRate = worklogMonthlySaveRate(items);
+            const fmtMoney = (v) => 'RM ' + worklogNum(v).toFixed(2);
+            const monthOf = (months) => {
+                const days = Math.round(months * 30.44);
+                const parts = worklogTodayKey().split('-').map(Number);
+                const t = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]) + days * 86400000);
+                return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0');
+            };
+            const rows = goals.map(g => {
+                const target = worklogNum(g.target), saved = Math.max(0, worklogNum(g.saved));
+                const remaining = Math.max(0, target - saved);
+                const pct = target > 0 ? Math.max(0, Math.min(100, (saved / target) * 100)) : 0;
+                const done = remaining <= 0;
+                const months = done ? 0 : (monthlyRate > 0 ? remaining / monthlyRate : Infinity);
+                let eta;
+                if (done) eta = '<span class="text-emerald-300 font-bold">已存够，可以买啦</span>';
+                else if (!isFinite(months)) eta = '<span class="text-rose-300">按当前收支还存不下钱，先想办法提高净收入或减少开销。</span>';
+                else eta = `还需 <strong class="text-amber-300">${fmtMoney(remaining)}</strong> · 约 <strong class="text-amber-300">${months < 1 ? '&lt;1' : months.toFixed(1)} 个月</strong>（≈ ${monthOf(months)}）`;
+                return `<div class="bg-slate-900/60 border ${done ? 'border-emerald-500/40' : 'border-slate-700/70'} rounded-xl p-3 space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span class="font-bold text-slate-100 text-sm"><i class="fa-solid fa-cart-shopping text-sky-300 mr-1"></i>${escapeHtml(g.name)}</span>
+                                    <span class="text-[11px] text-slate-400">目标 ${fmtMoney(target)}</span>
+                                </div>
+                                ${g.note ? `<div class="text-[11px] text-slate-400 break-all mt-0.5">${escapeHtml(g.note)}</div>` : ''}
+                            </div>
+                            <button onclick="worklogDeletePurchase('${escapeQuotes(g.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition shrink-0" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                        <div class="h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                            <div class="h-full ${done ? 'bg-emerald-500' : 'bg-sky-500'}" style="width:${pct.toFixed(1)}%"></div>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <label class="text-slate-400">已存 RM
+                                <input type="number" min="0" step="10" value="${saved}" onchange="worklogSetPurchaseSaved('${escapeQuotes(g.id)}', this.value)" class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-sky-500">
+                                <span class="text-slate-500">（${pct.toFixed(0)}%）</span>
+                            </label>
+                            <span class="text-slate-300">${eta}</span>
+                        </div>
+                    </div>`;
+            }).join('') || '<div class="text-[11px] text-slate-500">还没有目标，先添加一个想买的大件吧。</div>';
+            const rateCls = monthlyRate > 0 ? 'text-emerald-300' : 'text-rose-300';
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <h3 class="text-sm font-bold text-sky-300 flex items-center gap-2"><i class="fa-solid fa-bullseye"></i> 大件购买目标 <span class="text-[11px] text-slate-400 font-normal">（电脑 / 摩托车等都行）</span></h3>
+                    <div class="text-[11px] text-slate-400">按近 90 天净储蓄（收入 − 全部开销）估算达成时间 · 当前月均可存 <strong class="${rateCls}">${fmtMoney(monthlyRate)}</strong></div>
+                    <div class="space-y-2">${rows}</div>
+                    <div class="border-t border-slate-700/70 pt-3 space-y-2">
+                        <div class="text-xs font-semibold text-slate-200">添加一个想买的目标</div>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            <input id="wl-buy-name" type="text" maxlength="30" placeholder="买什么（电脑 / 摩托车）" class="${PAGE_FORM_INPUT}">
+                            <input id="wl-buy-target" type="number" min="0" step="50" placeholder="目标金额 (RM)" class="${PAGE_FORM_INPUT}">
+                            <input id="wl-buy-saved" type="number" min="0" step="10" placeholder="已存 (RM，可选)" class="${PAGE_FORM_INPUT}">
+                            <input id="wl-buy-note" type="text" maxlength="100" placeholder="备注（可选）" class="${PAGE_FORM_INPUT}">
+                        </div>
+                        <button onclick="worklogAddPurchase()" class="bg-sky-500 hover:bg-sky-400 text-white font-bold px-4 py-2 rounded-xl text-sm shadow transition"><i class="fa-solid fa-plus mr-1"></i>添加目标</button>
+                    </div>
+                    ${renderWorklogPurchaseTips()}
+                </div>`;
+        }
+
+        // 存钱达成大件的专业建议（CFPB 50/30/20、AKPK / 国家银行应急金、EPF 等来源），强调「不伤身体」。
+        function renderWorklogPurchaseTips() {
+            return `<details class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-4 shadow text-xs text-slate-300">
+                <summary class="cursor-pointer text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-lightbulb"></i> 怎么存得快又不伤身体（点开看建议）</summary>
+                <ul class="mt-3 space-y-2 list-disc pl-5 leading-relaxed">
+                    <li><strong>先留应急金</strong>：先攒够 3～6 个月的生活开支（马来西亚国家银行 / AKPK 建议，EPF 甚至建议 6 个月薪资），再买大件；否则一次意外就得借钱、付高息。</li>
+                    <li><strong>50/30/20 分配</strong>：把到手收入分 50% 必需、30% 想要、20% 储蓄与还债（CFPB 理财「经验法则」）。大件从「想要的 30%」里出，别动必要的钱。</li>
+                    <li><strong>每月先存 10% 起</strong>：政府与理财机构建议每月至少存下收入的 10%，并「先存后花」——收入一到手先把要存的钱转走，剩下的再花。</li>
+                    <li><strong>靠效率而非拼时长</strong>：想快买到，优先挑高单价 / 顺路的单、优化路线与时段，而不是无限加班。WHO 与 ILO 指出每周工作 ≥55 小时会显著增加中风与心脏病风险，工时越长未必越划算。</li>
+                    <li><strong>别省在健康上</strong>：为了省钱不吃饭、不休息、熬夜接单，会拖垮身体、反而更花钱。保证每晚 ≥7 小时睡眠、按时吃饭、收工后拉伸放松。</li>
+                    <li><strong>算清分期成本</strong>：摩托车 / 电脑若用分期，比较总利息与手续费；利息太高时宁可多存一两个月再一次性买。</li>
+                    <li><strong>二手也可以</strong>：预算紧张时，成色好的二手 / 翻新机往往性价比更高，达成目标更快。</li>
+                </ul>
+                <div class="mt-3 pt-3 border-t border-slate-700/70 text-[10px] text-slate-500 leading-relaxed space-y-1">
+                    <div>参考来源（点击查看）：</div>
+                    <div><a href="https://files.consumerfinance.gov/f/201603_cfpb_rules-to-live-by_my-spending-rule-to-live-by.pdf" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">美国 CFPB：50/30/20 预算经验法则</a></div>
+                    <div><a href="https://www.akpk.org.my/" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">AKPK（马来西亚信贷咨询与债务管理机构）：理财与应急金</a></div>
+                    <div><a href="https://www.bnm.gov.my/" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">Bank Negara Malaysia（马来西亚国家银行）：财务健康</a></div>
+                    <div><a href="https://www.kwsp.gov.my/" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">EPF / KWSP：储蓄与退休充足性</a></div>
+                </div>
+            </details>`;
         }
 
         // 近 90 天工作数据 + 按你的真实效率预估「还需工作多少小时达成月度目标」。
@@ -6273,7 +6411,7 @@
             </details>`;
         }
 
-        // 工作记录页主体：汇总卡 + 目标冲刺 + 录入表单 + 储蓄 + 开销 + 健康/睡眠 + 记录明细 + 每日建议。
+        // 工作记录页主体：汇总卡 + 目标冲刺 + 录入表单 + 储蓄 + 开销 + 大件目标 + 健康/睡眠 + 记录明细 + 每日建议。
         function renderWorklogPage(page) {
             const items = page.items || [];
             const canSubmit = !!page.canSubmit;
@@ -6299,7 +6437,7 @@
             const month = worklogMonth || worklogCurrentMonthKey();
             const listItems = month === 'all' ? items.slice() : items.filter(it => String((it.data || {}).date || '').startsWith(month));
             listItems.sort((a, b) => String((b.data || {}).date || '').localeCompare(String((a.data || {}).date || '')));
-            return `${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogHealth()}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogDailyAdvice(items)}`;
+            return `${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogDailyAdvice(items)}`;
         }
 
         // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。
