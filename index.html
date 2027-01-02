@@ -1465,27 +1465,30 @@
     <!-- History & Identity Binding Audit Modal (Admin Only) -->
     <div id="history-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
-            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-user-secret"></i> <span data-t="history.title">认证号绑定与修改审计</span></h3>
-                <button onclick="closeHistoryModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            <div class="border-b border-slate-800 pb-3 space-y-0.5">
+                <div class="flex justify-between items-center">
+                    <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-database"></i> <span data-t="history.title">全站记录中心</span></h3>
+                    <button onclick="closeHistoryModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <p class="text-[11px] text-slate-500" data-t="history.desc">全站操作 / 报名 / 工作记录 / 登入一屏看全，按类别自动归档，可搜索、展开、复制、导出，用于核对与找回数据。</p>
             </div>
-            
+
             <!-- Tabs -->
             <div class="flex flex-wrap gap-2 border-b border-slate-800 pb-2">
-                <button id="tab-btn-bindings" onclick="switchAuditTab('bindings')" class="bg-amber-500 text-slate-900 font-bold text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-id-card-clip mr-1"></i> <span data-t="history.tab.bindings">多号绑定总览</span>
-                </button>
-                <button id="tab-btn-legacy" onclick="switchAuditTab('legacy')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-clock-rotate-left mr-1"></i> <span data-t="history.tab.legacy">旧设备码记录（迁移前）</span>
-                </button>
-                <button id="tab-btn-removed" onclick="switchAuditTab('removed')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-trash-can mr-1"></i> <span data-t="history.tab.removed">已删除报名记录</span>
-                </button>
-                <button id="tab-btn-logs" onclick="switchAuditTab('logs')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-list-ul mr-1"></i> <span data-t="history.tab.logs">全部修改流水日志</span>
+                <button id="tab-btn-logs" onclick="switchAuditTab('logs')" class="bg-amber-500 text-slate-900 font-bold text-xs px-3 py-1.5 rounded-lg transition">
+                    <i class="fa-solid fa-list-ul mr-1"></i> <span data-t="history.tab.logs">操作流水</span>
                 </button>
                 <button id="tab-btn-logins" onclick="switchAuditTab('logins')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-right-to-bracket mr-1"></i> <span data-t="history.tab.logins">登入情况记录</span>
+                    <i class="fa-solid fa-right-to-bracket mr-1"></i> <span data-t="history.tab.logins">登入记录</span>
+                </button>
+                <button id="tab-btn-bindings" onclick="switchAuditTab('bindings')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
+                    <i class="fa-solid fa-id-card-clip mr-1"></i> <span data-t="history.tab.bindings">绑定归档</span>
+                </button>
+                <button id="tab-btn-removed" onclick="switchAuditTab('removed')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
+                    <i class="fa-solid fa-trash-can mr-1"></i> <span data-t="history.tab.removed">回收站</span>
+                </button>
+                <button id="tab-btn-legacy" onclick="switchAuditTab('legacy')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
+                    <i class="fa-solid fa-clock-rotate-left mr-1"></i> <span data-t="history.tab.legacy">历史设备码</span>
                 </button>
             </div>
 
@@ -1902,10 +1905,19 @@
         let systemMeta = JSON.parse(JSON.stringify(defaultMeta));
         let clans = [];
         let logsData = [];
-        // 「全能审计」列表的筛选条件（关键词 / 类型）与展开状态：便于在全部操作记录里快速定位某条数据。
+        // 「全站记录中心」列表的筛选条件（关键词 / 类型 / 类别 / 分组）与展开状态：便于在全部操作记录里快速定位某条数据。
         let auditLogKeyword = '';
         let auditLogType = 'all';
+        let auditLogCategory = 'all';
+        let auditLogGroupByPage = false;
+        // 一次渲染的条数上限：记录可能上千条，先显示最近的一批，按需「显示更多」，保证打开不卡。
+        const AUDIT_LOG_PAGE = 120;
+        let auditLogLimit = AUDIT_LOG_PAGE;
         const auditLogExpanded = new Set();
+        // 登入记录：按用户（设备令牌 / 管理员 / IP）分组后，记录「哪些分组被点开看全部」，默认只展开最近的分组。
+        const auditLoginExpandedGroups = new Set();
+        let auditLoginData = null;      // 最近一次拉取的登入记录缓存（切换分组时避免重复请求）
+        let auditLoginInitDone = false; // 是否已应用「默认展开最新登入分组」，用户手动收起后不再强制展开
         let deviceToken = '';
         let adminToken = '';
         // 管理身份：isAdmin=真管理员；isManager=已登入管理端（管理员或管理者）。
@@ -3178,7 +3190,7 @@
                 add('lib', 'translateApp', '翻译 App', barBtn('downloadTranslateApp()', 'fa-language', '翻译 App',
                     { title: '下载「实时翻译」Android App（APK，日→中）：实时把游戏画面里的日文翻译成中文，悬浮按钮控制开始 / 暂停，底部悬浮字幕条显示译文' }));
                 add('lib', 'libReportAll', '游戏库', barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库'));
-                add('site', 'audit', '认证与修改审计', barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计'));
+                add('site', 'audit', '全站记录中心', barBtn('openHistoryModal()', 'fa-database', '全站记录中心'));
                 if (!mainAsPage) {
                     add('look', 'mainFont', '字体设置', barBtn('openFontModal()', 'fa-font', '字体设置'));
                     add('look', 'siteTz', '站点时区', barBtn('openTimezoneModal(\'site\')', 'fa-globe', '站点时区', { title: '全站默认时区；主界面与未单独设置时区的页面都跟随它' }));
@@ -5888,7 +5900,7 @@
         async function openHistoryModal() {
             if (!isSiteOperator()) return;
             document.getElementById('history-modal').classList.remove('hidden');
-            switchAuditTab('bindings');
+            switchAuditTab('logs');
 
             // 以管理员身份强制刷新状态，确保所有报名的 ownerToken 可见
             // （否则若 clans 是登录前加载的，会缺失归属令牌，绑定面板显示为空）
@@ -6019,8 +6031,8 @@
             // 3. 渲染详细审计流水日志（「全能审计」：可按关键词 / 类型筛选，可展开查看完整数据）
             renderAuditLogsView();
 
-            // 4. 渲染「登入情况记录」：管理员登入（成功/失败）+ 访客访问本站记录
-            await renderLoginRecords();
+            // 4. 渲染「登入情况记录」：管理员登入（成功/失败）+ 访客访问本站记录（按用户分组，默认展开最新）
+            await renderLoginRecords(true);
         }
 
         // 审计日志类型 → 徽标样式与名称（新增 / 修改 / 删除 / 工作记录数据）。
@@ -6034,70 +6046,76 @@
             { id: 'all', label: '全部' }, { id: 'ADD', label: '新增' },
             { id: 'EDIT', label: '修改' }, { id: 'REMOVE', label: '删除' }, { id: 'WORKLOG', label: '工作记录数据' }
         ];
-        // 把一条日志的 payload（完整数据 JSON）转成「字段：值」的可读列表；解析失败则原样返回。
+        // 自动分类：把每条日志归入一个业务类别，便于「一眼看全 + 分类归档」。
+        const AUDIT_CATEGORIES = [
+            { id: 'all',      label: '全部',     icon: 'fa-layer-group' },
+            { id: 'signup',   label: '报名名单', icon: 'fa-id-card-clip' },
+            { id: 'worklog',  label: '工作记录', icon: 'fa-briefcase' },
+            { id: 'pageitem', label: '页面填报', icon: 'fa-file-lines' },
+            { id: 'pagecfg',  label: '页面设置', icon: 'fa-sliders' },
+            { id: 'manager',  label: '管理者',   icon: 'fa-users-gear' },
+            { id: 'clan',     label: '部落管理', icon: 'fa-shield-halved' },
+            { id: 'site',     label: '站点设置', icon: 'fa-gear' },
+            { id: 'other',    label: '其他',     icon: 'fa-ellipsis' }
+        ];
+        // 根据日志的 clan / details / type 自动归类；规则全部集中在此，新增业务时只改这里。
+        function classifyLog(log) {
+            if (!log) return 'other';
+            const clan = String(log.clan || '');
+            const details = String(log.details || '');
+            if (log.type === 'WORKLOG') return 'worklog';
+            if (clan === '管理者') return 'manager';
+            if (clan === '全局设置' || clan === '站点设置') return 'site';
+            if (clan === '自定义页面') return 'pagecfg';
+            if (clan.startsWith('页面：')) {
+                // 工作记录页 / 睡眠页 / 欠钱记录页的数据算「工作记录」，其余自定义页面的填报算「页面填报」。
+                return /工作记录|睡眠|欠钱记录/.test(clan) ? 'worklog' : 'pageitem';
+            }
+            if (clan === '全部部落' || clan === '本页部落' || /部落/.test(details)) return 'clan';
+            if (/报名|替补|正选|退赛|移除|代报名/.test(details)) return 'signup';
+            return 'other';
+        }
+        function classifyLogLabel(log) {
+            const meta = AUDIT_CATEGORIES.find(c => c.id === classifyLog(log));
+            return meta ? meta.label : '其他';
+        }
+        // 把一条日志的 payload（完整数据 JSON）转成「字段：值」可读列表；解析失败原样返回。
         function formatAuditPayload(raw) {
             if (!raw) return null;
             let obj;
             try { obj = JSON.parse(raw); } catch (e) { return [{ label: '原始数据', value: raw }]; }
             if (obj == null || typeof obj !== 'object') return [{ label: '数据', value: String(obj) }];
             const rows = [];
-            const pushObj = (prefix, o) => {
-                Object.entries(o || {}).forEach(([k, v]) => {
-                    if (v == null || v === '' || (Array.isArray(v) && v.length === 0)) return;
-                    const val = (typeof v === 'object') ? JSON.stringify(v) : String(v);
-                    rows.push({ label: (prefix ? prefix + '·' : '') + k, value: val });
-                });
-            };
-            // 常见结构：{ itemId, data } / { itemId, before, after } / { kind, action, value } / 页面配置…
-            if (obj.data && typeof obj.data === 'object') pushObj('', obj.data);
-            if (obj.after && typeof obj.after === 'object') pushObj('修改后·', obj.after);
-            if (obj.before && typeof obj.before === 'object') pushObj('修改前·', obj.before);
-            if (obj.value !== undefined) {
-                if (Array.isArray(obj.value)) {
-                    obj.value.forEach((it, i) => {
-                        if (it && typeof it === 'object') { Object.entries(it).forEach(([k, v]) => rows.push({ label: `#${i + 1}·${k}`, value: String(v == null ? '' : v) })); }
-                        else rows.push({ label: `#${i + 1}`, value: String(it) });
+            const pushPair = (label, v) => {
+                if (v == null || v === '') return;
+                if (Array.isArray(v)) {
+                    if (!v.length) return;
+                    if (v.every(x => x == null || typeof x !== 'object')) { rows.push({ label, value: v.join('、') }); return; }
+                    v.forEach((it, i) => {
+                        if (it && typeof it === 'object') Object.entries(it).forEach(([k, val]) => pushPair(`${label ? label + ' ' : ''}#${i + 1}·${k}`, val));
+                        else rows.push({ label: `${label} #${i + 1}`, value: String(it) });
                     });
-                } else if (obj.value && typeof obj.value === 'object') pushObj('', obj.value);
-                else rows.push({ label: '值', value: String(obj.value) });
-            }
-            // 其余顶层字段（itemId / kind / action / addedBlocks / blocks / fields / texts 等）原样兜底展示。
-            ['itemId', 'kind', 'action'].forEach(k => { if (obj[k] !== undefined) rows.push({ label: k, value: String(obj[k]) }); });
-            if (Array.isArray(obj.addedBlocks) && obj.addedBlocks.length) rows.push({ label: '新增模块', value: obj.addedBlocks.map(b => `${b.title || b.type}(${b.type})`).join('、') });
-            if (Array.isArray(obj.removedBlocks) && obj.removedBlocks.length) rows.push({ label: '移除模块', value: obj.removedBlocks.map(b => `${b.title || b.type}(${b.type})`).join('、') });
-            if (obj.blockCount !== undefined) rows.push({ label: '本页模块总数', value: String(obj.blockCount) });
+                    return;
+                }
+                if (typeof v === 'object') { Object.entries(v).forEach(([k, val]) => pushPair(label ? `${label}·${k}` : k, val)); return; }
+                rows.push({ label, value: String(v) });
+            };
+            // 常见语义优先翻译：data（条目数据）/ before·after（修改前后）/ value（值）。
+            const handled = new Set();
+            if (obj.data && typeof obj.data === 'object') { Object.entries(obj.data).forEach(([k, v]) => pushPair(k, v)); handled.add('data'); }
+            if (obj.after && typeof obj.after === 'object') { Object.entries(obj.after).forEach(([k, v]) => pushPair('修改后·' + k, v)); handled.add('after'); }
+            else if (obj.after !== undefined) { pushPair('修改后', obj.after); handled.add('after'); }
+            if (obj.before && typeof obj.before === 'object') { Object.entries(obj.before).forEach(([k, v]) => pushPair('修改前·' + k, v)); handled.add('before'); }
+            else if (obj.before !== undefined) { pushPair('修改前', obj.before); handled.add('before'); }
+            if (obj.value !== undefined) { pushPair('值', obj.value); handled.add('value'); }
+            // 其余顶层字段按原键名兜底展开（entryId / role / name / changed / rankOptions / values / blockCount…）。
+            Object.keys(obj).forEach(k => { if (!handled.has(k)) pushPair(k, obj[k]); });
             if (rows.length === 0) return [{ label: '完整数据', value: raw }];
             return rows;
         }
-        // 渲染审计日志列表：支持关键词（详情 / 部落 / 操作人 / 完整数据）与类型筛选；每条可展开看完整数据。
-        function renderAuditLogsView() {
-            const container = document.getElementById('audit-logs-view');
-            if (!container) return;
-            const kw = auditLogKeyword.trim().toLowerCase();
-            const type = auditLogType;
-            const filtered = logsData.filter(log => {
-                if (type !== 'all' && log.type !== type) return false;
-                if (!kw) return true;
-                return [log.details, log.clan, log.operator, log.token, log.payload]
-                    .some(v => String(v == null ? '' : v).toLowerCase().includes(kw));
-            });
-            const typeBtns = AUDIT_LOG_TYPE_FILTERS.map(t => {
-                const on = auditLogType === t.id;
-                return `<button onclick="setAuditLogType('${t.id}')" class="${on ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-[11px] px-2.5 py-1 rounded-lg border border-slate-700 transition">${t.label}</button>`;
-            }).join('');
-            const toolbar = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 space-y-2">
-                <div class="flex items-center gap-2">
-                    <i class="fa-solid fa-magnifying-glass text-slate-500 text-xs"></i>
-                    <input id="audit-log-search" value="${escapeHtml(auditLogKeyword)}" oninput="setAuditLogKeyword(this.value)" placeholder="搜索：内容 / 姓名 / 金额 / 日期 / 设备码 / 完整数据…" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500">
-                </div>
-                <div class="flex flex-wrap gap-1.5 items-center">${typeBtns}</div>
-                <div class="text-[10px] text-slate-500">共 <strong class="text-amber-400">${logsData.length}</strong> 条记录，符合筛选 <strong class="text-emerald-400">${filtered.length}</strong> 条。点击「查看完整数据」可展开该次操作记录的全部字段，用于核对 / 找回数据。</div>
-            </div>`;
-            if (filtered.length === 0) {
-                container.innerHTML = toolbar + `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60">暂无符合条件的记录</div>`;
-                return;
-            }
-            container.innerHTML = toolbar + '<div class="space-y-2 pt-1">' + filtered.map(log => {
+        // 单条日志卡片（供「平铺」与「按页面分组」两种视图复用）。
+        function renderAuditLogItems(list) {
+            return '<div class="space-y-2 pt-1">' + list.map(log => {
                 const badge = AUDIT_LOG_BADGES[log.type] || { cls: 'bg-slate-500/20 text-slate-300 border-slate-500/40', text: log.type || '记录' };
                 const key = log.time + '|' + log.details + '|' + log.operator;
                 const open = auditLogExpanded.has(key);
@@ -6111,13 +6129,17 @@
                         </div>` : ''}
                     </div>`
                     : '';
+                const cat = classifyLogLabel(log);
                 return `
                     <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 text-xs space-y-1">
                         <div class="flex justify-between items-center text-slate-400">
                             <span class="font-mono text-amber-400"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(log.time)}</span>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${badge.cls}">${badge.text}</span>
+                            <span class="flex items-center gap-1">
+                                <span class="px-2 py-0.5 rounded text-[10px] bg-slate-700/70 text-slate-300 border border-slate-600/50">${escapeHtml(cat)}</span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${badge.cls}">${badge.text}</span>
+                            </span>
                         </div>
-                        <div class="text-slate-200 font-medium">部落：<span class="text-amber-300">${escapeHtml(log.clan)}</span> | 详情：${escapeHtml(log.details)}</div>
+                        <div class="text-slate-200 font-medium">归属：<span class="text-amber-300">${escapeHtml(log.clan)}</span> | 详情：${escapeHtml(log.details)}</div>
                         ${payloadHtml}
                         <div class="text-[11px] text-slate-400 flex justify-between items-center pt-1 border-t border-slate-700/40">
                             <span>操作设备符号：<strong class="font-mono text-emerald-400">${log.token === '#ADMIN' ? '管理操作（会话凭证已脱敏）' : escapeHtml(log.token || '未知')}</strong></span>
@@ -6127,8 +6149,104 @@
                 `;
             }).join('') + '</div>';
         }
-        function setAuditLogKeyword(v) { auditLogKeyword = String(v || ''); renderAuditLogsView(); const el = document.getElementById('audit-log-search'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
-        function setAuditLogType(t) { auditLogType = t; renderAuditLogsView(); }
+        function auditGroupHeader(name, n) {
+            return `<div class="flex items-center gap-2 pt-2">
+                <span class="text-[11px] text-slate-200 font-semibold"><i class="fa-solid fa-folder-tree text-amber-400 mr-1"></i>${escapeHtml(name || '未分类')}</span>
+                <span class="text-[10px] text-slate-500">${n} 条</span>
+                <div class="flex-1 border-t border-slate-800"></div>
+            </div>`;
+        }
+        // 按归属（log.clan，即页面 / 部落 / 设置域）分组：一眼看清每个页面各有多少操作，解决「很多页面看不到」。
+        function renderAuditGroupedByPage(list) {
+            const map = new Map();
+            list.forEach(log => { const k = log.clan || '未分类'; if (!map.has(k)) map.set(k, []); map.get(k).push(log); });
+            let html = '<div class="pt-1">';
+            map.forEach((arr, name) => { html += auditGroupHeader(name, arr.length) + renderAuditLogItems(arr); });
+            return html + '</div>';
+        }
+        // 渲染操作流水：支持「关键词 + 自动分类 + 类型」筛选，可切换「按页面分组」，可导出备份。
+        function renderAuditLogsView() {
+            const container = document.getElementById('audit-logs-view');
+            if (!container) return;
+            const catCount = {};
+            logsData.forEach(l => { const c = classifyLog(l); catCount[c] = (catCount[c] || 0) + 1; });
+            const catBtns = AUDIT_CATEGORIES.map(c => {
+                const on = auditLogCategory === c.id;
+                const n = c.id === 'all' ? logsData.length : (catCount[c.id] || 0);
+                return `<button onclick="setAuditLogCategory('${c.id}')" class="${on ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-[11px] px-2.5 py-1 rounded-lg border border-slate-700 transition"><i class="fa-solid ${c.icon} mr-1"></i>${c.label} <span class="${on ? 'text-slate-900/60' : 'text-slate-500'}">${n}</span></button>`;
+            }).join('');
+            const typeBtns = AUDIT_LOG_TYPE_FILTERS.map(t => {
+                const on = auditLogType === t.id;
+                return `<button onclick="setAuditLogType('${t.id}')" class="${on ? 'bg-sky-500 text-slate-900 font-bold' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'} text-[10px] px-2 py-0.5 rounded border border-slate-700 transition">${t.label}</button>`;
+            }).join('');
+            const filtered = auditFilteredLogs();
+            const shown = filtered.slice(0, auditLogLimit);
+            const groupBtn = `<button onclick="toggleAuditLogGroupByPage()" class="${auditLogGroupByPage ? 'bg-emerald-500 text-slate-900 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-[10px] px-2 py-1 rounded border border-slate-700 transition"><i class="fa-solid fa-layer-group mr-1"></i>按页面分组</button>`;
+            const toolbar = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 space-y-2">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-magnifying-glass text-slate-500 text-xs"></i>
+                    <input id="audit-log-search" value="${escapeHtml(auditLogKeyword)}" oninput="setAuditLogKeyword(this.value)" placeholder="搜索：内容 / 姓名 / 金额 / 日期 / 设备码 / 完整数据…" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                    <button onclick="exportAuditLogs()" class="text-[10px] bg-slate-800 hover:bg-amber-500 hover:text-slate-900 text-amber-300 px-2 py-1.5 rounded border border-slate-700 transition shrink-0"><i class="fa-solid fa-download mr-1"></i>导出备份</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">${catBtns}</div>
+                <div class="flex flex-wrap gap-1.5 items-center">
+                    <span class="text-[10px] text-slate-500 mr-1">类型</span>${typeBtns}
+                    <span class="ml-auto">${groupBtn}</span>
+                </div>
+                <div class="text-[10px] text-slate-500">共 <strong class="text-amber-400">${logsData.length}</strong> 条记录，符合筛选 <strong class="text-emerald-400">${filtered.length}</strong> 条${filtered.length > shown.length ? `（已显示最近 ${shown.length} 条）` : ''}。点「查看完整数据」展开该次操作的全部字段，用于核对 / 找回。</div>
+            </div>`;
+            if (filtered.length === 0) {
+                container.innerHTML = toolbar + `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60">暂无符合条件的记录</div>`;
+                return;
+            }
+            const moreBtn = filtered.length > shown.length
+                ? `<button onclick="showMoreAuditLogs()" class="w-full text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 rounded-lg border border-slate-700 transition"><i class="fa-solid fa-ellipsis mr-1"></i>显示更多（还剩 ${filtered.length - shown.length} 条）</button>`
+                : '';
+            container.innerHTML = toolbar + (auditLogGroupByPage ? renderAuditGroupedByPage(shown) : renderAuditLogItems(shown)) + moreBtn;
+        }
+        function setAuditLogKeyword(v) { auditLogKeyword = String(v || ''); auditLogLimit = AUDIT_LOG_PAGE; renderAuditLogsView(); const el = document.getElementById('audit-log-search'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+        function setAuditLogType(t) { auditLogType = t; auditLogLimit = AUDIT_LOG_PAGE; renderAuditLogsView(); }
+        function setAuditLogCategory(c) { auditLogCategory = c; auditLogLimit = AUDIT_LOG_PAGE; renderAuditLogsView(); }
+        function showMoreAuditLogs() { auditLogLimit += AUDIT_LOG_PAGE; renderAuditLogsView(); }
+        function toggleAuditLogGroupByPage() { auditLogGroupByPage = !auditLogGroupByPage; renderAuditLogsView(); }
+        // 把当前筛选结果导出为 JSON 备份文件：既方便留档，也方便「数据找不回」时拿文件恢复 / 核对。
+        function auditFilteredLogs() {
+            const kw = auditLogKeyword.trim().toLowerCase();
+            return logsData.filter(log => {
+                if (auditLogCategory !== 'all' && classifyLog(log) !== auditLogCategory) return false;
+                if (auditLogType !== 'all' && log.type !== auditLogType) return false;
+                if (!kw) return true;
+                return [log.details, log.clan, log.operator, log.token, log.payload, classifyLogLabel(log)]
+                    .some(v => String(v == null ? '' : v).toLowerCase().includes(kw));
+            });
+        }
+        function exportAuditLogs() {
+            const list = auditFilteredLogs();
+            if (!list.length) { alert('当前没有符合筛选条件的记录可导出。'); return; }
+            const payload = {
+                exportedAt: new Date().toISOString(),
+                filter: { category: auditLogCategory, type: auditLogType, keyword: auditLogKeyword },
+                total: logsData.length,
+                count: list.length,
+                logs: list.map(l => ({
+                    time: l.time, type: l.type, category: classifyLog(l), categoryLabel: classifyLogLabel(l),
+                    clan: l.clan, details: l.details, operator: l.operator, token: l.token,
+                    data: (() => { try { return l.payload ? JSON.parse(l.payload) : null; } catch (e) { return l.payload || null; } })()
+                }))
+            };
+            try {
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const d = new Date();
+                const pad = n => String(n).padStart(2, '0');
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `全站记录备份_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                alert(`已导出 ${list.length} 条记录（JSON 备份），可用于留档或核对找回。`);
+            } catch (e) { alert('导出失败：' + (e.message || e)); }
+        }
         function toggleAuditLogPayload(encKey) { const key = decodeURIComponent(encKey); if (auditLogExpanded.has(key)) auditLogExpanded.delete(key); else auditLogExpanded.add(key); renderAuditLogsView(); }
         async function copyAuditLogPayload(encKey) {
             const key = decodeURIComponent(encKey);
@@ -6142,20 +6260,102 @@
             } catch (e) { alert('复制失败，请手动选择'); }
         }
 
-        // 拉取并渲染登入记录：管理员登入情况 + 其他访客访问记录的合并列表
-        async function renderLoginRecords() {
+        // 拉取并渲染「登入记录」：先按用户（设备令牌 / 管理员 / 管理者 / 访客IP）自动分组归档。
+        // 点开某个用户即可看到他的全部登入情况；没有点开时，默认只展开「最近登入」的那个用户。
+        async function renderLoginRecords(force) {
             const container = document.getElementById('audit-logins-view');
             if (!container) return;
-            container.innerHTML = `<div class="text-center py-8 text-xs text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-1"></i>加载登入记录中...</div>`;
-            let data;
-            try {
-                data = await api('/api/admin/login-records', { auth: true });
-            } catch (e) {
-                container.innerHTML = `<div class="text-center py-8 text-xs text-rose-400 bg-slate-900/40 rounded-xl border border-dashed border-rose-500/40">${escapeHtml(e.data && e.data.error || e.message || '加载失败')}</div>`;
+            if (!auditLoginData || force) {
+                container.innerHTML = `<div class="text-center py-8 text-xs text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-1"></i>加载登入记录中...</div>`;
+                try {
+                    const data = await api('/api/admin/login-records', { auth: true });
+                    auditLoginData = { summary: data.summary || {}, records: Array.isArray(data.records) ? data.records : [] };
+                } catch (e) {
+                    container.innerHTML = `<div class="text-center py-8 text-xs text-rose-400 bg-slate-900/40 rounded-xl border border-dashed border-rose-500/40">${escapeHtml(e.data && e.data.error || e.message || '加载失败')}</div>`;
+                    return;
+                }
+            }
+            renderLoginRecordsView();
+        }
+        // 一条登入记录的「用户分组键 / 显示名 / 类型」：同一设备令牌 / 同一管理者 / 管理员 / 同一 IP 归为一组。
+        function loginGroupOf(rec) {
+            if (rec.token) return { key: 'dev:' + rec.token, label: rec.token, kind: 'device', hint: '设备用户' };
+            if (rec.kind === 'admin') return { key: 'admin', label: '管理员', kind: 'admin', hint: '管理端' };
+            if (rec.kind === 'manager') {
+                const m = /管理者「(.+?)」/.exec(rec.detail || '');
+                const name = m ? m[1] : '';
+                return { key: 'mgr:' + (name || '管理者'), label: name ? `管理者「${name}」` : '管理者', kind: 'manager', hint: '管理端' };
+            }
+            return { key: 'ip:' + (rec.ip || '未知'), label: rec.ip || '未知IP', kind: 'visitor', hint: '访客' };
+        }
+        // 把缓存里的登入记录按用户分组（保持「最近在前」的顺序）。
+        function auditLoginGroupList() {
+            const records = (auditLoginData && auditLoginData.records) || [];
+            const map = new Map();
+            records.forEach(rec => {
+                const g = loginGroupOf(rec);
+                if (!map.has(g.key)) map.set(g.key, { key: g.key, label: g.label, kind: g.kind, hint: g.hint, records: [] });
+                map.get(g.key).records.push(rec);
+            });
+            return Array.from(map.values());
+        }
+        function toggleAuditLoginGroup(encKey) {
+            const key = decodeURIComponent(encKey);
+            if (auditLoginExpandedGroups.has(key)) auditLoginExpandedGroups.delete(key); else auditLoginExpandedGroups.add(key);
+            auditLoginInitDone = true; // 用户已手动操作，默认展开逻辑不再覆盖他的选择
+            renderLoginRecordsView();
+        }
+        function expandAllAuditLoginGroups(all) {
+            auditLoginExpandedGroups.clear();
+            if (all) auditLoginGroupList().forEach(g => auditLoginExpandedGroups.add(g.key));
+            auditLoginInitDone = true;
+            renderLoginRecordsView();
+        }
+        // 分组展开后，单条登入明细（时间 / 结果 / IP / 设备信息）。
+        function renderLoginRecordRow(rec) {
+            const isAdmin = rec.kind === 'admin';
+            const ok = Number(rec.success) === 1;
+            const badgeClass = isAdmin
+                ? (ok ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40')
+                : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+            const badgeText = isAdmin ? (ok ? '管理登入' : '管理登入失败') : '访客访问';
+            const icon = isAdmin ? (ok ? 'fa-user-shield' : 'fa-user-lock') : 'fa-user';
+            return `
+                <div class="bg-slate-950/50 border border-slate-700/60 rounded-lg p-2 text-[11px] space-y-0.5">
+                    <div class="flex justify-between items-center gap-2">
+                        <span class="font-mono text-amber-400"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(rec.time)}</span>
+                        <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${badgeClass} shrink-0"><i class="fa-solid ${icon} mr-1"></i>${badgeText}</span>
+                    </div>
+                    <div class="text-slate-300">${escapeHtml(rec.detail || '')}</div>
+                    <div class="text-slate-500">来源 IP：<span class="font-mono text-sky-400">${escapeHtml(rec.ip || '未知')}</span>　设备信息：<span class="truncate">${escapeHtml(rec.userAgent || '未知')}</span></div>
+                </div>`;
+        }
+        function renderLoginRecordsView() {
+            const container = document.getElementById('audit-logins-view');
+            if (!container) return;
+            const summary = (auditLoginData && auditLoginData.summary) || {};
+            const records = (auditLoginData && auditLoginData.records) || [];
+            const groups = auditLoginGroupList();
+            // 默认展开「最近登入」的分组（records 按时间倒序，首个分组即最新）；用户手动操作后不再覆盖。
+            if (!auditLoginInitDone && groups.length) {
+                auditLoginExpandedGroups.add(groups[0].key);
+                auditLoginInitDone = true;
+            }
+            const summaryHtml = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 text-[11px] flex flex-wrap gap-x-4 gap-y-1">
+                <span class="text-slate-400">管理员登入成功：<strong class="text-emerald-400">${summary.adminSuccess || 0}</strong></span>
+                <span class="text-slate-400">登入失败：<strong class="text-rose-400">${summary.adminFailed || 0}</strong></span>
+                <span class="text-slate-400">管理者登入：<strong class="text-sky-400">${summary.managerSuccess || 0}</strong></span>
+                <span class="text-slate-400">访客访问：<strong class="text-amber-400">${summary.visitorTotal || 0}</strong></span>
+                <span class="text-slate-400">独立访客IP：<strong class="text-sky-400">${summary.uniqueVisitorIps || 0}</strong></span>
+                <span class="text-slate-400">独立设备：<strong class="text-purple-400">${summary.uniqueDevices || 0}</strong></span>
+            </div>`;
+            if (!records.length) {
+                container.innerHTML = summaryHtml + `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60 space-y-2">
+                    <div>暂无登入记录</div>
+                    <div class="text-[10px] text-slate-600">管理端每次登录尝试、以及访客每次打开本站，都会记录在这里，并附上其设备令牌。</div>
+                </div>`;
                 return;
             }
-            const summary = data.summary || {};
-            const records = Array.isArray(data.records) ? data.records : [];
             // 设备令牌 → 已绑定报名 的映射：把「谁登入」与「谁报名」对应起来。
             const bindingByToken = {};
             computeBindings().forEach(u => { bindingByToken[u.token] = u; });
@@ -6166,47 +6366,44 @@
                 const names = Array.from(u.historyNames).slice(0, 8);
                 return `该设备已报名：${names.join('、')}${u.historyNames.size > 8 ? ' …' : ''}`;
             };
-            const summaryHtml = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 text-[11px] flex flex-wrap gap-x-4 gap-y-1">
-                <span class="text-slate-400">管理端登入成功：<strong class="text-emerald-400">${summary.adminSuccess || 0}</strong></span>
-                <span class="text-slate-400">登入失败：<strong class="text-rose-400">${summary.adminFailed || 0}</strong></span>
-                <span class="text-slate-400">访客访问：<strong class="text-amber-400">${summary.visitorTotal || 0}</strong></span>
-                <span class="text-slate-400">独立访客IP：<strong class="text-sky-400">${summary.uniqueVisitorIps || 0}</strong></span>
-                <span class="text-slate-400">独立设备：<strong class="text-purple-400">${summary.uniqueDevices || 0}</strong></span>
-            </div>`;
-            if (records.length === 0) {
-                container.innerHTML = summaryHtml + `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60 space-y-2">
-                    <div>暂无登入记录</div>
-                    <div class="text-[10px] text-slate-600">管理端每次登录尝试、以及访客每次打开本站，都会记录在这里，并附上其设备令牌。</div>
-                </div>`;
-                return;
-            }
-            container.innerHTML = summaryHtml + '<div class="space-y-2 pt-1">' + records.map(rec => {
-                const isAdmin = rec.kind === 'admin';
-                const ok = Number(rec.success) === 1;
-                const badgeClass = isAdmin
-                    ? (ok ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40')
-                    : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
-                const badgeText = isAdmin ? (ok ? '管理登入' : '管理登入失败') : '访客访问';
-                const icon = isAdmin ? (ok ? 'fa-user-shield' : 'fa-user-lock') : 'fa-user';
-                const tokenLine = rec.token
-                    ? `<div>身份令牌：<strong class="font-mono text-amber-400">${escapeHtml(rec.token)}</strong></div>
-                       <div class="text-slate-500">${escapeHtml(bindingText(rec.token))}</div>`
-                    : '';
+            const kindStyle = {
+                device:  { icon: 'fa-mobile-screen-button', cls: 'bg-purple-500/20 text-purple-300 border-purple-500/40' },
+                admin:   { icon: 'fa-user-shield',           cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+                manager: { icon: 'fa-user-gear',             cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+                visitor: { icon: 'fa-user',                  cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' }
+            };
+            const groupsHtml = groups.map(g => {
+                const open = auditLoginExpandedGroups.has(g.key);
+                const st = kindStyle[g.kind] || kindStyle.visitor;
+                const failCount = g.records.filter(r => Number(r.success) !== 1).length;
+                const last = g.records[0] ? g.records[0].time : '';
+                const bind = g.kind === 'device' ? bindingText(g.label) : '';
+                const body = open ? `<div class="space-y-1.5 px-2.5 pb-2.5">${g.records.map(renderLoginRecordRow).join('')}</div>` : '';
                 return `
-                    <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 text-xs space-y-1">
-                        <div class="flex justify-between items-center text-slate-400">
-                            <span class="font-mono text-amber-400"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(rec.time)}</span>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${badgeClass}"><i class="fa-solid ${icon} mr-1"></i>${badgeText}</span>
-                        </div>
-                        <div class="text-slate-200">${escapeHtml(rec.detail || '')}</div>
-                        <div class="text-[11px] text-slate-400 pt-1 border-t border-slate-700/40 space-y-0.5">
-                            <div>来源 IP：<strong class="font-mono text-sky-400">${escapeHtml(rec.ip || '未知')}</strong></div>
-                            ${tokenLine}
-                            <div class="truncate">设备信息：<span class="text-slate-500">${escapeHtml(rec.userAgent || '未知')}</span></div>
-                        </div>
-                    </div>
-                `;
-            }).join('') + '</div>';
+                    <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl overflow-hidden">
+                        <button onclick="toggleAuditLoginGroup('${encodeURIComponent(g.key).replace(/'/g, '%27')}')" class="w-full text-left p-2.5 hover:bg-slate-700/40 transition">
+                            <div class="flex justify-between items-center gap-2">
+                                <span class="flex items-center gap-1.5 min-w-0">
+                                    <i class="fa-solid fa-chevron-${open ? 'down' : 'right'} text-slate-500 text-[10px]"></i>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${st.cls} shrink-0"><i class="fa-solid ${st.icon} mr-1"></i>${g.hint}</span>
+                                    <strong class="font-mono text-amber-400 text-xs truncate">${escapeHtml(g.label)}</strong>
+                                </span>
+                                <span class="text-[10px] text-slate-400 shrink-0">${g.records.length} 次${failCount ? ` · <span class="text-rose-400">失败 ${failCount}</span>` : ''}</span>
+                            </div>
+                            <div class="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
+                                <span>最近：${escapeHtml(last)}</span>
+                                ${bind ? `<span class="text-slate-400">${escapeHtml(bind)}</span>` : ''}
+                            </div>
+                        </button>
+                        ${body}
+                    </div>`;
+            }).join('');
+            const toolbar = `<div class="flex items-center gap-2 text-[10px] text-slate-500">
+                <span>按用户自动归档：<strong class="text-amber-400">${groups.length}</strong> 个用户 / 共 <strong class="text-emerald-400">${records.length}</strong> 条记录。点用户可展开其全部登入情况，默认展开最近登入。</span>
+                <button onclick="expandAllAuditLoginGroups(true)" class="ml-auto bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded border border-slate-700 transition shrink-0">全部展开</button>
+                <button onclick="expandAllAuditLoginGroups(false)" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded border border-slate-700 transition shrink-0">全部收起</button>
+            </div>`;
+            container.innerHTML = summaryHtml + toolbar + '<div class="space-y-2 pt-1">' + groupsHtml + '</div>';
         }
 
         function getRankBadgeStyle(category) {
