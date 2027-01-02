@@ -5769,6 +5769,18 @@
             renderCustomPage();
         }
 
+        // ---- 之前的储蓄 / 债务（本机记忆）----
+        function worklogLoadFinance() {
+            const f = worklogLoadJson('finance', {});
+            return (f && typeof f === 'object') ? f : {};
+        }
+        function worklogSetFinance() {
+            const prior = worklogNum((document.getElementById('wl-fin-prior') || {}).value);
+            const debt = worklogNum((document.getElementById('wl-fin-debt') || {}).value);
+            worklogSaveJson('finance', { prior, debt, updatedAt: Date.now() });
+            renderCustomPage();
+        }
+
         // ---- 大件购买目标（电脑 / 摩托车等，本机记忆）----
         function worklogLoadPurchases() {
             const arr = worklogLoadJson('purchases', []);
@@ -5896,6 +5908,10 @@
             const pct = goal > 0 ? Math.max(0, Math.min(100, (cur.net / goal) * 100)) : 0;
             const reached = cur.net >= goal;
             const rate = cur.income > 0 ? (cur.net / cur.income) * 100 : 0;
+            const fin = worklogLoadFinance();
+            const prior = worklogNum(fin.prior);
+            const debt = worklogNum(fin.debt);
+            const netWorth = prior + all.net - debt;
             const monthLabel = month === 'all' ? '全部记录' : month;
             const stat = (label, value, cls) => `<div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5">
                     <div class="text-[11px] text-slate-400">${label}</div>
@@ -5909,6 +5925,14 @@
                         ${stat('本月储蓄', 'RM ' + cur.net.toFixed(2), cur.net >= 0 ? 'text-emerald-300' : 'text-rose-300')}
                         ${stat('本月储蓄率', rate.toFixed(0) + '%', 'text-sky-300')}
                         ${stat('累计储蓄（全部）', 'RM ' + all.net.toFixed(2), all.net >= 0 ? 'text-emerald-300' : 'text-rose-300')}
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+                        <label class="block"><span class="block text-[11px] text-slate-400 mb-1">之前已存 / 现有存款 (RM)</span><input id="wl-fin-prior" type="number" min="0" step="10" value="${prior || ''}" placeholder="例：3000" onchange="worklogSetFinance()" class="${PAGE_FORM_INPUT}"></label>
+                        <label class="block"><span class="block text-[11px] text-slate-400 mb-1">欠款 / 债务 (RM)</span><input id="wl-fin-debt" type="number" min="0" step="10" value="${debt || ''}" placeholder="例：0" onchange="worklogSetFinance()" class="${PAGE_FORM_INPUT}"></label>
+                        <div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5">
+                            <div class="text-[11px] text-slate-400">净资产 = 现有存款 + 累计储蓄 − 债务</div>
+                            <div class="text-base font-bold ${netWorth >= 0 ? 'text-emerald-300' : 'text-rose-300'} font-mono">RM ${netWorth.toFixed(2)}</div>
+                        </div>
                     </div>
                     <div class="space-y-1.5">
                         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -6100,6 +6124,11 @@
             const remain = Math.max(0, target - monthIncome);
             const hoursNeeded = avgHourly > 0 ? remain / avgHourly : 0;
             const daysNeeded = avgPerDay > 0 ? hoursNeeded / avgPerDay : 0;
+            const pParts = today.split('-').map(Number);
+            const daysInMonth = new Date(Date.UTC(pParts[0], pParts[1], 0)).getUTCDate();
+            const remainingDays = Math.max(1, daysInMonth - pParts[2] + 1); // 含今天
+            const hoursPerDay = (remain > 0 && avgHourly > 0) ? (remain / avgHourly) / remainingDays : 0;
+            const incomePerDay = remain > 0 ? remain / remainingDays : 0;
             const have = hours > 0;
             const stat = (label, value, cls) => `<div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5">
                     <div class="text-[11px] text-slate-400">${label}</div>
