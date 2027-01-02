@@ -5865,20 +5865,37 @@
         }
 
         // ===== 浏览器返回键：在页面里按返回时先退回引导选择页，而不是直接退出网站 =====
-        // 做法：从引导页进入某个页面时压入一条历史记录；在页面之间切换则替换这条记录，
-        // 因此无论在哪一页按一次返回键，都会回到引导选择页；再按一次才退出。
+        // 做法：为「引导选择页」保留一条基准历史记录，随后「进入任何非引导页」都压入一条
+        // 带 hash 的历史记录（URL 可区分，避免微信等内嵌浏览器把相邻的同 URL 记录合并而
+        // 导致返回键直接退出网站）。即使是「设置了默认首页」或「刷新直接落在某页」的情况，
+        // 也会先建立引导页基准记录再压入页面记录，返回键因此始终有一次可退回到引导页。
+        // 页面之间切换用 replace 合并，保证一次返回即回到引导页。
+        const VIEW_HASH_PREFIX = '#coc-view-';
         let _historyNav = false;   // 由返回键触发的切换，避免再次压栈造成死循环
+        function viewHash(view) { return VIEW_HASH_PREFIX + encodeURIComponent(view); }
+        // 页面加载后调用：把当前这条历史记录标记为「引导选择页」基准记录。
+        // 采用可区分的 URL，避免与随后压入的同 URL 页面记录被浏览器合并。
+        function markPortalBaseline() {
+            try {
+                if (!(history.state && history.state.appView)) {
+                    history.replaceState({ appView: 'portal' }, '', viewHash('portal'));
+                }
+            } catch (e) { /* 隐私模式 / file: 协议下忽略 */ }
+        }
         function syncViewHistory(view) {
             if (_historyNav) return;
-            const inPage = view !== 'portal';
-            const hasState = !!(history.state && history.state.appView);
             try {
-                if (inPage) {
-                    if (hasState) history.replaceState({ appView: view }, '');
-                    else history.pushState({ appView: view }, '');
-                } else if (hasState) {
-                    // 通过「选择页面」按钮回到引导页：把栈顶的页面记录弹掉，省去一次多余的返回。
-                    history.back();
+                const cur = history.state && history.state.appView;
+                if (view === 'portal') {
+                    // 站在页面记录上点「选择页面」：把这条记录弹掉，省去一次多余的返回。
+                    if (cur && cur !== 'portal') history.back();
+                    else history.replaceState({ appView: 'portal' }, '', viewHash('portal'));
+                } else if (cur && cur !== 'portal') {
+                    // 已经是页面记录（页面之间切换）：替换即可，保证一次返回就回到引导页。
+                    history.replaceState({ appView: view }, '', viewHash(view));
+                } else {
+                    // 从引导页进入页面 / 刷新直接落在某页：压入一条页面记录，返回键才有处可退。
+                    history.pushState({ appView: view }, '', viewHash(view));
                 }
             } catch (e) { /* 隐私模式 / file: 协议下忽略，功能退回为「返回键直接退出」 */ }
         }
@@ -9078,6 +9095,7 @@
         }
 
         window.onload = async function() {
+            markPortalBaseline();   // 先把当前历史记录标记为引导页基准，保证返回键始终有一次可退
             initTheme();
             loadBubblePref();   // 先按本地已存令牌恢复泡泡固定 / 自动漂偏好
             syncMenuDock();     // 立即应用入口形态（默认右侧固定「菜单」标签）
