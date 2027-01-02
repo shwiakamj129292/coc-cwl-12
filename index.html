@@ -1067,6 +1067,41 @@
         </div>
     </div>
 
+    <!-- 菜单与权限：配置每个功能项给 访客 / 管理者 / 管理员 谁看、归哪组、排第几（管理员配置，全站生效） -->
+    <div id="menu-perm-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[88vh]">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-user-shield"></i> 菜单与权限</h3>
+                <button type="button" onclick="closeMenuPermModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">自己决定气泡里每个功能给谁看：勾选该功能对 <strong class="text-cyan-300">访客</strong> / <strong class="text-emerald-300">管理者</strong> / <strong class="text-sky-300">管理员</strong> 是否可见，并设置它归到哪个功能大类、排在什么位置。配置存云端、全站生效。</p>
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] text-slate-400">配置范围：</span>
+                <button type="button" id="mp-scope-global" onclick="menuPermSetScope('')" class="text-xs px-3 py-1.5 rounded-lg border">全局默认</button>
+                <button type="button" id="mp-scope-page" onclick="menuPermSetScope('__page__')" class="text-xs px-3 py-1.5 rounded-lg border">当前页面</button>
+                <label class="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-400"><input type="checkbox" id="mp-show-all" onchange="renderMenuPerm()"> 显示全部档位</label>
+            </div>
+            <div id="menu-perm-body" class="overflow-y-auto pr-1 flex-1 space-y-2"></div>
+            <div class="flex space-x-3 pt-3 border-t border-slate-800">
+                <button type="button" onclick="menuPermResetScope()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2.5 rounded-xl text-sm font-medium transition"><i class="fa-solid fa-rotate-left mr-1"></i>恢复本范围默认</button>
+                <button type="button" onclick="closeMenuPermModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" id="mp-save" onclick="menuPermSave()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存到云端</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 工具台 / 命令面板：搜索并直接调用网站现有全部功能（按当前身份可见范围） -->
+    <div id="palette-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-start justify-center p-4 pt-[12vh]">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-xl rounded-2xl p-4 space-y-3 shadow-2xl flex flex-col max-h-[70vh]">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-magnifying-glass text-slate-400"></i>
+                <input id="palette-search" type="text" oninput="renderPaletteList()" placeholder="搜索功能：报名、记账、字体、时区、模块、设备…（回车执行第一条）" class="flex-1 bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-amber-400">
+                <button type="button" onclick="closePaletteModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="palette-body" class="overflow-y-auto pr-1 flex-1 space-y-1"></div>
+        </div>
+    </div>
+
     <!-- Rank (段位) Management Modal (Admin Only) -->
     <div id="rank-manage-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
@@ -1892,6 +1927,9 @@
         let defaultPageId = '';
         // 自助建页开关（缺省开启）：管理员可一键关闭，访客端据此隐藏「创建我的页面」入口。
         let selfServeEnabled = true;
+        // 气泡菜单与权限配置（云端同步、管理员配置全站生效）：控制每个功能项给哪些角色可见、归到哪组、排第几。
+        // 结构见后端 sanitizeMenuConfig；缺省为 {}（即全部沿用代码默认）。
+        let menuConfig = {};
         // 本页记录：当前正在编辑的记录（空字符串 = 新增）。
         let pageItemEditing = { pageId: '', itemId: '' };
         // 页面访问密码解锁令牌：{ 页面id: 令牌 }，仅保存在本机。
@@ -2037,6 +2075,7 @@
             clans = Array.isArray(data.clans) ? data.clans : [];
             defaultPageId = data.defaultPageId || '';
             selfServeEnabled = data.selfServeEnabled !== false;
+            menuConfig = (data.menuConfig && typeof data.menuConfig === 'object') ? data.menuConfig : {};
             rev = data.rev;
             saveStateCache();
         }
@@ -3014,9 +3053,12 @@
             else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '登录'));
             actions.innerHTML = actionBtns.join('');
 
-            // —— 功能菜单（可自定义分组与顺序）：每项带稳定的 key 与默认分组 ——
+            // —— 功能菜单（可自定义分组 / 顺序 / 可见角色）：每项带稳定的 key、默认分组与「默认最低可见档（tier）」——
+            // 全量构建所有档位的功能项（访客 / 管理者 / 管理员），随后按当前身份 + 云端权限配置过滤，
+            // 这样管理员才能把「原来是管理者专属」的功能下放给访客，或把某些功能从某档隐藏。
+            let menuTier = 'visitor';
             const items = [];
-            const add = (group, key, label, html) => items.push({ group, key, label, html });
+            const add = (group, key, label, html) => items.push({ group, key, label, html, tier: menuTier });
 
             // 页面导航：严格按「当前气泡的身份」渲染可见页面 ——
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
@@ -3031,6 +3073,9 @@
             // 默认登入页面：访客 / 管理者 / 管理员都可各自设置（存本机）。
             add('nav', 'landing', '默认登入页', barBtn('openLandingModal()', 'fa-house-flag', '默认登入页',
                 { title: '设置你每次打开 / 刷新本站时默认显示的页面（默认引导选择页；设置只存本机）' }));
+            // 工具台 / 命令面板：三种气泡都有，搜索并直接调用当前身份可见的全部功能，不必一层层翻菜单。
+            add('system', 'palette', '工具台', barBtn('openPaletteModal()', 'fa-magnifying-glass', '工具台',
+                { title: '命令面板：搜索并一键调用本站现有全部功能（当前身份可见的功能都可直接点）' }));
             // 报名记录：本页报名名单（与部落冲突相关）。
             if (asManager && currentPage() && (currentPage().clans || []).length) add('clash', 'signupRecords', '报名记录', barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
 
@@ -3042,8 +3087,10 @@
             if (isSiteOperator()) add('debt', 'debtlog', '欠钱记录', barBtn('openDebtlog()', 'fa-hand-holding-dollar', '欠钱记录',
                 { active: currentView === DEBTLOG_PAGE_ID, title: '记录谁欠我多少钱、谁的钱放在我这里，按人查看全部明细与合计' }));
 
-            // —— 本页工具：仅管理者（含管理员）气泡；访客气泡不出现 ——
-            if (asManager) {
+            // —— 本页工具：默认管理者（含管理员）可见；此处仍全量构建，供「菜单与权限」把某些项下放给访客 ——
+            // 依赖本页管理权限的项（如段位 / 本数 / 部落管理）仅在确有该页权限时才有意义，故仍按权限构建。
+            menuTier = 'manager';
+            {
                 add('me', 'managerAccount', '我的账号', barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
                 add('look', 'customCenter', '自定义中心', barBtn('openCustomCenterModal()', 'fa-cubes-stacked', '自定义中心',
                     { title: '集中给任意页面添加 / 编辑功能模块，也可新建页面或用建页向导拼装整页' }));
@@ -3099,9 +3146,13 @@
                 }
             }
 
-            // —— 全局管理：管理员气泡（或管理者气泡里的管理员）——
-            if (asAdmin) {
+            // —— 全局管理：默认管理员档可见（管理员气泡 / 管理者气泡里的管理员）；全量构建，供「菜单与权限」调整 ——
+            menuTier = 'admin';
+            {
                 add('site', 'pageManager', '页面管理', barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'));
+                // 菜单与权限：决定气泡里每个功能给访客 / 管理者 / 管理员谁看，以及分组与顺序（存云端、全站生效）。
+                add('site', 'menuPerm', '菜单与权限', barBtn('openMenuPermModal()', 'fa-user-shield', '菜单与权限',
+                    { title: '自己决定气泡里每个功能给访客 / 管理者 / 管理员谁看，以及分组与顺序（存云端、全站生效）' }));
                 if (asOwner) add('site', 'pageBuilder', '建页向导', barBtn('openPageBuilderModal()', 'fa-wand-magic-sparkles', '建页向导',
                     { title: '从模板 / 模块一键拼装一个新页面，全程可视化' }));
                 // 身处主界面时，主界面的各项设置已并入上方「本页工具」，此处只保留站点级管理，避免重复。
@@ -3140,8 +3191,13 @@
                 }
             }
 
-            lastMenuItems = items;
-            toolbar.innerHTML = renderMenuGroups(items);
+            // 全量目录（含各档位）留给「菜单与权限」弹窗；可见条目留给气泡渲染与「工具台」。
+            lastMenuCatalog = items;
+            const menuCfg = effectiveMenuConfig((page && page.id) || '');
+            const visRole = menuVisibilityRole(role);
+            const visibleItems = items.filter(it => menuItemRoles(it, menuCfg)[visRole]);
+            lastMenuItems = visibleItems;
+            toolbar.innerHTML = renderMenuGroups(visibleItems);
             const teBtn = document.getElementById('text-edit-toggle-btn');
             if (teBtn) teBtn.classList.toggle('bub-btn-active', textEditMode);
             const pteBtn = document.getElementById('page-text-edit-toggle-btn');
@@ -3266,29 +3322,78 @@
         // 细分分组 → 功能大类（把现有工具归入「功能大类」）。
         const GROUP_REMAP = { look: 'content', clash: 'data', work: 'data', debt: 'data', lib: 'data', site: 'system' };
         const MENU_GROUP_LABEL = Object.fromEntries(MENU_GROUP_DEFS.map(g => [g.id, g.label]));
-        let lastMenuItems = [];   // 上一次渲染气泡菜单时的条目（供「菜单自定义」弹窗读取）
+        let lastMenuItems = [];   // 上一次渲染气泡菜单时的可见条目（供「菜单自定义」弹窗与「工具台」读取）
+        let lastMenuCatalog = []; // 全量功能项目录（含各档位，供「菜单与权限」弹窗读取）
         // 用户可把某个功能项改挂到别的分组（覆盖其默认分组），存本机。
         function layoutGroupOverride() {
             let raw = null;
             try { raw = JSON.parse(localStorage.getItem(layoutKey('bubble-groups-map')) || 'null'); } catch (e) { raw = null; }
             return (raw && typeof raw === 'object') ? raw : {};
         }
-        function menuItemGroup(it) {
+        // ===== 云端「菜单与权限」配置：可见角色 + 分组 + 顺序（管理员配置，全站生效、随云端同步）=====
+        // 当前气泡对应的「可见性角色」：即用哪一档来看可见性。
+        // 内置账号（超级管理者）没有独立的管理员气泡，其「管理者」气泡即承担管理员档，故此处等同管理员。
+        function menuVisibilityRole(role) {
+            role = role || 'visitor';
+            if (role === 'manager' && isSuperManager()) return 'admin';
+            return role;
+        }
+        // 某一项在缺省状态下的可见角色（按它被构建时的档位 tier）。
+        function menuDefaultRoles(tier) {
+            if (tier === 'admin') return { visitor: false, manager: false, admin: true };
+            if (tier === 'manager') return { visitor: false, manager: true, admin: true };
+            return { visitor: true, manager: true, admin: true };
+        }
+        // 合并「全局 + 当前页」的菜单配置（页级字段覆盖全局）。
+        function effectiveMenuConfig(pageId) {
+            const g = (menuConfig && typeof menuConfig === 'object') ? menuConfig : {};
+            const p = (g.pages && pageId && g.pages[pageId] && typeof g.pages[pageId] === 'object') ? g.pages[pageId] : null;
+            return {
+                itemGroups: Object.assign({}, g.itemGroups, p && p.itemGroups),
+                itemRoles: Object.assign({}, g.itemRoles, p && p.itemRoles),
+                order: (p && Array.isArray(p.order) && p.order.length) ? p.order : (Array.isArray(g.order) ? g.order : []),
+                groups: (p && Array.isArray(p.groups) && p.groups.length) ? p.groups : (Array.isArray(g.groups) ? g.groups : [])
+            };
+        }
+        // 某一项的有效可见角色：显式配置优先，否则按 tier 默认。
+        function menuItemRoles(it, cfg) {
+            const base = menuDefaultRoles(it.tier);
+            const o = cfg && cfg.itemRoles ? cfg.itemRoles[it.key] : null;
+            if (!o || typeof o !== 'object') return base;
+            return {
+                visitor: (typeof o.visitor === 'boolean') ? o.visitor : base.visitor,
+                manager: (typeof o.manager === 'boolean') ? o.manager : base.manager,
+                admin: (typeof o.admin === 'boolean') ? o.admin : base.admin
+            };
+        }
+        // 功能项排序：云端顺序优先，未列出的项按本机顺序接在后面。
+        function menuOrder(items, cfg) {
+            const keys = items.map(it => it.key);
+            const local = layoutOrder(keys, layoutLoad('bubble-items'));
+            const cloud = (cfg && Array.isArray(cfg.order)) ? cfg.order.filter(k => keys.includes(k)) : [];
+            if (!cloud.length) return local;
+            return cloud.concat(local.filter(k => !cloud.includes(k)));
+        }
+        function menuItemGroup(it, cfg) {
+            cfg = cfg || effectiveMenuConfig((currentPage() && currentPage().id) || '');
+            const cloud = cfg.itemGroups ? cfg.itemGroups[it.key] : '';
+            if (cloud) return cloud;
             const raw = layoutGroupOverride()[it.key] || it.group;
             return GROUP_REMAP[raw] || raw;
         }
-        // 按「分组（可重排）→ 组内顺序（可重排）」渲染气泡菜单。
+        // 按「分组（可重排）→ 组内顺序（可重排）」渲染气泡菜单。分组 / 顺序优先取云端配置。
         function renderMenuGroups(items) {
-            const keys = items.map(it => it.key);
-            const order = layoutOrder(keys, layoutLoad('bubble-items'));
+            const cfg = effectiveMenuConfig((currentPage() && currentPage().id) || '');
+            const order = menuOrder(items, cfg);
             const idx = new Map(order.map((k, i) => [k, i]));
             const byGroup = new Map();
             items.forEach(it => {
-                const g = menuItemGroup(it);
+                const g = menuItemGroup(it, cfg);
                 if (!byGroup.has(g)) byGroup.set(g, []);
                 byGroup.get(g).push(it);
             });
-            const gOrder = layoutOrder(MENU_GROUP_DEFS.map(g => g.id), layoutLoad('bubble-groups'));
+            const gSaved = (cfg.groups && cfg.groups.length) ? cfg.groups : layoutLoad('bubble-groups');
+            const gOrder = layoutOrder(MENU_GROUP_DEFS.map(g => g.id), gSaved);
             return gOrder.map(gid => {
                 const list = (byGroup.get(gid) || []).slice().sort((a, b) => (idx.has(a.key) ? idx.get(a.key) : 0) - (idx.has(b.key) ? idx.get(b.key) : 0));
                 if (!list.length) return '';
@@ -8519,7 +8624,14 @@
             { id: 'inventory', label: '库存表', icon: 'fa-table', build: () => ({ type: 'table', title: '库存表', config: { columns: [{ key: 'name', label: '名称' }, { key: 'qty', label: '数量' }], rows: [] } }) },
             { id: 'stats-board', label: '数据看板', icon: 'fa-chart-simple', build: () => ({ type: 'stats', title: '数据看板', config: { items: [{ id: newRowId(), label: '指标一', value: '0' }, { id: newRowId(), label: '指标二', value: '0' }] } }) },
             { id: 'album', label: '图集', icon: 'fa-images', build: () => ({ type: 'gallery', title: '图集', config: { items: [] } }) },
-            { id: 'guide', label: '图文说明', icon: 'fa-align-left', build: () => ({ type: 'rich', title: '图文说明', config: { text: '# 标题\n- 要点一\n- 要点二\n\n正文，可放链接：https://' } }) }
+            { id: 'guide', label: '图文说明', icon: 'fa-align-left', build: () => ({ type: 'rich', title: '图文说明', config: { text: '# 标题\n- 要点一\n- 要点二\n\n正文，可放链接：https://' } }) },
+            { id: 'shopping', label: '购物清单', icon: 'fa-cart-shopping', build: () => ({ type: 'todo', title: '购物清单', config: { items: [{ id: newRowId(), text: '牛奶', done: false }, { id: newRowId(), text: '鸡蛋', done: false }] } }) },
+            { id: 'weekly', label: '每周计划', icon: 'fa-calendar-week', build: () => ({ type: 'todo', title: '每周计划', config: { items: ['周一', '周二', '周三', '周四', '周五', '周末'].map(t => ({ id: newRowId(), text: t, done: false })) } }) },
+            { id: 'budget', label: '收支流水', icon: 'fa-file-invoice-dollar', build: () => ({ type: 'table', title: '收支流水', config: { columns: [{ key: 'date', label: '日期' }, { key: 'item', label: '项目' }, { key: 'amount', label: '金额' }], rows: [] } }) },
+            { id: 'contacts', label: '通讯录', icon: 'fa-address-book', build: () => ({ type: 'table', title: '通讯录', config: { columns: [{ key: 'name', label: '姓名' }, { key: 'phone', label: '电话' }, { key: 'note', label: '备注' }], rows: [] } }) },
+            { id: 'signup', label: '报名登记', icon: 'fa-clipboard-user', build: () => ({ type: 'form', title: '报名登记', config: { fields: [{ key: 'name', label: '姓名', type: 'text' }, { key: 'contact', label: '联系方式', type: 'text' }, { key: 'count', label: '人数', type: 'number' }, { key: 'note', label: '备注', type: 'text' }], records: [] } }) },
+            { id: 'study', label: '学习计划', icon: 'fa-book-open-reader', build: () => ({ type: 'progress', title: '学习计划', config: { items: [{ id: newRowId(), label: '第一章', value: 0, max: 100 }, { id: newRowId(), label: '第二章', value: 0, max: 100 }] } }) },
+            { id: 'metrics2', label: '数据对比', icon: 'fa-chart-column', build: () => ({ type: 'stats', title: '数据对比', config: { items: [{ id: newRowId(), label: '本月', value: '0' }, { id: newRowId(), label: '上月', value: '0' }, { id: newRowId(), label: '同比', value: '0' }] } }) }
         ];
         const BLOCK_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
         let _mainBlocks = [];         // 主界面模块的本地缓存（与 systemMeta.mainBlocks 同步）
@@ -9453,9 +9565,209 @@
             }
         }
 
-        // ===== 本页「数据填报表」用户端 UI =====
-        // 填报控件统一样式。
-        const PAGE_FORM_INPUT = 'w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500';
+        // ===== 菜单与权限（云端配置）：给每个功能项设置可见角色 / 分组 / 顺序 =====
+        let menuPermDraft = null;    // 编辑中的 menuConfig 深拷贝（点保存才写回云端）
+        let menuPermScopeId = '';    // '' = 全局默认；否则为具体页面 id
+        function openMenuPermModal() {
+            if (!isSiteOperator()) { alert('只有管理员可以配置菜单与权限。'); return; }
+            menuPermDraft = JSON.parse(JSON.stringify(menuConfig || {}));
+            menuPermScopeId = '';
+            const showAll = document.getElementById('mp-show-all');
+            if (showAll) showAll.checked = true;
+            const modal = document.getElementById('menu-perm-modal');
+            if (modal) modal.classList.remove('hidden');
+            renderMenuPerm();
+        }
+        function closeMenuPermModal() {
+            menuPermDraft = null;
+            const modal = document.getElementById('menu-perm-modal');
+            if (modal) modal.classList.add('hidden');
+        }
+        function menuPermSetScope(v) {
+            menuPermScopeId = (v === '__page__') ? ((currentPage() && currentPage().id) || '') : v;
+            renderMenuPerm();
+        }
+        // 当前编辑范围内的配置子对象（保存时使用；取用 getter 时不要 create）。
+        function menuPermTarget(create) {
+            if (!menuPermDraft) menuPermDraft = {};
+            if (!menuPermScopeId) return menuPermDraft;
+            if (!menuPermDraft.pages) { if (!create) return {}; menuPermDraft.pages = {}; }
+            if (!menuPermDraft.pages[menuPermScopeId]) {
+                if (!create) return {};
+                menuPermDraft.pages[menuPermScopeId] = {};
+            }
+            return menuPermDraft.pages[menuPermScopeId];
+        }
+        // 某个功能项在当前编辑范围下的「有效可见角色」（全局 + 页级 + tier 默认，逐层覆盖）。
+        function menuPermEffectiveRoles(key, tier) {
+            const g = menuPermDraft || {};
+            const roles = menuDefaultRoles(tier);
+            const apply = (o) => {
+                if (!o || !o[key] || typeof o[key] !== 'object') return;
+                for (const r of ['visitor', 'manager', 'admin']) {
+                    if (typeof o[key][r] === 'boolean') roles[r] = o[key][r];
+                }
+            };
+            apply(g.itemRoles);
+            if (menuPermScopeId && g.pages && g.pages[menuPermScopeId]) apply(g.pages[menuPermScopeId].itemRoles);
+            return roles;
+        }
+        function menuPermToggle(key, role, checked) {
+            const t = menuPermTarget(true);
+            if (!t.itemRoles) t.itemRoles = {};
+            if (!t.itemRoles[key] || typeof t.itemRoles[key] !== 'object') t.itemRoles[key] = {};
+            t.itemRoles[key][role] = !!checked;
+        }
+        function menuPermSetGroup(key, gid) {
+            const t = menuPermTarget(true);
+            if (!t.itemGroups) t.itemGroups = {};
+            if (!gid) delete t.itemGroups[key]; else t.itemGroups[key] = gid;
+        }
+        function menuPermMove(key, dir) {
+            const t = menuPermTarget(true);
+            const keys = lastMenuCatalog.map(it => it.key);
+            const order = (t.order && t.order.length) ? layoutOrder(keys, t.order) : layoutOrder(keys, menuPermScopeOrderFallback());
+            const i = order.indexOf(key);
+            if (i < 0) return;
+            const j = i + dir;
+            if (j < 0 || j >= order.length) return;
+            [order[i], order[j]] = [order[j], order[i]];
+            t.order = order;
+            renderMenuPerm();
+        }
+        function menuPermScopeOrderFallback() {
+            // 编辑某页时，若该页还没自定义顺序，则以全局顺序为起点。
+            return (menuPermDraft && Array.isArray(menuPermDraft.order)) ? menuPermDraft.order : [];
+        }
+        function menuPermResetScope() {
+            if (!menuPermDraft) return;
+            if (!menuPermScopeId) { menuPermDraft = {}; }
+            else if (menuPermDraft.pages) { delete menuPermDraft.pages[menuPermScopeId]; }
+            renderMenuPerm();
+        }
+        async function menuPermSave() {
+            const btn = document.getElementById('mp-save');
+            if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+            try {
+                await api('/api/settings', { method: 'PUT', auth: true, body: { menuConfig: menuPermDraft || {} } });
+                menuConfig = JSON.parse(JSON.stringify(menuPermDraft || {}));
+                closeMenuPermModal();
+                renderManagerPanel();
+                alert('菜单与权限已保存到云端，全站生效。');
+            } catch (e) {
+                alert('保存失败：' + ((e.data && e.data.error) || e.message));
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '保存到云端'; }
+            }
+        }
+        function renderMenuPerm() {
+            const body = document.getElementById('menu-perm-body');
+            if (!body || !menuPermDraft) return;
+            const page = currentPage();
+            const pageId = (page && page.id) || '';
+            // 范围按钮态
+            const gBtn = document.getElementById('mp-scope-global');
+            const pBtn = document.getElementById('mp-scope-page');
+            if (gBtn) gBtn.className = 'text-xs px-3 py-1.5 rounded-lg border ' + (menuPermScopeId ? 'bg-slate-800 border-slate-600 text-slate-300' : 'bg-amber-500 border-amber-400 text-slate-900 font-bold');
+            if (pBtn) {
+                pBtn.textContent = page ? ('当前页面 · ' + (page.title || pageId)) : '当前页面';
+                pBtn.className = 'text-xs px-3 py-1.5 rounded-lg border ' + (menuPermScopeId ? 'bg-amber-500 border-amber-400 text-slate-900 font-bold' : 'bg-slate-800 border-slate-600 text-slate-300');
+            }
+            const showAllEl = document.getElementById('mp-show-all');
+            const showAll = showAllEl ? showAllEl.checked : true;
+            const items = lastMenuCatalog.filter(it => showAll || it.tier !== 'admin');
+            if (!items.length) { body.innerHTML = '<p class="text-[11px] text-slate-400">当前没有可选的功能项。</p>'; return; }
+            // 排序：优先用本范围 order，其次全局 order，其次本机顺序。
+            const t = menuPermTarget(false);
+            const keys = items.map(it => it.key);
+            const baseOrder = (t.order && t.order.length) ? t.order : ((menuPermDraft.order && menuPermDraft.order.length) ? menuPermDraft.order : []);
+            const order = baseOrder.length ? layoutOrder(keys, baseOrder) : layoutOrder(keys, layoutLoad('bubble-items'));
+            const idx = new Map(order.map((k, i) => [k, i]));
+            const gidOf = (it) => {
+                const t2 = menuPermTarget(false);
+                return (t2.itemGroups && t2.itemGroups[it.key]) || (menuPermDraft.itemGroups && menuPermDraft.itemGroups[it.key]) || menuItemGroup(it);
+            };
+            const byGroup = new Map();
+            items.forEach(it => {
+                const g = gidOf(it);
+                if (!byGroup.has(g)) byGroup.set(g, []);
+                byGroup.get(g).push(it);
+            });
+            const gSaved = (t.groups && t.groups.length) ? t.groups : ((menuPermDraft.groups && menuPermDraft.groups.length) ? menuPermDraft.groups : layoutLoad('bubble-groups'));
+            const gOrder = layoutOrder(MENU_GROUP_DEFS.map(g => g.id), gSaved);
+            const tierLabel = { visitor: '访客档', manager: '管理者档', admin: '管理员档' };
+            let html = '';
+            gOrder.forEach(gid => {
+                const list = (byGroup.get(gid) || []).slice().sort((a, b) => (idx.has(a.key) ? idx.get(a.key) : 0) - (idx.has(b.key) ? idx.get(b.key) : 0));
+                if (!list.length) return;
+                html += `<div class="text-[11px] font-bold text-amber-300 pt-2">${escapeHtml(MENU_GROUP_LABEL[gid] || gid)}</div>`;
+                html += list.map((it, i) => {
+                    const roles = menuPermEffectiveRoles(it.key, it.tier);
+                    const sel = ['<option value="">（默认分组）</option>'].concat(
+                        MENU_GROUP_DEFS.map(g => `<option value="${g.id}"${gidOf(it) === g.id ? ' selected' : ''}>${escapeHtml(g.label)}</option>`)
+                    ).join('');
+                    const chk = (role, label, color) => `<label class="inline-flex items-center gap-1 text-[10px] ${color}"><input type="checkbox" ${roles[role] ? 'checked' : ''} onchange="menuPermToggle('${escapeAttr(it.key)}', '${role}', this.checked)">${label}</label>`;
+                    return `<div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-lg px-2 py-1.5">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <span class="text-[11px] text-slate-200 truncate" title="${escapeAttr(it.label || it.key)}">${escapeHtml(it.label || it.key)}</span>
+                            <span class="text-[9px] text-slate-500 shrink-0">${tierLabel[it.tier] || ''}</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            ${chk('visitor', '访客', 'text-cyan-300')}
+                            ${chk('manager', '管理者', 'text-emerald-300')}
+                            ${chk('admin', '管理员', 'text-sky-300')}
+                            <select onchange="menuPermSetGroup('${escapeAttr(it.key)}', this.value)" class="bg-slate-800 border border-slate-600 rounded text-[10px] text-slate-300 px-1 py-0.5">${sel}</select>
+                            <div class="flex gap-1">${miniBtn(`menuPermMove('${escapeQuotes(it.key)}', -1)`, 'fa-arrow-up', i === 0)}${miniBtn(`menuPermMove('${escapeQuotes(it.key)}', 1)`, 'fa-arrow-down', i === list.length - 1)}</div>
+                        </div>
+                    </div>`;
+                }).join('');
+            });
+            body.innerHTML = html;
+        }
+
+        // ===== 工具台 / 命令面板：搜索并直接调用当前身份可见的全部功能 =====
+        function openPaletteModal() {
+            const modal = document.getElementById('palette-modal');
+            if (modal) modal.classList.remove('hidden');
+            const s = document.getElementById('palette-search');
+            if (s) { s.value = ''; }
+            renderPaletteList();
+            if (s) s.focus();
+        }
+        function closePaletteModal() {
+            const modal = document.getElementById('palette-modal');
+            if (modal) modal.classList.add('hidden');
+        }
+        function paletteFiltered() {
+            const s = document.getElementById('palette-search');
+            const q = (s ? s.value : '').trim().toLowerCase();
+            const items = lastMenuItems.slice();
+            if (!q) return items;
+            return items.filter(it => String(it.label || '').toLowerCase().includes(q) || String(it.key || '').toLowerCase().includes(q));
+        }
+        function renderPaletteList() {
+            const body = document.getElementById('palette-body');
+            if (!body) return;
+            const list = paletteFiltered();
+            if (!list.length) { body.innerHTML = '<p class="text-[11px] text-slate-400 px-1 py-2">没有匹配的功能。换个关键词试试。</p>'; return; }
+            body.innerHTML = list.map(it => `<div class="flex items-center gap-2 px-1 py-1 rounded-lg hover:bg-slate-800/60">${it.html}<span class="text-[10px] text-slate-500">${escapeHtml(MENU_GROUP_LABEL[menuItemGroup(it)] || '')}</span></div>`).join('');
+        }
+        // 回车执行搜索结果里的第一条功能。
+        document.addEventListener('keydown', (e) => {
+            const modal = document.getElementById('palette-modal');
+            if (!modal || modal.classList.contains('hidden')) return;
+            if (e.key === 'Escape') { closePaletteModal(); return; }
+            if (e.key === 'Enter') {
+                const s = document.getElementById('palette-search');
+                if (document.activeElement !== s) return;
+                const first = paletteFiltered()[0];
+                if (!first) return;
+                const btn = modal.querySelector('#palette-body button');
+                if (btn) { btn.click(); closePaletteModal(); }
+            }
+        });
+
+
         // 正在编辑的填报记录 id（null 表示「新建」），仅影响本页表单的预填与提交方式。
         let pageFormEditId = null;
 
