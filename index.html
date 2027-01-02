@@ -2951,6 +2951,77 @@
             { id: 'clans',     label: '部落报名' },
             { id: 'footer',    label: '认证说明与简报' }
         ];
+        // 提醒条目注册表：按「所属提醒区」列出每个可以上移 / 下移的小卡片 id 与显示名。
+        // 有的条目是「二选一 / 多选一」（如工时偏长或分段休息），共用一个 id，保证顺序稳定。
+        const WORKLOG_TIP_SECTIONS = [
+            { id: 'alerts', label: '今日重点提醒', items: [
+                { id: 'alertTodayNone', label: '今天还没记录' },
+                { id: 'alertHotNoon',   label: '正午高温避暑' },
+                { id: 'alertHydrate',   label: '补水与电解质' }
+            ] },
+            { id: 'trend', label: '近期数据统计与建议', items: [
+                { id: 'trendW7',    label: '最近 1 周 vs 上一周' },
+                { id: 'trendM30',   label: '最近 1 个月 vs 上一个月' },
+                { id: 'trendD3',    label: '最近几天较连续' },
+                { id: 'trendToday', label: '今天 vs 昨天' },
+                { id: 'trendNone',  label: '还没有足够数据' }
+            ] },
+            { id: 'work', label: '工作与恢复提醒', items: [
+                { id: 'workTodayHours', label: '今日工时偏长 / 注意分段休息' },
+                { id: 'workWeekHours',  label: '一周工时超标 / 偏高' },
+                { id: 'workRest',       label: '建议安排休息日 / 该安排休息了' },
+                { id: 'workLateHome',   label: '晚归影响睡眠' }
+            ] },
+            { id: 'health', label: '健康 / 睡眠 / 作息提醒', items: [
+                { id: 'healthSleepBase',  label: '睡眠记录 / 达标 / 不足' },
+                { id: 'healthSleepLate',  label: '入睡偏晚' },
+                { id: 'healthSleepDebt',  label: '睡眠欠账' },
+                { id: 'healthSleepTrend', label: '睡眠趋势（近 1 周 / 1 个月）' },
+                { id: 'healthExercise',   label: '本周运动建议' },
+                { id: 'healthHormone',    label: '荷尔蒙与作息节律' },
+                { id: 'healthWeight',     label: '健康档案 / 体重提醒' }
+            ] },
+            { id: 'misc', label: '其它注意事项', items: [
+                { id: 'miscDaily',     label: '今日注意事项（每日轮换）' },
+                { id: 'miscReference', label: '通用防疲劳建议与机构依据' }
+            ] }
+        ];
+        // 所有提醒条目的扁平静态清单（含默认所属提醒区）：用于全局排序与「改挂到哪个提醒区」。
+        function tipAllDefs() {
+            return WORKLOG_TIP_SECTIONS.flatMap(s => s.items.map(i => ({ id: i.id, label: i.label, section: s.id })));
+        }
+        function tipHomeSection(id) { const d = tipAllDefs().find(x => x.id === id); return d ? d.section : ''; }
+        // 用户可把某个提醒条目改挂到别的提醒区（覆盖其默认区），存本机。
+        function tipSectionOverride() {
+            let raw = null;
+            try { raw = JSON.parse(localStorage.getItem(layoutKey('tips-map')) || 'null'); } catch (e) { raw = null; }
+            return (raw && typeof raw === 'object') ? raw : {};
+        }
+        function tipEffectiveSection(id) { return tipSectionOverride()[id] || tipHomeSection(id); }
+        function tipGlobalOrder() { return layoutOrder(tipAllDefs().map(d => d.id), layoutLoad('tips-order')); }
+        // 把「本次实际出现的提醒条目」按各自生效的提醒区分发（区内顺序取全局记忆顺序）。
+        function worklogDistributeTips(pool) {
+            const by = {};
+            WORKLOG_TIP_SECTIONS.forEach(s => { by[s.id] = []; });
+            pool.forEach(t => {
+                const sec = tipEffectiveSection(t.id) || t.section;
+                (by[sec] || (by[sec] = [])).push(t);
+            });
+            const idx = {};
+            tipGlobalOrder().forEach((k, i) => { if (!(k in idx)) idx[k] = i; });
+            Object.keys(by).forEach(sec => {
+                by[sec].sort((a, b) => ((a.id in idx) ? idx[a.id] : 1e6) - ((b.id in idx) ? idx[b.id] : 1e6));
+            });
+            return by;
+        }
+        let _worklogTipsCache = null;
+        // 同一次渲染里只计算一次提醒池（按 items 引用缓存）。
+        function worklogTipsBySection(items) {
+            if (_worklogTipsCache && _worklogTipsCache.itemsRef === items) return _worklogTipsCache.by;
+            const by = worklogDistributeTips(worklogTipPool(items));
+            _worklogTipsCache = { itemsRef: items, by };
+            return by;
+        }
 
         // ===== 「布局 / 顺序」自定义弹窗（工作记录模块 & 功能菜单共用）=====
         let layoutModalKind = '';
@@ -3000,6 +3071,32 @@
                         <div class="flex gap-1">${miniBtn(`worklogMoveModule('${id}', -1)`, 'fa-arrow-up', i === 0)}${miniBtn(`worklogMoveModule('${id}', 1)`, 'fa-arrow-down', i === order.length - 1)}</div>
                     </div>`;
                 }).join('');
+                return;
+            }
+            if (layoutModalKind === 'worklog-tips') {
+                title.textContent = '自定义提醒条目顺序';
+                desc.textContent = '把提醒小卡片上移 / 下移，或用右侧下拉把它改挂到别的提醒区（例如把「其它注意事项」里的内容挪到「今日重点提醒」）。设置只存本机。';
+                const defs = tipAllDefs();
+                const order = tipGlobalOrder();
+                const idx = new Map(order.map((k, i) => [k, i]));
+                let html = '';
+                WORKLOG_TIP_SECTIONS.forEach(sec => {
+                    const list = defs.filter(d => tipEffectiveSection(d.id) === sec.id)
+                        .sort((a, b) => (idx.has(a.id) ? idx.get(a.id) : 0) - (idx.has(b.id) ? idx.get(b.id) : 0));
+                    if (!list.length) return;
+                    html += `<div class="text-[11px] font-bold text-amber-300 pt-2">${escapeHtml(sec.label)}</div>`;
+                    html += list.map((d, i) => {
+                        const sel = WORKLOG_TIP_SECTIONS.map(s => `<option value="${s.id}"${tipEffectiveSection(d.id) === s.id ? ' selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
+                        return `<div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-lg px-2 py-1.5">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-[11px] text-slate-200 truncate">${escapeHtml(d.label)}</span>
+                                <select onchange="worklogSetTipSection('${d.id}', this.value)" class="bg-slate-800 border border-slate-600 rounded text-[10px] text-slate-300 px-1 py-0.5">${sel}</select>
+                            </div>
+                            <div class="flex gap-1">${miniBtn(`worklogMoveTip('${d.id}', -1)`, 'fa-arrow-up', i === 0)}${miniBtn(`worklogMoveTip('${d.id}', 1)`, 'fa-arrow-down', i === list.length - 1)}</div>
+                        </div>`;
+                    }).join('');
+                });
+                body.innerHTML = html;
                 return;
             }
             title.textContent = '自定义功能菜单';
@@ -3069,6 +3166,29 @@
             renderCustomPage();
             renderLayoutModal();
         }
+        // 提醒条目上移 / 下移：在同一条「生效提醒区」内与相邻条目交换（跨区全局顺序里跳过别区项）。
+        function worklogMoveTip(id, dir) {
+            const order = layoutOrder(tipAllDefs().map(d => d.id), layoutLoad('tips-order'));
+            const mySec = tipEffectiveSection(id);
+            const i = order.indexOf(id);
+            if (i < 0) return;
+            let j = i + dir;
+            while (j >= 0 && j < order.length && tipEffectiveSection(order[j]) !== mySec) j += dir;
+            if (j < 0 || j >= order.length) return;
+            [order[i], order[j]] = [order[j], order[i]];
+            layoutSave('tips-order', order);
+            renderCustomPage();
+            renderLayoutModal();
+        }
+        // 把某个提醒条目改挂到别的提醒区（覆盖其默认区）。
+        function worklogSetTipSection(id, gid) {
+            const home = tipHomeSection(id);
+            const map = tipSectionOverride();
+            if (gid === home) delete map[id]; else map[id] = gid;
+            try { localStorage.setItem(layoutKey('tips-map'), JSON.stringify(map)); } catch (e) {}
+            renderCustomPage();
+            renderLayoutModal();
+        }
         // 恢复默认顺序（按当前弹窗类型）。
         function resetLayoutOrder() {
             if (layoutModalKind === 'worklog') {
@@ -3076,6 +3196,10 @@
                 renderCustomPage();
             } else if (layoutModalKind === 'page') {
                 layoutSave('page-modules', []);
+                renderCustomPage();
+            } else if (layoutModalKind === 'worklog-tips') {
+                layoutSave('tips-order', []);
+                try { localStorage.removeItem(layoutKey('tips-map')); } catch (e) {}
                 renderCustomPage();
             } else if (layoutModalKind === 'bubble') {
                 layoutSave('bubble-items', []);
@@ -6766,6 +6890,85 @@
             return { today, todayRecs, todayHours, latestEndMin, weekHours, streak, yesterdayKey, yesterdayRecs, yesterdayHours, d3, w7, w30, prevW7, prevM30 };
         }
 
+        // 汇总「本次实际出现的全部提醒条目」（含默认所属提醒区），一次算好供各区按需取用：
+        // 这样某条提醒就能被用户改挂到别区（例如把「其它注意事项」的每日提示挪到「今日重点提醒」）。
+        function worklogTipPool(items) {
+            const ctx = worklogAdviceCtx(items);
+            const pool = [];
+            const add = (section, id, level, icon, title, text, src) => pool.push({ section, id, level, icon, title, text, src });
+
+            // —— 今日重点提醒 ——
+            const p = zonedParts(displayTz(), new Date());
+            if (!ctx.todayRecs.length) {
+                const yTip = ctx.yesterdayRecs.length ? `昨天工作了 ${worklogFmtHours(ctx.yesterdayHours)}，今天暂时还没有记录。` : '昨天也没有记录。';
+                add('alerts', 'alertTodayNone', 'info', 'fa-circle-info', '今天还没记录', `${yTip}录入今天的出发 / 回家时间后，本页会自动给出当天的防疲劳、睡眠、运动与恢复建议，并对比最近几天 / 1 周 / 1 个月的数据。`, '');
+            }
+            if (p.hour >= 11 && p.hour <= 15) add('alerts', 'alertHotNoon', 'warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
+            add('alerts', 'alertHydrate', 'info', 'fa-droplet', '补水与电解质', '高温下每小时约补 750ml 水、每 15～20 分钟喝几口；大量出汗持续数小时时补充含电解质的饮品，少喝高糖 / 高咖啡因饮料，别等口渴才喝。', 'ILO / CDC-NIOSH');
+
+            // —— 近期数据统计与建议 ——
+            const wDiff = ctx.w7.totalHours - ctx.prevW7.totalHours;
+            if (ctx.w7.workDays || ctx.prevW7.workDays) add('trend', 'trendW7', wDiff > 10 ? 'warn' : 'info', 'fa-chart-line', '最近 1 周 vs 上一周', `近 1 周 ${worklogFmtHours(ctx.w7.totalHours)} · 出勤 ${ctx.w7.workDays} 天；上一周 ${worklogFmtHours(ctx.prevW7.totalHours)} · ${ctx.prevW7.workDays} 天，${wDiff >= 0 ? '增加' : '减少'}约 ${worklogFmtHours(Math.abs(wDiff))}。${wDiff > 10 ? '上升较快，注意安排休息日、别让疲劳累积。' : wDiff < -5 ? '下降较多，留意是否影响收入目标。' : ''}`, '');
+            const mDiff = ctx.w30.totalHours - ctx.prevM30.totalHours;
+            if (ctx.w30.workDays || ctx.prevM30.workDays) add('trend', 'trendM30', 'info', 'fa-calendar', '最近 1 个月 vs 上一个月', `近 30 天 ${worklogFmtHours(ctx.w30.totalHours)} · 出勤 ${ctx.w30.workDays} 天（日均 ${worklogFmtHours(ctx.w30.avgPerDay)}）；上一个 30 天 ${worklogFmtHours(ctx.prevM30.totalHours)} · ${ctx.prevM30.workDays} 天，${mDiff >= 0 ? '增加' : '减少'}约 ${worklogFmtHours(Math.abs(mDiff))}。`, '');
+            if (ctx.d3.workDays >= 3) add('trend', 'trendD3', 'info', 'fa-layer-group', '最近几天较连续', `最近 3 天里有 ${ctx.d3.workDays} 天在工作，累计 ${worklogFmtHours(ctx.d3.totalHours)}。连轴转时更要保证睡眠与三餐，抽空下车活动。`, 'CDC / NIOSH');
+            const tDiff = ctx.todayHours - ctx.yesterdayHours;
+            if (ctx.todayRecs.length && ctx.yesterdayRecs.length) add('trend', 'trendToday', 'info', 'fa-scale-balanced', '今天 vs 昨天', `今天 ${worklogFmtHours(ctx.todayHours)}，昨天 ${worklogFmtHours(ctx.yesterdayHours)}，${Math.abs(tDiff) <= 1.5 ? '两天接近' : (tDiff > 0 ? '今天多' : '今天少') + '约 ' + worklogFmtHours(Math.abs(tDiff))}。`, '');
+            if (!pool.some(t => t.section === 'trend')) add('trend', 'trendNone', 'info', 'fa-circle-info', '还没有足够数据', '多记录几天出发 / 回家时间与睡眠，这里就会自动算出「最近几天 / 1 周 / 1 个月」的工时、收入与睡眠对比，并给出针对性建议。', '');
+
+            // —— 工作与恢复提醒 ——
+            const hhmm = (min) => String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+            if (ctx.todayHours >= 10) add('work', 'workTodayHours', 'warn', 'fa-triangle-exclamation', '今日工时偏长', `今天已工作 ${worklogFmtHours(ctx.todayHours)}，明显超过常见的每日 8 小时。长期每周工作 ≥55 小时会令中风与缺血性心脏病风险显著上升，收工后务必充分休息。`, 'WHO / ILO');
+            else if (ctx.todayHours >= 6) add('work', 'workTodayHours', 'info', 'fa-hourglass-half', '注意分段休息', `今天已工作 ${worklogFmtHours(ctx.todayHours)}。建议「工作 50～90 分钟 → 下车活动 5～10 分钟」，别一次连轴转。`, 'ILO / OSHA');
+            if (ctx.weekHours >= 55) add('work', 'workWeekHours', 'warn', 'fa-heart-pulse', '一周工时超标', `近 7 天累计 ${worklogFmtHours(ctx.weekHours)}，已到 WHO / ILO 提示的高风险区间（每周 ≥55 小时）。请尽快安排一天完全不接单的休息日。`, 'WHO / ILO');
+            else if (ctx.weekHours >= 45) add('work', 'workWeekHours', 'info', 'fa-heart-pulse', '一周工时偏高', `近 7 天累计 ${worklogFmtHours(ctx.weekHours)}。注意保留休息日，别让疲劳累积。`, 'WHO / ILO');
+            if (ctx.streak >= 7) add('work', 'workRest', 'warn', 'fa-bed', '建议安排休息日', `你已连续出勤 ${ctx.streak} 天没有休息。恢复不足会放大疲劳与事故风险，这周至少安排 1 天彻底休息。`, 'CDC / NIOSH');
+            else if (ctx.streak >= 5) add('work', 'workRest', 'info', 'fa-bed', '该安排休息了', `已连续出勤 ${ctx.streak} 天，建议这一两天安排半天到一天的休息。`, 'CDC / NIOSH');
+            if (ctx.latestEndMin >= 22 * 60 + 30) add('work', 'workLateHome', 'warn', 'fa-moon', '晚归影响睡眠', `今天最晚 ${hhmm(ctx.latestEndMin)} 才收工。回家还要洗澡、吃饭、放松，很容易拖到凌晨才睡。建议到家先洗澡，睡前 1 小时放下手机、别喝咖啡 / 浓茶，固定入睡时间。`, 'AASM / SRS');
+
+            // —— 健康 / 睡眠 / 作息提醒 ——
+            const sleep = worklogSleepStats();
+            const body = worklogLoadBody();
+            const height = worklogNum(body.height), weight = worklogNum(body.weight);
+            const bmi = worklogBmi(height, weight);
+            if (!sleep.last) {
+                add('health', 'healthSleepBase', 'info', 'fa-bed', '记录你的睡眠', '填一条「几点睡 / 几点醒」，这里会自动算出睡了多久，并按 7 小时底线给出提醒。', '');
+            } else {
+                const lh = worklogSleepHours(sleep.last);
+                if (lh > 0 && lh < 7) add('health', 'healthSleepBase', 'warn', 'fa-bed', '昨晚睡眠不足', `昨晚约睡 ${worklogFmtHours(lh)}，低于成年人建议的每晚 7 小时以上。长期睡眠不足会削弱免疫、增加心血管与代谢问题风险，而且人会误以为自己状态还行。`, 'AASM / SRS / CDC');
+                else if (lh >= 7) add('health', 'healthSleepBase', 'good', 'fa-bed', '睡眠达标', `昨晚约睡 ${worklogFmtHours(lh)}，达到成年人 7 小时以上的建议，继续保持规律作息。`, 'AASM / SRS');
+                const sleepMin = worklogToMin(sleep.last.sleep);
+                if (sleepMin != null && (sleepMin >= 23 * 60 + 30 || sleepMin < 3 * 60)) add('health', 'healthSleepLate', 'warn', 'fa-moon', '入睡偏晚', `最近一次约 ${escapeHtml(sleep.last.sleep)} 才睡。夜间强光（手机、车灯）会抑制褪黑素、推迟入睡，长期颠倒作息会打乱皮质醇等激素节律。尽量固定入睡时间、睡前调暗灯光。`, 'CDC / NIOSH');
+                if (sleep.avgHours > 0 && sleep.avgHours < 7) add('health', 'healthSleepDebt', 'info', 'fa-chart-simple', '睡眠欠账', `近 7 次记录平均睡 ${sleep.avgHours.toFixed(1)} 小时，低于 7 小时建议值。可以早点结束晚班、把洗澡与放松前移，给自己留够睡眠时间。`, 'AASM / SRS');
+            }
+            const sw7 = worklogSleepWindow(7), sw30 = worklogSleepWindow(30);
+            if (sw7.count || sw30.count) {
+                const parts = [];
+                if (sw7.count) parts.push(`近 1 周 ${sw7.count} 条，平均 ${sw7.avg.toFixed(1)} 小时`);
+                if (sw30.count) parts.push(`近 1 个月 ${sw30.count} 条，平均 ${sw30.avg.toFixed(1)} 小时`);
+                const low = (sw7.count && sw7.avg < 7) || (sw30.count && sw30.avg < 7);
+                const trend = (sw7.count && sw30.count && sw7.avg - sw30.avg > 0.5) ? '近 1 周比近 1 个月有回升，继续保持。' : (sw7.count && sw30.count && sw30.avg - sw7.avg > 0.5) ? '近 1 周比近 1 个月下降，注意别让晚班拖后入睡时间。' : '';
+                add('health', 'healthSleepTrend', low ? 'warn' : 'good', 'fa-chart-simple', '睡眠趋势（最近 1 周 / 1 个月）', `${parts.join('；')}。${low ? '整体低于 7 小时建议值，长期如此会累积睡眠欠账，尽量固定入睡时间、把晚班往前收。' : '整体达到 7 小时建议值，继续保持规律作息。'}${trend}`, 'AASM / SRS');
+            }
+            add('health', 'healthExercise', 'info', 'fa-person-biking', '本周运动建议', '成人每周建议累计 150～300 分钟中等强度运动（WHO）。骑行本身就有活动量，但久骑造成的颈肩、腰背紧张要靠拉伸与核心训练补回来，收工后各做 5～10 分钟即可。', 'WHO');
+            if (ctx.latestEndMin >= 21 * 60 || ctx.todayHours >= 9) add('health', 'healthHormone', 'info', 'fa-wave-square', '荷尔蒙与作息节律', '长时间高强度工作与晚归会让身体持续处于应激状态（皮质醇、肾上腺素偏高），又抑制夜间褪黑素分泌；白天皮质醇该高却低、夜里该低却高，久了就容易白天犯困、夜里难睡。规律作息 + 睡前远离强光是最有效的调节。', 'CDC / NIOSH');
+            if (!(height > 0 && weight > 0)) {
+                add('health', 'healthWeight', 'info', 'fa-weight-scale', '补全健康档案', '填写身高体重后，这里会显示你的 BMI，并按体重状况给出饮食与运动提醒。', '');
+            } else {
+                const info = worklogBmiInfo(bmi);
+                if (bmi >= 25) add('health', 'healthWeight', 'warn', 'fa-weight-scale', '体重管理提醒', `你的 BMI 约 ${bmi.toFixed(1)}（${info.label}）。结合规律运动与少糖少油的饮食，循序渐进地减重对心血管与关节负担都有好处。`, 'WHO');
+                else if (bmi < 18.5) add('health', 'healthWeight', 'warn', 'fa-weight-scale', '偏瘦提醒', `你的 BMI 约 ${bmi.toFixed(1)}（偏瘦）。注意规律三餐与蛋白质摄入，别用能量饮料代替正餐。`, 'WHO');
+                else add('health', 'healthWeight', 'good', 'fa-weight-scale', '体重正常', `你的 BMI 约 ${bmi.toFixed(1)}，处于正常区间，继续保持规律作息与运动。`, 'WHO');
+            }
+
+            // —— 其它注意事项 ——
+            const rot = WORKLOG_ROTATING_TIPS[worklogDayOfYear(worklogTodayKey()) % WORKLOG_ROTATING_TIPS.length];
+            add('misc', 'miscDaily', 'info', 'fa-lightbulb', '今日注意事项 · ' + rot.title, rot.text, rot.src);
+            pool.push({ section: 'misc', id: 'miscReference', html: renderWorklogTips() });
+
+            return pool;
+        }
+
         // 单条提醒卡片 + 一组提醒的容器（按模块就近摆放）。
         function worklogTipCard(t) {
             const clsOf = (l) => l === 'warn' ? 'border-rose-500/40 bg-rose-900/20' : l === 'good' ? 'border-emerald-500/40 bg-emerald-900/20' : 'border-slate-600/60 bg-slate-900/50';
@@ -6780,26 +6983,17 @@
             if (!tips || !tips.length) return '';
             return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow space-y-2">
                     <h4 class="text-xs font-bold ${accent || 'text-amber-400'} flex items-center gap-2"><i class="fa-solid ${icon || 'fa-lightbulb'}"></i> ${escapeHtml(title)}</h4>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(t => t.html || worklogTipCard(t)).join('')}</div>
                 </div>`;
         }
 
         // 顶部「今日重点提醒」：重要、且不专属某一模块的即时安全 / 健康提示。
         function renderWorklogAlertsTop(items) {
-            const ctx = worklogAdviceCtx(items);
-            const p = zonedParts(displayTz(), new Date());
-            const tips = [];
-            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
-            if (!ctx.todayRecs.length) {
-                const yTip = ctx.yesterdayRecs.length ? `昨天工作了 ${worklogFmtHours(ctx.yesterdayHours)}，今天暂时还没有记录。` : '昨天也没有记录。';
-                push('info', 'fa-circle-info', '今天还没记录', `${yTip}录入今天的出发 / 回家时间后，本页会自动给出当天的防疲劳、睡眠、运动与恢复建议，并对比最近几天 / 1 周 / 1 个月的数据。`, '');
-            }
-            if (p.hour >= 11 && p.hour <= 15) push('warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
-            push('info', 'fa-droplet', '补水与电解质', '高温下每小时约补 750ml 水、每 15～20 分钟喝几口；大量出汗持续数小时时补充含电解质的饮品，少喝高糖 / 高咖啡因饮料，别等口渴才喝。', 'ILO / CDC-NIOSH');
+            const tips = worklogTipsBySection(items).alerts || [];
             if (!tips.length) return '';
             return `<div class="bg-slate-800/90 border-2 border-amber-500/50 rounded-2xl p-4 shadow space-y-2">
                     <h3 class="text-sm font-bold text-amber-300 flex items-center gap-2"><i class="fa-solid fa-bell"></i> 今日重点提醒 <span class="text-[11px] text-slate-400 font-normal">（安全 / 健康，先看这里）</span></h3>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(t => t.html || worklogTipCard(t)).join('')}</div>
                 </div>`;
         }
 
@@ -6826,16 +7020,7 @@
             const sleepLine = (s7.count || s30.count)
                 ? `睡眠：近 7 天平均 ${s7.count ? s7.avg.toFixed(1) + ' 小时（' + s7.count + ' 条）' : '暂无'}；近 30 天平均 ${s30.count ? s30.avg.toFixed(1) + ' 小时（' + s30.count + ' 条）' : '暂无'}。`
                 : '';
-            const tips = [];
-            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
-            const wDiff = ctx.w7.totalHours - ctx.prevW7.totalHours;
-            if (ctx.w7.workDays || ctx.prevW7.workDays) push(wDiff > 10 ? 'warn' : 'info', 'fa-chart-line', '最近 1 周 vs 上一周', `近 1 周 ${worklogFmtHours(ctx.w7.totalHours)} · 出勤 ${ctx.w7.workDays} 天；上一周 ${worklogFmtHours(ctx.prevW7.totalHours)} · ${ctx.prevW7.workDays} 天，${wDiff >= 0 ? '增加' : '减少'}约 ${worklogFmtHours(Math.abs(wDiff))}。${wDiff > 10 ? '上升较快，注意安排休息日、别让疲劳累积。' : wDiff < -5 ? '下降较多，留意是否影响收入目标。' : ''}`, '');
-            const mDiff = ctx.w30.totalHours - ctx.prevM30.totalHours;
-            if (ctx.w30.workDays || ctx.prevM30.workDays) push('info', 'fa-calendar', '最近 1 个月 vs 上一个月', `近 30 天 ${worklogFmtHours(ctx.w30.totalHours)} · 出勤 ${ctx.w30.workDays} 天（日均 ${worklogFmtHours(ctx.w30.avgPerDay)}）；上一个 30 天 ${worklogFmtHours(ctx.prevM30.totalHours)} · ${ctx.prevM30.workDays} 天，${mDiff >= 0 ? '增加' : '减少'}约 ${worklogFmtHours(Math.abs(mDiff))}。`, '');
-            if (ctx.d3.workDays >= 3) push('info', 'fa-layer-group', '最近几天较连续', `最近 3 天里有 ${ctx.d3.workDays} 天在工作，累计 ${worklogFmtHours(ctx.d3.totalHours)}。连轴转时更要保证睡眠与三餐，抽空下车活动。`, 'CDC / NIOSH');
-            const tDiff = ctx.todayHours - ctx.yesterdayHours;
-            if (ctx.todayRecs.length && ctx.yesterdayRecs.length) push('info', 'fa-scale-balanced', '今天 vs 昨天', `今天 ${worklogFmtHours(ctx.todayHours)}，昨天 ${worklogFmtHours(ctx.yesterdayHours)}，${Math.abs(tDiff) <= 1.5 ? '两天接近' : (tDiff > 0 ? '今天多' : '今天少') + '约 ' + worklogFmtHours(Math.abs(tDiff))}。`, '');
-            if (!tips.length) push('info', 'fa-circle-info', '还没有足够数据', '多记录几天出发 / 回家时间与睡眠，这里就会自动算出「最近几天 / 1 周 / 1 个月」的工时、收入与睡眠对比，并给出针对性建议。', '');
+            const tips = worklogTipsBySection(items).trend || [];
             return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow space-y-3">
                     <h3 class="text-sm font-bold text-sky-300 flex items-center gap-2"><i class="fa-solid fa-chart-column"></i> 近期数据统计与建议 <span class="text-[11px] text-slate-400 font-normal">（今天 / 昨天 / 最近 3 天 / 1 周 / 1 个月）</span></h3>
                     <div class="overflow-x-auto">
@@ -6853,76 +7038,30 @@
                         </table>
                     </div>
                     ${sleepLine ? `<div class="text-[11px] text-slate-300">${escapeHtml(sleepLine)}</div>` : ''}
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(t => t.html || worklogTipCard(t)).join('')}</div>
                 </div>`;
         }
 
         // 工作与恢复提醒：放在「每月汇总 / 目标冲刺」这类工作模块下面。
         function renderWorklogWorkTips(items) {
-            const ctx = worklogAdviceCtx(items);
-            const tips = [];
-            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
-            const hhmm = (min) => String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
-            if (ctx.todayHours >= 10) push('warn', 'fa-triangle-exclamation', '今日工时偏长', `今天已工作 ${worklogFmtHours(ctx.todayHours)}，明显超过常见的每日 8 小时。长期每周工作 ≥55 小时会令中风与缺血性心脏病风险显著上升，收工后务必充分休息。`, 'WHO / ILO');
-            else if (ctx.todayHours >= 6) push('info', 'fa-hourglass-half', '注意分段休息', `今天已工作 ${worklogFmtHours(ctx.todayHours)}。建议「工作 50～90 分钟 → 下车活动 5～10 分钟」，别一次连轴转。`, 'ILO / OSHA');
-            if (ctx.weekHours >= 55) push('warn', 'fa-heart-pulse', '一周工时超标', `近 7 天累计 ${worklogFmtHours(ctx.weekHours)}，已到 WHO / ILO 提示的高风险区间（每周 ≥55 小时）。请尽快安排一天完全不接单的休息日。`, 'WHO / ILO');
-            else if (ctx.weekHours >= 45) push('info', 'fa-heart-pulse', '一周工时偏高', `近 7 天累计 ${worklogFmtHours(ctx.weekHours)}。注意保留休息日，别让疲劳累积。`, 'WHO / ILO');
-            if (ctx.streak >= 7) push('warn', 'fa-bed', '建议安排休息日', `你已连续出勤 ${ctx.streak} 天没有休息。恢复不足会放大疲劳与事故风险，这周至少安排 1 天彻底休息。`, 'CDC / NIOSH');
-            else if (ctx.streak >= 5) push('info', 'fa-bed', '该安排休息了', `已连续出勤 ${ctx.streak} 天，建议这一两天安排半天到一天的休息。`, 'CDC / NIOSH');
-            if (ctx.latestEndMin >= 22 * 60 + 30) push('warn', 'fa-moon', '晚归影响睡眠', `今天最晚 ${hhmm(ctx.latestEndMin)} 才收工。回家还要洗澡、吃饭、放松，很容易拖到凌晨才睡。建议到家先洗澡，睡前 1 小时放下手机、别喝咖啡 / 浓茶，固定入睡时间。`, 'AASM / SRS');
+            const tips = worklogTipsBySection(items).work || [];
             return worklogTipGrid(tips, '工作与恢复提醒', 'fa-briefcase', 'text-sky-300');
         }
 
         // 健康 / 睡眠 / 作息提醒：放在「健康档案与睡眠记录」模块下面。
         function renderWorklogHealthTips(items) {
-            const ctx = worklogAdviceCtx(items);
-            const sleep = worklogSleepStats();
-            const body = worklogLoadBody();
-            const height = worklogNum(body.height), weight = worklogNum(body.weight);
-            const bmi = worklogBmi(height, weight);
-            const tips = [];
-            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
-            if (!sleep.last) {
-                push('info', 'fa-bed', '记录你的睡眠', '填一条「几点睡 / 几点醒」，这里会自动算出睡了多久，并按 7 小时底线给出提醒。', '');
-            } else {
-                const lh = worklogSleepHours(sleep.last);
-                if (lh > 0 && lh < 7) push('warn', 'fa-bed', '昨晚睡眠不足', `昨晚约睡 ${worklogFmtHours(lh)}，低于成年人建议的每晚 7 小时以上。长期睡眠不足会削弱免疫、增加心血管与代谢问题风险，而且人会误以为自己状态还行。`, 'AASM / SRS / CDC');
-                else if (lh >= 7) push('good', 'fa-bed', '睡眠达标', `昨晚约睡 ${worklogFmtHours(lh)}，达到成年人 7 小时以上的建议，继续保持规律作息。`, 'AASM / SRS');
-                const sleepMin = worklogToMin(sleep.last.sleep);
-                if (sleepMin != null && (sleepMin >= 23 * 60 + 30 || sleepMin < 3 * 60)) push('warn', 'fa-moon', '入睡偏晚', `最近一次约 ${escapeHtml(sleep.last.sleep)} 才睡。夜间强光（手机、车灯）会抑制褪黑素、推迟入睡，长期颠倒作息会打乱皮质醇等激素节律。尽量固定入睡时间、睡前调暗灯光。`, 'CDC / NIOSH');
-                if (sleep.avgHours > 0 && sleep.avgHours < 7) push('info', 'fa-chart-simple', '睡眠欠账', `近 7 次记录平均睡 ${sleep.avgHours.toFixed(1)} 小时，低于 7 小时建议值。可以早点结束晚班、把洗澡与放松前移，给自己留够睡眠时间。`, 'AASM / SRS');
-            }
-            // 睡眠的「最近 1 周 / 最近 1 个月」对比。
-            const sw7 = worklogSleepWindow(7), sw30 = worklogSleepWindow(30);
-            if (sw7.count || sw30.count) {
-                const parts = [];
-                if (sw7.count) parts.push(`近 1 周 ${sw7.count} 条，平均 ${sw7.avg.toFixed(1)} 小时`);
-                if (sw30.count) parts.push(`近 1 个月 ${sw30.count} 条，平均 ${sw30.avg.toFixed(1)} 小时`);
-                const low = (sw7.count && sw7.avg < 7) || (sw30.count && sw30.avg < 7);
-                const trend = (sw7.count && sw30.count && sw7.avg - sw30.avg > 0.5) ? '近 1 周比近 1 个月有回升，继续保持。' : (sw7.count && sw30.count && sw30.avg - sw7.avg > 0.5) ? '近 1 周比近 1 个月下降，注意别让晚班拖后入睡时间。' : '';
-                push(low ? 'warn' : 'good', 'fa-chart-simple', '睡眠趋势（最近 1 周 / 1 个月）', `${parts.join('；')}。${low ? '整体低于 7 小时建议值，长期如此会累积睡眠欠账，尽量固定入睡时间、把晚班往前收。' : '整体达到 7 小时建议值，继续保持规律作息。'}${trend}`, 'AASM / SRS');
-            }
-            push('info', 'fa-person-biking', '本周运动建议', '成人每周建议累计 150～300 分钟中等强度运动（WHO）。骑行本身就有活动量，但久骑造成的颈肩、腰背紧张要靠拉伸与核心训练补回来，收工后各做 5～10 分钟即可。', 'WHO');
-            if (ctx.latestEndMin >= 21 * 60 || ctx.todayHours >= 9) push('info', 'fa-wave-square', '荷尔蒙与作息节律', '长时间高强度工作与晚归会让身体持续处于应激状态（皮质醇、肾上腺素偏高），又抑制夜间褪黑素分泌；白天皮质醇该高却低、夜里该低却高，久了就容易白天犯困、夜里难睡。规律作息 + 睡前远离强光是最有效的调节。', 'CDC / NIOSH');
-            if (!(height > 0 && weight > 0)) {
-                push('info', 'fa-weight-scale', '补全健康档案', '填写身高体重后，这里会显示你的 BMI，并按体重状况给出饮食与运动提醒。', '');
-            } else {
-                const info = worklogBmiInfo(bmi);
-                if (bmi >= 25) push('warn', 'fa-weight-scale', '体重管理提醒', `你的 BMI 约 ${bmi.toFixed(1)}（${info.label}）。结合规律运动与少糖少油的饮食，循序渐进地减重对心血管与关节负担都有好处。`, 'WHO');
-                else if (bmi < 18.5) push('warn', 'fa-weight-scale', '偏瘦提醒', `你的 BMI 约 ${bmi.toFixed(1)}（偏瘦）。注意规律三餐与蛋白质摄入，别用能量饮料代替正餐。`, 'WHO');
-                else push('good', 'fa-weight-scale', '体重正常', `你的 BMI 约 ${bmi.toFixed(1)}，处于正常区间，继续保持规律作息与运动。`, 'WHO');
-            }
+            const tips = worklogTipsBySection(items).health || [];
             return worklogTipGrid(tips, '健康 / 睡眠 / 作息提醒', 'fa-heart-pulse', 'text-emerald-300');
         }
 
         // 底部「其它注意事项」：与模块无关、又非紧急的每日轮换提示 + 通用防疲劳折叠区。
-        function renderWorklogMiscTips() {
-            const rot = WORKLOG_ROTATING_TIPS[worklogDayOfYear(worklogTodayKey()) % WORKLOG_ROTATING_TIPS.length];
-            const tips = [{ level: 'info', icon: 'fa-lightbulb', title: '今日注意事项 · ' + rot.title, text: rot.text, src: rot.src }];
+        function renderWorklogMiscTips(items) {
+            const tips = worklogTipsBySection(items).misc || [];
+            if (!tips.length) return '';
+            const body = tips.map(t => t.html || worklogTipCard(t)).join('');
             return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow space-y-3">
                     <h3 class="text-sm font-bold text-slate-300 flex items-center gap-2"><i class="fa-solid fa-mug-hot"></i> 其它注意事项</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
-                    ${renderWorklogTips()}
+                    ${body}
                 </div>`;
         }
 
@@ -7213,6 +7352,7 @@
         // 工作记录页主体：顶部提醒专区 + 汇总卡 + 目标冲刺 + 工作提醒 + 录入表单 + 储蓄 + 开销 + 大件目标 + 健康/睡眠 + 健康提醒 + 记录明细 + 其它注意事项。
         function renderWorklogPage(page) {
             const items = page.items || [];
+            _worklogTipsCache = null;   // 每次渲染重算提醒池，确保「改挂提醒区 / 调顺序」立即生效
             const canSubmit = !!page.canSubmit;
             const canManage = !!page.canEditItems;
             const fields = page.fields || [];
@@ -7251,13 +7391,14 @@
                 healthTips: () => renderWorklogHealthTips(items),
                 aidMatch: () => renderWorklogAidMatch(page, items),
                 records: () => renderWorklogRecords(page, listItems, canManage, month),
-                miscTips: () => renderWorklogMiscTips()
+                miscTips: () => renderWorklogMiscTips(items)
             };
             const order = layoutOrder(WORKLOG_MODULE_DEFS.map(m => m.id), layoutLoad('worklog-modules'));
             const bodyHtml = order.map(id => (modules[id] ? modules[id]() : '')).join('');
-            // 顶部「调整模块顺序」入口：可把「储蓄」等模块调到「录入表单」上面，也可把注意事项往下放。
-            const orderBar = `<div class="flex justify-end">
+            // 顶部「调整模块顺序 / 提醒条目」入口：模块可整体调位，提醒小卡片可在区内排序或改挂到别区。
+            const orderBar = `<div class="flex justify-end gap-2">
                 <button onclick="openLayoutModal('worklog')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="自定义各模块的上下位置（例如把「储蓄」调到「录入表单」上面，把「其它注意事项」往下放）"><i class="fa-solid fa-arrows-up-down"></i> 调整模块顺序</button>
+                <button onclick="openLayoutModal('worklog-tips')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="调整每条提醒小卡片的上下位置，或把它改挂到别的提醒区（例如把「其它注意事项」的内容挪到「今日重点提醒」）"><i class="fa-solid fa-list-ul"></i> 调整提醒条目</button>
             </div>`;
             return `${orderBar}${bodyHtml}`;
         }
