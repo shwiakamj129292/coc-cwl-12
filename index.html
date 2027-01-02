@@ -1902,6 +1902,10 @@
         let systemMeta = JSON.parse(JSON.stringify(defaultMeta));
         let clans = [];
         let logsData = [];
+        // 「全能审计」列表的筛选条件（关键词 / 类型）与展开状态：便于在全部操作记录里快速定位某条数据。
+        let auditLogKeyword = '';
+        let auditLogType = 'all';
+        const auditLogExpanded = new Set();
         let deviceToken = '';
         let adminToken = '';
         // 管理身份：isAdmin=真管理员；isManager=已登入管理端（管理员或管理者）。
@@ -6012,35 +6016,130 @@
                 }).join('') + '</div>';
             }
 
-            // 3. 渲染详细审计流水日志
-            const logsContainer = document.getElementById('audit-logs-view');
-            if (logsData.length === 0) {
-                logsContainer.innerHTML = `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60">暂无修改日志</div>`;
-            } else {
-                logsContainer.innerHTML = logsData.map(log => {
-                    let badgeClass = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
-                    let badgeText = '添加报名';
-                    if (log.type === 'REMOVE') { badgeClass = 'bg-rose-500/20 text-rose-300 border-rose-500/40'; badgeText = '移除/退赛'; }
-                    else if (log.type === 'EDIT') { badgeClass = 'bg-amber-500/20 text-amber-300 border-amber-500/40'; badgeText = '修改信息'; }
-                    else if (log.type === 'WORKLOG') { badgeClass = 'bg-sky-500/20 text-sky-300 border-sky-500/40'; badgeText = '工作记录数据'; }
-                    return `
-                        <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 text-xs space-y-1">
-                            <div class="flex justify-between items-center text-slate-400">
-                                <span class="font-mono text-amber-400"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(log.time)}</span>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${badgeClass}">${badgeText}</span>
-                            </div>
-                            <div class="text-slate-200 font-medium">部落：<span class="text-amber-300">${escapeHtml(log.clan)}</span> | 详情：${escapeHtml(log.details)}</div>
-                            <div class="text-[11px] text-slate-400 flex justify-between items-center pt-1 border-t border-slate-700/40">
-                                <span>操作设备符号：<strong class="font-mono text-emerald-400">${log.token === '#ADMIN' ? '管理操作（会话凭证已脱敏）' : escapeHtml(log.token || '未知')}</strong></span>
-                                <span>操作人：<strong class="text-sky-400">${escapeHtml(log.operator)}</strong></span>
-                            </div>
-                        </div>
-                    `;
-                }).join('');
-            }
+            // 3. 渲染详细审计流水日志（「全能审计」：可按关键词 / 类型筛选，可展开查看完整数据）
+            renderAuditLogsView();
 
             // 4. 渲染「登入情况记录」：管理员登入（成功/失败）+ 访客访问本站记录
             await renderLoginRecords();
+        }
+
+        // 审计日志类型 → 徽标样式与名称（新增 / 修改 / 删除 / 工作记录数据）。
+        const AUDIT_LOG_BADGES = {
+            ADD:    { cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', text: '新增' },
+            EDIT:   { cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40',       text: '修改' },
+            REMOVE: { cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40',          text: '删除' },
+            WORKLOG:{ cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40',             text: '工作记录数据' }
+        };
+        const AUDIT_LOG_TYPE_FILTERS = [
+            { id: 'all', label: '全部' }, { id: 'ADD', label: '新增' },
+            { id: 'EDIT', label: '修改' }, { id: 'REMOVE', label: '删除' }, { id: 'WORKLOG', label: '工作记录数据' }
+        ];
+        // 把一条日志的 payload（完整数据 JSON）转成「字段：值」的可读列表；解析失败则原样返回。
+        function formatAuditPayload(raw) {
+            if (!raw) return null;
+            let obj;
+            try { obj = JSON.parse(raw); } catch (e) { return [{ label: '原始数据', value: raw }]; }
+            if (obj == null || typeof obj !== 'object') return [{ label: '数据', value: String(obj) }];
+            const rows = [];
+            const pushObj = (prefix, o) => {
+                Object.entries(o || {}).forEach(([k, v]) => {
+                    if (v == null || v === '' || (Array.isArray(v) && v.length === 0)) return;
+                    const val = (typeof v === 'object') ? JSON.stringify(v) : String(v);
+                    rows.push({ label: (prefix ? prefix + '·' : '') + k, value: val });
+                });
+            };
+            // 常见结构：{ itemId, data } / { itemId, before, after } / { kind, action, value } / 页面配置…
+            if (obj.data && typeof obj.data === 'object') pushObj('', obj.data);
+            if (obj.after && typeof obj.after === 'object') pushObj('修改后·', obj.after);
+            if (obj.before && typeof obj.before === 'object') pushObj('修改前·', obj.before);
+            if (obj.value !== undefined) {
+                if (Array.isArray(obj.value)) {
+                    obj.value.forEach((it, i) => {
+                        if (it && typeof it === 'object') { Object.entries(it).forEach(([k, v]) => rows.push({ label: `#${i + 1}·${k}`, value: String(v == null ? '' : v) })); }
+                        else rows.push({ label: `#${i + 1}`, value: String(it) });
+                    });
+                } else if (obj.value && typeof obj.value === 'object') pushObj('', obj.value);
+                else rows.push({ label: '值', value: String(obj.value) });
+            }
+            // 其余顶层字段（itemId / kind / action / addedBlocks / blocks / fields / texts 等）原样兜底展示。
+            ['itemId', 'kind', 'action'].forEach(k => { if (obj[k] !== undefined) rows.push({ label: k, value: String(obj[k]) }); });
+            if (Array.isArray(obj.addedBlocks) && obj.addedBlocks.length) rows.push({ label: '新增模块', value: obj.addedBlocks.map(b => `${b.title || b.type}(${b.type})`).join('、') });
+            if (Array.isArray(obj.removedBlocks) && obj.removedBlocks.length) rows.push({ label: '移除模块', value: obj.removedBlocks.map(b => `${b.title || b.type}(${b.type})`).join('、') });
+            if (obj.blockCount !== undefined) rows.push({ label: '本页模块总数', value: String(obj.blockCount) });
+            if (rows.length === 0) return [{ label: '完整数据', value: raw }];
+            return rows;
+        }
+        // 渲染审计日志列表：支持关键词（详情 / 部落 / 操作人 / 完整数据）与类型筛选；每条可展开看完整数据。
+        function renderAuditLogsView() {
+            const container = document.getElementById('audit-logs-view');
+            if (!container) return;
+            const kw = auditLogKeyword.trim().toLowerCase();
+            const type = auditLogType;
+            const filtered = logsData.filter(log => {
+                if (type !== 'all' && log.type !== type) return false;
+                if (!kw) return true;
+                return [log.details, log.clan, log.operator, log.token, log.payload]
+                    .some(v => String(v == null ? '' : v).toLowerCase().includes(kw));
+            });
+            const typeBtns = AUDIT_LOG_TYPE_FILTERS.map(t => {
+                const on = auditLogType === t.id;
+                return `<button onclick="setAuditLogType('${t.id}')" class="${on ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-[11px] px-2.5 py-1 rounded-lg border border-slate-700 transition">${t.label}</button>`;
+            }).join('');
+            const toolbar = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 space-y-2">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-magnifying-glass text-slate-500 text-xs"></i>
+                    <input id="audit-log-search" value="${escapeHtml(auditLogKeyword)}" oninput="setAuditLogKeyword(this.value)" placeholder="搜索：内容 / 姓名 / 金额 / 日期 / 设备码 / 完整数据…" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                </div>
+                <div class="flex flex-wrap gap-1.5 items-center">${typeBtns}</div>
+                <div class="text-[10px] text-slate-500">共 <strong class="text-amber-400">${logsData.length}</strong> 条记录，符合筛选 <strong class="text-emerald-400">${filtered.length}</strong> 条。点击「查看完整数据」可展开该次操作记录的全部字段，用于核对 / 找回数据。</div>
+            </div>`;
+            if (filtered.length === 0) {
+                container.innerHTML = toolbar + `<div class="text-center py-8 text-xs text-slate-500 bg-slate-900/40 rounded-xl border border-dashed border-slate-700/60">暂无符合条件的记录</div>`;
+                return;
+            }
+            container.innerHTML = toolbar + '<div class="space-y-2 pt-1">' + filtered.map(log => {
+                const badge = AUDIT_LOG_BADGES[log.type] || { cls: 'bg-slate-500/20 text-slate-300 border-slate-500/40', text: log.type || '记录' };
+                const key = log.time + '|' + log.details + '|' + log.operator;
+                const open = auditLogExpanded.has(key);
+                const payloadRows = formatAuditPayload(log.payload);
+                const payloadHtml = log.payload
+                    ? `<div class="mt-1.5">
+                        <button onclick="toggleAuditLogPayload('${encodeURIComponent(key).replace(/'/g, '%27')}')" class="text-[10px] text-sky-300 hover:text-sky-200"><i class="fa-solid ${open ? 'fa-chevron-up' : 'fa-chevron-down'} mr-1"></i>${open ? '收起完整数据' : '查看完整数据'}</button>
+                        ${open ? `<div class="mt-1 bg-slate-950/60 border border-slate-700/60 rounded-lg p-2 space-y-0.5">
+                            ${payloadRows ? payloadRows.map(r => `<div class="flex gap-2 text-[11px]"><span class="text-slate-500 shrink-0">${escapeHtml(r.label)}</span><span class="text-slate-200 break-all">${escapeHtml(r.value)}</span></div>`).join('') : '<div class="text-[11px] text-slate-500">（无）</div>'}
+                            <div class="pt-1 mt-1 border-t border-slate-800"><button onclick="copyAuditLogPayload('${encodeURIComponent(key).replace(/'/g, '%27')}')" class="text-[10px] text-amber-300 hover:text-amber-200"><i class="fa-regular fa-copy mr-1"></i>复制完整数据 JSON</button></div>
+                        </div>` : ''}
+                    </div>`
+                    : '';
+                return `
+                    <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 text-xs space-y-1">
+                        <div class="flex justify-between items-center text-slate-400">
+                            <span class="font-mono text-amber-400"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(log.time)}</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${badge.cls}">${badge.text}</span>
+                        </div>
+                        <div class="text-slate-200 font-medium">部落：<span class="text-amber-300">${escapeHtml(log.clan)}</span> | 详情：${escapeHtml(log.details)}</div>
+                        ${payloadHtml}
+                        <div class="text-[11px] text-slate-400 flex justify-between items-center pt-1 border-t border-slate-700/40">
+                            <span>操作设备符号：<strong class="font-mono text-emerald-400">${log.token === '#ADMIN' ? '管理操作（会话凭证已脱敏）' : escapeHtml(log.token || '未知')}</strong></span>
+                            <span>操作人：<strong class="text-sky-400">${escapeHtml(log.operator)}</strong></span>
+                        </div>
+                    </div>
+                `;
+            }).join('') + '</div>';
+        }
+        function setAuditLogKeyword(v) { auditLogKeyword = String(v || ''); renderAuditLogsView(); const el = document.getElementById('audit-log-search'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+        function setAuditLogType(t) { auditLogType = t; renderAuditLogsView(); }
+        function toggleAuditLogPayload(encKey) { const key = decodeURIComponent(encKey); if (auditLogExpanded.has(key)) auditLogExpanded.delete(key); else auditLogExpanded.add(key); renderAuditLogsView(); }
+        async function copyAuditLogPayload(encKey) {
+            const key = decodeURIComponent(encKey);
+            const log = logsData.find(l => (l.time + '|' + l.details + '|' + l.operator) === key);
+            if (!log || !log.payload) return;
+            const text = log.payload;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); }
+                else { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+                alert('已复制完整数据 JSON');
+            } catch (e) { alert('复制失败，请手动选择'); }
         }
 
         // 拉取并渲染登入记录：管理员登入情况 + 其他访客访问记录的合并列表
@@ -7067,9 +7166,11 @@
             renderCustomPage();
         }
         // 统计记录里出现过的月份数（用于把「每月固定开销」累计到「全部」区间）。
+        // 同时把「自己录入的开销」所在月份也算进来，避免只有开销、没有工作日报的月份被漏算。
         function worklogCountMonths(items) {
             const set = new Set();
             (items || []).forEach(it => { const ds = String((it.data || {}).date || ''); if (ds.length >= 7) set.add(ds.slice(0, 7)); });
+            worklogLoadExpenses().forEach(e => { const ds = String((e && e.date) || ''); if (ds.length >= 7) set.add(ds.slice(0, 7)); });
             return Math.max(1, set.size);
         }
 
@@ -7601,16 +7702,19 @@
         function renderWorklogSummary(page, items) {
             const month = worklogMonth || worklogCurrentMonthKey();
             const rows = items.filter(it => month === 'all' || String((it.data || {}).date || '').startsWith(month));
-            let hours = 0, income = 0, expense = 0;
+            let hours = 0;
             const daySet = new Set();
             rows.forEach(it => {
                 const d = it.data || {};
                 hours += worklogRecordHours(d);
-                income += worklogNum(d.income);
-                expense += worklogNum(d.fuel) + worklogNum(d.upkeep) + worklogNum(d.other);
                 if (d.date) daySet.add(String(d.date));
             });
-            const net = income - expense;
+            // 一体化：收入 / 总花费 / 净收入统一走 worklogMoneyTotals，
+            // 把「自己录入的开销（已同步云端）」与「每月固定开销」一并算进来，数字与「当月储蓄 / 每月全部开销」保持一致。
+            const totals = worklogMoneyTotals(items, month);
+            const income = totals.income;
+            const expense = totals.expense;
+            const net = totals.net;
             const netHour = hours > 0 ? net / hours : 0;
             const target = loadWorklogTarget();
             const pct = target > 0 ? Math.min(100, (income / target) * 100) : 0;
@@ -7639,6 +7743,9 @@
                         ${stat('净收入', 'RM ' + net.toFixed(2), net >= 0 ? 'text-emerald-300' : 'text-rose-300')}
                         ${stat('净时薪', 'RM ' + netHour.toFixed(2) + ' / 时', 'text-sky-300')}
                     </div>
+                    <div class="text-[11px] text-slate-400 leading-relaxed">
+                        总花费口径：工作花费 <span class="text-slate-200 font-mono">RM ${totals.workExp.toFixed(2)}</span> + 自己录入 <span class="text-slate-200 font-mono">RM ${totals.manualExp.toFixed(2)}</span> + 每月固定 <span class="text-slate-200 font-mono">RM ${totals.fixedExp.toFixed(2)}</span>${month === 'all' ? `（×${worklogCountMonths(items)} 月）` : ''}；收入 / 花费 / 净额与「当月储蓄」「每月全部开销」完全打通。
+                    </div>
                     <div class="space-y-1.5">
                         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span class="text-slate-300">目标（毛收入）：RM
@@ -7656,30 +7763,54 @@
 
         // 记录明细：按日期倒序列出所选区间内的记录，含逐条工时 / 收入 / 花费 / 净额。
         function renderWorklogRecords(page, items, canManage, month) {
-            if (!items.length) {
-                return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-6 shadow text-center text-xs text-slate-500">该区间暂无记录，先在上面录入一条吧。</div>`;
+            const inMonth = (ds) => month === 'all' || String(ds || '').startsWith(month);
+            const monthLabel = month === 'all' ? '全部' : month;
+            // 一体化明细：把三类数据合并成一张列表 —— 工作日报、自己录入的开销（已同步云端）、每月固定开销。
+            const workEntries = items.map(item => ({ type: 'work', date: String((item.data || {}).date || ''), item }));
+            const manualEntries = worklogLoadExpenses()
+                .filter(e => inMonth(e.date))
+                .map(e => ({ type: 'manual', date: String(e.date || ''), e }));
+            const fixedEntries = worklogLoadFixed().map(f => ({ type: 'fixed', date: '', f }));
+            const entries = workEntries.concat(manualEntries, fixedEntries)
+                .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+            const totals = worklogMoneyTotals(items, month);
+            const head = `<div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                    <div><div class="text-[10px] text-slate-400">统筹收入</div><div class="font-mono font-bold text-amber-300">RM ${totals.income.toFixed(2)}</div></div>
+                    <div><div class="text-[10px] text-slate-400">统筹花费</div><div class="font-mono font-bold text-rose-300">RM ${totals.expense.toFixed(2)}</div></div>
+                    <div><div class="text-[10px] text-slate-400">统筹净额</div><div class="font-mono font-bold ${totals.net >= 0 ? 'text-emerald-300' : 'text-rose-300'}">RM ${totals.net.toFixed(2)}</div></div>
+                    <div><div class="text-[10px] text-slate-400">条目数（含开销 / 固定）</div><div class="font-mono font-bold text-slate-100">${entries.length}</div></div>
+                </div>`;
+            if (!entries.length) {
+                return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-table-list text-amber-400"></i> 记录明细 <span class="text-[11px] text-slate-400 font-normal">（${escapeHtml(monthLabel)}）</span></h3>
+                    ${head}
+                    <div class="text-center text-xs text-slate-500 py-2">该区间暂无记录，先在上面录入一条吧。</div>
+                </div>`;
             }
-            const rows = items.map(item => {
-                const d = item.data || {};
-                const mine = !!item.mine;
-                const canEdit = canManage || mine;
-                const hours = worklogRecordHours(d);
-                const income = worklogNum(d.income);
-                const expense = worklogNum(d.fuel) + worklogNum(d.upkeep) + worklogNum(d.other);
-                const net = income - expense;
-                const seg = (s, e) => (s || e) ? `${escapeHtml(s || '—')} → ${escapeHtml(e || '—')}` : '';
-                const spans = [seg(d.start, d.end), seg(d.start2, d.end2)].filter(Boolean).join(' ｜ ');
-                const actions = canEdit ? `<div class="flex items-center gap-2 shrink-0">
+            const rows = entries.map(entry => {
+                if (entry.type === 'work') {
+                    const item = entry.item;
+                    const d = item.data || {};
+                    const mine = !!item.mine;
+                    const canEdit = canManage || mine;
+                    const hours = worklogRecordHours(d);
+                    const income = worklogNum(d.income);
+                    const expense = worklogNum(d.fuel) + worklogNum(d.upkeep) + worklogNum(d.other);
+                    const net = income - expense;
+                    const seg = (s, e) => (s || e) ? `${escapeHtml(s || '—')} → ${escapeHtml(e || '—')}` : '';
+                    const spans = [seg(d.start, d.end), seg(d.start2, d.end2)].filter(Boolean).join(' ｜ ');
+                    const actions = canEdit ? `<div class="flex items-center gap-2 shrink-0">
                         <button onclick="startEditPageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 rounded transition" title="修改"><i class="fa-solid fa-pen"></i></button>
                         <button onclick="deletePageItem('${escapeQuotes(page.id)}', '${escapeQuotes(item.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition" title="删除"><i class="fa-solid fa-trash-can"></i></button>
                     </div>` : '';
-                return `<div class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3 space-y-1.5">
+                    return `<div class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3 space-y-1.5">
                         <div class="flex items-start justify-between gap-2">
                             <div class="space-y-1 min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                                     <span class="font-bold text-amber-300"><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(d.date || '未填日期')}</span>
                                     ${spans ? `<span class="text-slate-300">${spans}</span>` : ''}
                                     <span class="text-sky-300">工时 ${worklogFmtHours(hours)}</span>
+                                    <span class="text-[10px] bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded">工作日报</span>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                                     <span class="text-amber-200">收入 RM ${income.toFixed(2)}</span>
@@ -7692,9 +7823,50 @@
                         </div>
                         <div class="text-[10px] text-slate-500">${escapeHtml(item.createdAt || '')}${mine ? ' · 我的记录' : ''}</div>
                     </div>`;
+                }
+                if (entry.type === 'manual') {
+                    const e = entry.e;
+                    const actions = canManage ? `<div class="flex items-center gap-2 shrink-0">
+                        <button onclick="worklogDeleteExpense('${escapeQuotes(e.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>` : '';
+                    return `<div class="bg-slate-900/60 border border-rose-700/40 rounded-xl p-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="space-y-1 min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                    <span class="font-bold text-amber-300"><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(e.date || '未填日期')}</span>
+                                    <span class="font-semibold text-slate-100">${escapeHtml(e.category || '其他')}</span>
+                                    <span class="text-[10px] bg-rose-500/20 text-rose-200 px-1.5 py-0.5 rounded">自己录入的开销</span>
+                                </div>
+                                ${e.note ? `<div class="text-[11px] text-slate-400 break-all">备注：${escapeHtml(e.note)}</div>` : ''}
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <span class="text-rose-300 font-mono text-sm">- RM ${worklogNum(e.amount).toFixed(2)}</span>
+                                ${actions}
+                            </div>
+                        </div>
+                    </div>`;
+                }
+                const f = entry.f;
+                const actions = canManage ? `<div class="flex items-center gap-2 shrink-0">
+                    <button onclick="worklogDeleteFixed('${escapeQuotes(f.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                </div>` : '';
+                return `<div class="bg-slate-900/60 border border-amber-700/40 rounded-xl p-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
+                            <span class="text-slate-300">每月固定</span>
+                            <span class="font-semibold text-slate-100">${escapeHtml(f.name)}</span>
+                            <span class="text-[10px] bg-amber-500/20 text-amber-200 px-1.5 py-0.5 rounded">每月重复计入</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="text-rose-300 font-mono text-sm">RM ${worklogNum(f.amount).toFixed(2)} / 月</span>
+                            ${actions}
+                        </div>
+                    </div>
+                </div>`;
             }).join('');
             return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-table-list text-amber-400"></i> 记录明细 <span class="text-[11px] text-slate-400 font-normal">（${month === 'all' ? '全部' : escapeHtml(month)}）</span></h3>
+                    <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-table-list text-amber-400"></i> 记录明细 <span class="text-[11px] text-slate-400 font-normal">（${escapeHtml(monthLabel)} · 已打通工作日报 / 自己录入的开销 / 每月固定开销）</span></h3>
+                    ${head}
                     <div class="space-y-2">${rows}</div>
                 </div>`;
         }

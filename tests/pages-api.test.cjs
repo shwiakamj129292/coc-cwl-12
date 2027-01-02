@@ -2682,14 +2682,22 @@ test("worklog data: 财务/健康数据服务端同步、按页隔离、全角�
   assert.ok(worklogLogs.length >= 3, "每次写入都应留下 WORKLOG 审计日志");
   assert.ok(worklogLogs.some(l => String(l.details).includes("油费") && String(l.details).includes("新增")));
   assert.ok(worklogLogs.every(l => l.operator === "管理员"));
+  // 「全能审计」：日志同时留存完整数据 JSON（payload），可据此核对 / 找回数据。
+  const oilLog = worklogLogs.find(l => String(l.details).includes("油费"));
+  assert.ok(oilLog && oilLog.payload, "WORKLOG 日志应带完整数据 payload");
+  assert.ok(oilLog.payload.includes("油费") && oilLog.payload.includes("2027-01-01"), "payload 应含完整条目");
 
-  // 页面填报记录（含油费字段）同样全角色审计：管理员新增一条记录也留痕。
+  // 页面填报记录（含油费字段）同样全角色审计：管理员新增一条记录也留痕，且附完整数据。
   assert.equal((await runApi(onRequest, env, "/api/pages/worklog/items", {
     method: "POST", headers: adminHeaders,
     body: JSON.stringify({ data: { date: "2027-01-01", income: "73.96", fuel: "5", other: "4" } })
   })).status, 200);
   const logs2 = (await readJson(await runApi(onRequest, env, "/api/logs", { headers: adminHeaders }))).logs;
-  assert.ok(logs2.some(l => l.type === "ADD" && String(l.details).includes("填报记录")), "管理员新增填报记录也应记审计日志");
+  const addLog = logs2.find(l => l.type === "ADD" && String(l.details).includes("填报记录"));
+  assert.ok(addLog, "管理员新增填报记录也应记审计日志");
+  assert.ok(addLog.payload && addLog.payload.includes("73.96") && addLog.payload.includes("\"fuel\":\"5\""), "填报记录日志应含全部字段的完整数据");
+  // 摘要按「字段名：值」展示，便于直接阅读。
+  assert.ok(String(addLog.details).includes("收入") && String(addLog.details).includes("油费"), "详情应含字段名与值");
 });
 
 test("设备上报：令牌创建、整库同步、安装/卸载事件与权限控制", async () => {
@@ -3288,6 +3296,14 @@ test("page blocks: created with all types, sanitized and returned", async () => 
     })
   });
   assert.equal(saved.status, 200, "管理员应能保存本页通用模块");
+
+  // 「全能审计」：保存本页时新增的模块（含模板）及其全部配置都会被记入审计日志。
+  const saveLogs = (await readJson(await runApi(onRequest, env, "/api/logs", { headers: adminHeaders }))).logs;
+  const blockLog = saveLogs.find(l => l.type === "EDIT" && String(l.clan).includes("通用模块页") && String(l.payload).includes("addedBlocks"));
+  assert.ok(blockLog, "保存本页设置应记录新增模块");
+  const blockPayload = JSON.parse(blockLog.payload);
+  assert.ok(Array.isArray(blockPayload.addedBlocks) && blockPayload.addedBlocks.length >= 6, "应记录新增模块的全部数据");
+  assert.ok(String(blockLog.details).includes("新增模块"), "详情应提示新增模块数量");
 
   const view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
   const pageView = view.pages.find(p => p.id === page.id);
