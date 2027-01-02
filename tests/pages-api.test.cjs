@@ -2514,6 +2514,93 @@ test("page worklayout: modules + custom reminders sync to cloud, sanitized, isol
   })).status, 403);
 });
 
+test("debtlog: operator creates the built-in debt page and records sync with fixed fields", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "debt-admin-password" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const token = (await readJson(await runApi(onRequest, env, "/api/device", {
+    method: "POST"
+  }))).deviceToken;
+
+  // 访客（非站点级操作者）不能创建欠钱记录页。
+  assert.equal((await runApi(onRequest, env, "/api/debtlog/ensure", {
+    method: "POST", headers: { "x-device-token": token }
+  })).status, 403);
+
+  // 操作者一键创建：id 固定为 debtlog，仅管理员可见。
+  const created = await readJson(await runApi(onRequest, env, "/api/debtlog/ensure", {
+    method: "POST", headers: adminHeaders
+  }));
+  assert.equal(created.id, "debtlog");
+  assert.equal(created.created, true);
+  assert.equal((await readJson(await runApi(onRequest, env, "/api/debtlog/ensure", {
+    method: "POST", headers: adminHeaders
+  }))).created, false, "已存在时不再重复创建");
+
+  // 欠钱记录页对访客完全不可见。
+  assert.equal((await readJson(await runApi(onRequest, env, "/api/pages", {
+    headers: { "x-device-token": token }
+  }))).pages.length, 0);
+
+  const page = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "debtlog");
+  assert.ok(page, "管理员应能看到欠钱记录页");
+  assert.deepEqual(page.fields.map(f => f.key), ["person", "kind", "amount", "reason", "date", "settled"]);
+
+  // 访客不能往仅管理员页填报。
+  assert.equal((await runApi(onRequest, env, "/api/pages/debtlog/items", {
+    method: "POST", headers: { "content-type": "application/json", "x-device-token": token },
+    body: JSON.stringify({ data: { person: "蹭记录" } })
+  })).status, 403);
+
+  // 管理员记两笔：一笔「他欠我钱」、一笔「他放我这的钱」。
+  const oweAdd = await runApi(onRequest, env, "/api/pages/debtlog/items", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ data: { person: "小明", kind: "他欠我钱", amount: "12.5", reason: "午饭垫付", date: "2027-01-01" } })
+  });
+  assert.equal(oweAdd.status, 200);
+  const holdAdd = await runApi(onRequest, env, "/api/pages/debtlog/items", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ data: { person: "小红", kind: "他放我这的钱", amount: "100", reason: "寄存", date: "2027-01-02" } })
+  });
+  assert.equal(holdAdd.status, 200);
+
+  // 非法 kind（不在下拉选项内）应被清洗为空。
+  const badKind = await runApi(onRequest, env, "/api/pages/debtlog/items", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ data: { person: "小刚", kind: "乱写", amount: "1" } })
+  });
+  assert.equal(badKind.status, 200);
+
+  const view = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "debtlog");
+  assert.equal(view.items.length, 3);
+  const xiaoming = view.items.find(it => it.data.person === "小明");
+  assert.equal(xiaoming.data.kind, "他欠我钱");
+  assert.equal(xiaoming.data.amount, "12.5");
+  assert.equal(xiaoming.data.reason, "午饭垫付");
+  assert.equal(view.items.find(it => it.data.person === "小红").data.kind, "他放我这的钱");
+  assert.equal(view.items.find(it => it.data.person === "小刚").data.kind, "", "非法下拉值应被清洗为空");
+
+  // 已结清开关：PUT 合并后的数据可写回。
+  await runApi(onRequest, env, "/api/pages/debtlog/items/" + xiaoming.id, {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ data: Object.assign({}, xiaoming.data, { settled: "1" }) })
+  });
+  const view2 = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "debtlog");
+  assert.equal(view2.items.find(it => it.id === xiaoming.id).data.settled, "1");
+
+  // 删除一条记录。
+  assert.equal((await runApi(onRequest, env, "/api/pages/debtlog/items/" + xiaoming.id, {
+    method: "DELETE", headers: adminHeaders
+  })).status, 200);
+  const view3 = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "debtlog");
+  assert.equal(view3.items.length, 2);
+});
+
 test("设备上报：令牌创建、整库同步、安装/卸载事件与权限控制", async () => {
   const { onRequest } = await import(workerUrl);
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "report-admin-password" };

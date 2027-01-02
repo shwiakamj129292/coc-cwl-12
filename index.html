@@ -2989,6 +2989,10 @@
             if (isSiteOperator()) add('work', 'worklog', '工作记录', barBtn('openWorklog()', 'fa-motorcycle', '工作记录',
                 { active: currentView === WORKLOG_PAGE_ID, title: '记录每天出发 / 回家时间、收入与花费，自动汇总每月工时与收入' }));
 
+            // 欠钱记录：站点级操作者可一键创建 / 打开内置「欠钱记录」页（谁欠我钱 / 谁的钱放我这）。
+            if (isSiteOperator()) add('debt', 'debtlog', '欠钱记录', barBtn('openDebtlog()', 'fa-hand-holding-dollar', '欠钱记录',
+                { active: currentView === DEBTLOG_PAGE_ID, title: '记录谁欠我多少钱、谁的钱放在我这里，按人查看全部明细与合计' }));
+
             // —— 本页工具：仅管理者（含管理员）气泡；访客气泡不出现 ——
             if (asManager) {
                 add('me', 'managerAccount', '我的账号', barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
@@ -3198,6 +3202,7 @@
             { id: 'nav',   label: '页面导航' },
             { id: 'clash', label: '部落冲突' },
             { id: 'work',  label: '工作记录' },
+            { id: 'debt',  label: '欠钱记录' },
             { id: 'lib',   label: '游戏库 / 设备' },
             { id: 'look',  label: '外观 / 显示' },
             { id: 'site',  label: '站点管理' },
@@ -6088,6 +6093,10 @@
         // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅管理员 =====
         // 工作记录页：保留 id，前端据此渲染专用界面（每月工时 / 收入汇总 + 快捷录入）。
         const WORKLOG_PAGE_ID = 'worklog';
+        // 欠钱记录页：保留 id，前端据此渲染专用界面（谁欠我钱 / 谁的钱放我这 + 快捷录入）。
+        const DEBTLOG_PAGE_ID = 'debtlog';
+        const DEBT_KIND_OWE = '他欠我钱';
+        const DEBT_KIND_HOLD = '他放我这的钱';
         function currentPage() {
             if (currentView === 'main' || currentView === 'portal') return null;
             return customPages.find(p => p.id === currentView) || null;
@@ -6236,6 +6245,7 @@
                       onTap: () => openLayoutModal('worklog-tips') }
                 ];
             }
+            if (currentView === DEBTLOG_PAGE_ID) return [];
             if (!currentPage()) return [];
             return [
                 { id: 'page-modules', label: '调整页面位置', icon: 'fa-arrows-up-down',
@@ -6583,6 +6593,16 @@
                     ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                     : '';
                 wrap.innerHTML = `${wlContent}${renderWorklogPage(page)}`;
+                paintSyncBadge(document.getElementById('page-sync-badge'));
+                return;
+            }
+            // 欠钱记录页：渲染专用界面（谁欠我钱 / 谁的钱放我这 + 快捷录入 + 按人汇总明细）。
+            if (page.id === DEBTLOG_PAGE_ID) {
+                _worklogCustomReminders = [];
+                const dlContent = page.content
+                    ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
+                    : '';
+                wrap.innerHTML = `${dlContent}${renderDebtlogPage(page)}`;
                 paintSyncBadge(document.getElementById('page-sync-badge'));
                 return;
             }
@@ -8066,6 +8086,294 @@
                 await fetchState(true);
                 if (customPages.some(p => p.id === WORKLOG_PAGE_ID)) switchView(WORKLOG_PAGE_ID);
                 else alert('创建失败：未能创建「工作记录」页，请稍后再试。');
+            } catch (e) {
+                alert('创建失败：' + (e.message || e));
+            }
+        }
+
+        // ===== 欠钱记录页 =====
+        // 记「谁欠我多少钱」与「谁的钱放在我这里」：按「账本 → 姓名」两级归组，
+        // 点姓名展开看该人的全部明细，输入面板可输入或勾选已有姓名快速记一笔。
+        // 数据存 cloud（page_items），与普通页面共用同一套接口，跨设备同步。
+        let _debtOpenKeys = new Set();   // 已展开的「账本 + 姓名」集合（仅本机即时记忆）
+        let _debtEditId = null;          // 正在编辑的记录 id
+        function debtNum(v) {
+            const n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, ''));
+            return isFinite(n) ? n : 0;
+        }
+        function debtMoney(n) {
+            return debtNum(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+        function debtKindOf(d) { return (d && d.kind) === DEBT_KIND_HOLD ? DEBT_KIND_HOLD : DEBT_KIND_OWE; }
+        function debtOpenKey(kind, name) { return kind + '\u0000' + name; }
+        // 金额筛选：按月（YYYY-MM）与按人；'' 表示「全部」。仅影响汇总与明细展示，不改动数据。
+        let _debtFilter = { month: '', person: '' };
+        function _debtBlurActive() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+        function setDebtFilterMonth(v) { _debtFilter.month = v || ''; _debtBlurActive(); renderCustomPage(); }
+        function setDebtFilterPerson(v) { _debtFilter.person = v || ''; _debtBlurActive(); renderCustomPage(); }
+        function clearDebtFilter() { _debtFilter = { month: '', person: '' }; renderCustomPage(); }
+        // 记录中出现过的月份（YYYY-MM），倒序，供筛选下拉。
+        function debtMonths(items) {
+            const set = new Set();
+            (items || []).forEach(it => {
+                const m = String((it.data || {}).date || '').slice(0, 7);
+                if (/^\d{4}-\d{2}$/.test(m)) set.add(m);
+            });
+            return Array.from(set).sort((a, b) => b.localeCompare(a));
+        }
+        // 把本页记录按「账本（欠我 / 放我这）→ 姓名」两级归组，并算出每人合计与未结清合计。
+        function debtGroup(items) {
+            const buckets = { owe: new Map(), hold: new Map() };
+            (items || []).forEach(it => {
+                const kind = debtKindOf(it.data);
+                const bucket = kind === DEBT_KIND_HOLD ? buckets.hold : buckets.owe;
+                const name = String((it.data || {}).person || '').trim() || '（未填姓名）';
+                if (!bucket.has(name)) bucket.set(name, []);
+                bucket.get(name).push({ id: it.id, data: it.data || {}, createdAt: it.createdAt });
+            });
+            const summarize = (bucket) => {
+                const list = [];
+                bucket.forEach((recs, name) => {
+                    recs.sort((a, b) => String(b.data.date || '').localeCompare(String(a.data.date || '')));
+                    let total = 0, outstanding = 0, settledCount = 0;
+                    recs.forEach(r => {
+                        const amt = debtNum(r.data.amount);
+                        total += amt;
+                        if (r.data.settled === '1') settledCount += 1; else outstanding += amt;
+                    });
+                    list.push({ name, recs, total, outstanding, settledCount, count: recs.length });
+                });
+                list.sort((a, b) => b.outstanding - a.outstanding || a.name.localeCompare(b.name));
+                return list;
+            };
+            return { owe: summarize(buckets.owe), hold: summarize(buckets.hold) };
+        }
+        // 全部已存在的姓名（供输入面板快速勾选与输入联想）。
+        function debtKnownNames(page) {
+            const set = new Set();
+            (page.items || []).forEach(it => {
+                const n = String((it.data || {}).person || '').trim();
+                if (n) set.add(n);
+            });
+            return Array.from(set).sort((a, b) => a.localeCompare(b));
+        }
+        function toggleDebtPerson(kind, name) {
+            const key = debtOpenKey(kind, name);
+            if (_debtOpenKeys.has(key)) _debtOpenKeys.delete(key); else _debtOpenKeys.add(key);
+            renderCustomPage();
+        }
+        function debtPickName(name) {
+            const el = document.getElementById('debt-input-person');
+            if (el) el.value = name;
+            const amt = document.getElementById('debt-input-amount');
+            if (amt) amt.focus();
+        }
+        function startDebtEdit(itemId) {
+            _debtEditId = itemId;
+            renderCustomPage();
+            const el = document.getElementById('debt-input-person');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        function cancelDebtEdit() { _debtEditId = null; renderCustomPage(); }
+        // 本页欠钱记录专用界面。
+        function renderDebtlogPage(page) {
+            const items = page.items || [];
+            const canSubmit = !!page.canSubmit;
+            const canManage = !!page.canEditItems;
+            const editing = _debtEditId ? items.find(it => it.id === _debtEditId) : null;
+            if (_debtEditId && !editing) _debtEditId = null;
+            const ed = editing ? (editing.data || {}) : {};
+            const p = zonedParts(displayTz(), new Date());
+            const today = p.year + '-' + String(p.month).padStart(2, '0') + '-' + String(p.day).padStart(2, '0');
+            const names = debtKnownNames(page);
+            const datalist = names.map(n => `<option value="${escapeAttr(n)}"></option>`).join('');
+            const chips = names.map(n => `<button type="button" onclick="debtPickName('${escapeQuotes(n)}')" class="text-[11px] bg-slate-700 hover:bg-amber-500 hover:text-slate-900 text-slate-200 px-2 py-1 rounded-full transition">${escapeHtml(n)}</button>`).join('');
+            const kindOptions = [DEBT_KIND_OWE, DEBT_KIND_HOLD].map(k =>
+                `<option value="${escapeAttr(k)}"${ed.kind === k ? ' selected' : ''}>${escapeHtml(k)}</option>`).join('');
+            const form = canSubmit ? `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-pen-to-square"></i> ${editing ? '修改这条记录' : '记一笔'}</h3>
+                        <span class="text-[11px] text-slate-400">已记录 ${items.length} 条</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <label class="block"><span class="block text-xs text-slate-300 mb-1">姓名</span>
+                            <input id="debt-input-person" list="debt-name-options" type="text" value="${escapeAttr(ed.person || '')}" placeholder="输入姓名，或点下面已有姓名" class="${PAGE_FORM_INPUT}"></label>
+                        <label class="block"><span class="block text-xs text-slate-300 mb-1">类型</span>
+                            <select id="debt-input-kind" class="${PAGE_FORM_INPUT}">${kindOptions}</select></label>
+                        <label class="block"><span class="block text-xs text-slate-300 mb-1">金额 (RM)</span>
+                            <input id="debt-input-amount" type="number" step="0.01" value="${escapeAttr(ed.amount || '')}" placeholder="0.00" class="${PAGE_FORM_INPUT}"></label>
+                        <label class="block"><span class="block text-xs text-slate-300 mb-1">日期</span>
+                            <input id="debt-input-date" type="date" value="${escapeAttr(ed.date || today)}" class="${PAGE_FORM_INPUT}"></label>
+                        <label class="block md:col-span-2"><span class="block text-xs text-slate-300 mb-1">原因</span>
+                            <input id="debt-input-reason" type="text" value="${escapeAttr(ed.reason || '')}" placeholder="比如：借现金 / 代付午饭 / 帮忙垫付" class="${PAGE_FORM_INPUT}"></label>
+                    </div>
+                    <datalist id="debt-name-options">${datalist}</datalist>
+                    ${names.length ? `<div class="space-y-1"><span class="block text-[11px] text-slate-400">已有记录的人（点一下直接填进姓名）：</span><div class="flex flex-wrap gap-1.5">${chips}</div></div>` : ''}
+                    <div class="flex flex-wrap items-center gap-3 pt-1">
+                        <button onclick="submitDebtRecord('${escapeQuotes(page.id)}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-5 py-2.5 rounded-xl text-sm shadow transition"><i class="fa-solid fa-paper-plane mr-1"></i>${editing ? '保存修改' : '记一笔'}</button>
+                        ${editing ? `<button onclick="cancelDebtEdit()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2.5 rounded-xl text-sm transition">取消编辑</button>` : ''}
+                    </div>
+                </div>` : `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 text-xs text-slate-400">仅本页管理者可录入欠钱记录。</div>`;
+
+            // 金额筛选：按人 + 按月，任意组合；筛选只作用于汇总与账本明细。
+            const months = debtMonths(items);
+            // 若筛选目标已不存在（如记录被删光），自动回到「全部」，避免出现空账本。
+            if (_debtFilter.person && !names.includes(_debtFilter.person)) _debtFilter.person = '';
+            if (_debtFilter.month && !months.includes(_debtFilter.month)) _debtFilter.month = '';
+            const fItems = items.filter(it => {
+                const d = it.data || {};
+                if (_debtFilter.person && String(d.person || '').trim() !== _debtFilter.person) return false;
+                if (_debtFilter.month && String(d.date || '').slice(0, 7) !== _debtFilter.month) return false;
+                return true;
+            });
+            const filtered = !!(_debtFilter.person || _debtFilter.month);
+            const grouped = debtGroup(fItems);
+            const sumOut = (list) => list.reduce((s, e) => s + e.outstanding, 0);
+            const summary = (icon, label, value, cls) =>
+                `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow">
+                    <div class="text-[11px] text-slate-400 flex items-center gap-1.5"><i class="fa-solid ${icon} ${cls}"></i> ${label}</div>
+                    <div class="text-xl font-mono ${cls} mt-1">${escapeHtml(debtMoney(value))} <span class="text-xs">RM</span></div>
+                </div>`;
+            const monthOptions = ['<option value="">全部月份</option>'].concat(months.map(m =>
+                `<option value="${escapeAttr(m)}"${_debtFilter.month === m ? ' selected' : ''}>${escapeHtml(m)}</option>`)).join('');
+            const personOptions = ['<option value="">全部人</option>'].concat(names.map(n =>
+                `<option value="${escapeAttr(n)}"${_debtFilter.person === n ? ' selected' : ''}>${escapeHtml(n)}</option>`)).join('');
+            const filterBar = `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow flex flex-wrap items-end gap-3">
+                    <label class="block"><span class="block text-[11px] text-slate-400 mb-1"><i class="fa-solid fa-user mr-1"></i>按人筛选</span>
+                        <select onchange="setDebtFilterPerson(this.value)" class="${PAGE_FORM_INPUT}">${personOptions}</select></label>
+                    <label class="block"><span class="block text-[11px] text-slate-400 mb-1"><i class="fa-solid fa-calendar mr-1"></i>按月筛选</span>
+                        <select onchange="setDebtFilterMonth(this.value)" class="${PAGE_FORM_INPUT}">${monthOptions}</select></label>
+                    ${filtered ? `<button onclick="clearDebtFilter()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2.5 rounded-xl text-xs transition">清除筛选</button>
+                        <span class="text-[11px] text-amber-400 mb-1">已筛选：${escapeHtml([_debtFilter.person && '人=' + _debtFilter.person, _debtFilter.month && '月=' + _debtFilter.month].filter(Boolean).join(' · '))}（共 ${fItems.length} 条）</span>` : ''}
+                </div>`;
+
+            const renderLedger = (kind, list, opts) => {
+                const body = list.length ? list.map(entry => {
+                    const key = debtOpenKey(kind, entry.name);
+                    const open = _debtOpenKeys.has(key);
+                    const rows = open ? entry.recs.map(r => {
+                        const settled = r.data.settled === '1';
+                        return `<div class="flex items-start justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-lg px-3 py-2">
+                            <div class="min-w-0 flex-1">
+                                <div class="text-sm ${settled ? 'text-slate-500 line-through' : 'text-slate-100'}">${escapeHtml(debtMoney(r.data.amount))} RM</div>
+                                <div class="text-[11px] text-slate-400 break-words">${escapeHtml(r.data.reason || '（未填原因）')}</div>
+                                <div class="text-[10px] text-slate-500">${escapeHtml(r.data.date || '')}${settled ? ' · 已结清' : ''}</div>
+                            </div>
+                            ${canManage ? `<div class="flex items-center gap-1.5 shrink-0">
+                                <button onclick="toggleDebtSettled('${escapeQuotes(page.id)}','${escapeQuotes(r.id)}')" title="${settled ? '标记为未结清' : '标记为已结清'}" class="text-[11px] ${settled ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-slate-700 hover:bg-slate-600'} text-slate-100 px-2 py-1 rounded transition"><i class="fa-solid ${settled ? 'fa-rotate-left' : 'fa-check'}"></i></button>
+                                <button onclick="startDebtEdit('${escapeQuotes(r.id)}')" class="text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 rounded transition" title="修改"><i class="fa-solid fa-pen"></i></button>
+                                <button onclick="deleteDebtRecord('${escapeQuotes(page.id)}','${escapeQuotes(r.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                            </div>` : ''}
+                        </div>`;
+                    }).join('') : '';
+                    return `<div class="bg-slate-800/80 border border-slate-700 rounded-xl overflow-hidden">
+                        <button type="button" onclick="toggleDebtPerson('${escapeQuotes(kind)}','${escapeQuotes(entry.name)}')" class="w-full flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-700/40 transition text-left">
+                            <span class="flex items-center gap-2 min-w-0">
+                                <i class="fa-solid ${open ? 'fa-chevron-down' : 'fa-chevron-right'} text-[10px] text-slate-400"></i>
+                                <span class="text-sm font-semibold text-slate-100 truncate">${escapeHtml(entry.name)}</span>
+                                <span class="text-[10px] text-slate-500 shrink-0">${entry.count} 条${entry.settledCount ? ` · 已结清 ${entry.settledCount}` : ''}</span>
+                            </span>
+                            <span class="text-right shrink-0">
+                                <span class="block text-sm font-mono ${entry.outstanding > 0 ? 'text-amber-400' : 'text-emerald-400'}">${escapeHtml(debtMoney(entry.outstanding))}</span>
+                                <span class="block text-[10px] text-slate-500">未结清 / 共 ${escapeHtml(debtMoney(entry.total))}</span>
+                            </span>
+                        </button>
+                        ${open ? `<div class="px-3 pb-3 space-y-1.5">${rows}</div>` : ''}
+                    </div>`;
+                }).join('') : `<p class="text-xs text-slate-500 px-1">${opts.empty}</p>`;
+                return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid ${opts.icon} text-amber-400"></i> ${opts.title}</h3>
+                        <span class="text-[11px] text-slate-400">${list.length} 人 · 点姓名看明细</span>
+                    </div>
+                    <div class="space-y-2">${body}</div>
+                </div>`;
+            };
+
+            return `${form}
+                ${filterBar}
+                <div class="grid grid-cols-2 gap-3">
+                    ${summary('fa-arrow-trend-up', filtered ? '别人欠我的（筛选内未结清）' : '别人欠我的（未结清）', sumOut(grouped.owe), 'text-amber-400')}
+                    ${summary('fa-vault', filtered ? '别人放我这的（筛选内未结清）' : '别人放我这的（未结清）', sumOut(grouped.hold), 'text-sky-400')}
+                </div>
+                ${renderLedger(DEBT_KIND_OWE, grouped.owe, { icon: 'fa-hand-holding-dollar', title: '别人欠我的钱', empty: filtered ? '筛选条件下没有记录。' : '还没有记录。用上面的面板记一笔吧。' })}
+                ${renderLedger(DEBT_KIND_HOLD, grouped.hold, { icon: 'fa-vault', title: '别人放在我这里的钱', empty: filtered ? '筛选条件下没有记录。' : '还没有记录。' })}`;
+        }
+        // 提交 / 保存一条欠钱记录：编辑态走 PUT，否则走 POST。
+        async function submitDebtRecord(pageId) {
+            const page = customPages.find(p => p.id === pageId);
+            if (!page) return;
+            const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+            const person = String(val('debt-input-person')).trim();
+            if (!person) { alert('请填写姓名'); return; }
+            const editing = _debtEditId ? (page.items || []).find(it => it.id === _debtEditId) : null;
+            const data = {
+                person,
+                kind: val('debt-input-kind') || DEBT_KIND_OWE,
+                amount: val('debt-input-amount'),
+                reason: String(val('debt-input-reason')).trim(),
+                date: val('debt-input-date'),
+                settled: (editing && editing.data && editing.data.settled === '1') ? '1' : ''
+            };
+            const send = async () => {
+                await ensureDeviceToken();
+                const body = { data };
+                if (editing) {
+                    return api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(editing.id),
+                        { method: 'PUT', device: true, auth: true, body });
+                }
+                return api('/api/pages/' + encodeURIComponent(pageId) + '/items',
+                    { method: 'POST', device: true, auth: true, body });
+            };
+            try {
+                try { await send(); }
+                catch (err) {
+                    if (err.status === 403 && err.data && err.data.error === 'invalid_device_token') { await renewDeviceToken(); await send(); }
+                    else throw err;
+                }
+                _debtEditId = null;
+                await fetchState(true);
+            } catch (err) {
+                alert('保存失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
+        }
+        // 切换某条记录的「已结清」状态。
+        async function toggleDebtSettled(pageId, itemId) {
+            const page = customPages.find(p => p.id === pageId);
+            const item = page && (page.items || []).find(it => it.id === itemId);
+            if (!item) return;
+            const data = Object.assign({}, item.data || {});
+            data.settled = data.settled === '1' ? '' : '1';
+            try {
+                await api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(itemId),
+                    { method: 'PUT', device: true, auth: true, body: { data } });
+                await fetchState(true);
+            } catch (err) {
+                alert('操作失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
+        }
+        // 删除一条欠钱记录（后端会校验权限）。
+        async function deleteDebtRecord(pageId, itemId) {
+            if (!confirm('确定删除这条记录吗？')) return;
+            try {
+                await ensureDeviceToken();
+                await api('/api/pages/' + encodeURIComponent(pageId) + '/items/' + encodeURIComponent(itemId),
+                    { method: 'DELETE', device: true, auth: true });
+                if (_debtEditId === itemId) _debtEditId = null;
+                await fetchState(true);
+            } catch (err) {
+                alert('删除失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
+        }
+        // 打开「欠钱记录」页：已存在则直接进入；不存在则先一键创建（保留 id = debtlog）再进入。
+        async function openDebtlog() {
+            if (customPages.some(p => p.id === DEBTLOG_PAGE_ID)) { switchView(DEBTLOG_PAGE_ID); return; }
+            try {
+                await api('/api/debtlog/ensure', { method: 'POST', auth: true });
+                await fetchState(true);
+                if (customPages.some(p => p.id === DEBTLOG_PAGE_ID)) switchView(DEBTLOG_PAGE_ID);
+                else alert('创建失败：未能创建「欠钱记录」页，请稍后再试。');
             } catch (e) {
                 alert('创建失败：' + (e.message || e));
             }
