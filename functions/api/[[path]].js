@@ -4748,6 +4748,8 @@ async function handle(request, env) {
     const rows = await all(db, "SELECT * FROM logs ORDER BY id DESC");
     return json({
       logs: rows.map(row => ({
+        // 原始毫秒时间戳：供前端按「日期 / 时间范围」精确筛选（time 为本地化展示串，不便于比较）。
+        ts: row.time,
         time: formatDateTime(row.time),
         type: row.type,
         clan: row.clan,

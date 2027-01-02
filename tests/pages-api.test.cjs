@@ -187,6 +187,8 @@ test("Pages API seeds data, enforces ownership and capacity, and archives reset"
   response = await runApi(onRequest, env, "/api/logs", { headers: adminHeaders });
   const entryLogs = (await readJson(response)).logs;
   assert.ok(entryLogs.length >= 3);
+  // 每条日志都带原始毫秒时间戳 ts，供前端按「日期 / 时间范围」精确筛选（time 为本地化展示串）。
+  assert.ok(entryLogs.every(l => Number.isFinite(l.ts) && l.ts > 0), "每条日志都应带数值型 ts 时间戳");
   // 「全能审计」：报名的增 / 改也留存完整数据 JSON（payload），日后可据此核对 / 找回。
   const addEntryLog = entryLogs.find(l => l.type === "ADD" && String(l.details).includes("User A"));
   assert.ok(addEntryLog && addEntryLog.payload, "新增报名日志应带完整数据 payload");
