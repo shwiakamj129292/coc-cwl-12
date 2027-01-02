@@ -105,6 +105,19 @@ const WORKLOG_FIELDS = [
   { key: "other", label: "其他花费 (RM)", type: "number" },
   { key: "note", label: "备注", type: "text" }
 ];
+// 欠钱记录：另一个保留 id 的内置自定义页面，用于记「谁欠我多少钱」与「谁的钱放在我这里」。
+// 复用自定义页面的全部能力（公开 / 隐藏 / 页面密码 / 管理者分配），字段固定，由 /api/debtlog/ensure 一键创建。
+const DEBTLOG_PAGE_ID = "debtlog";
+const DEBTLOG_KIND_OWE = "他欠我钱";
+const DEBTLOG_KIND_HOLD = "他放我这的钱";
+const DEBTLOG_FIELDS = [
+  { key: "person", label: "姓名", type: "text" },
+  { key: "kind", label: "类型", type: "select", options: [DEBTLOG_KIND_OWE, DEBTLOG_KIND_HOLD] },
+  { key: "amount", label: "金额 (RM)", type: "number" },
+  { key: "reason", label: "原因", type: "text" },
+  { key: "date", label: "日期", type: "date" },
+  { key: "settled", label: "已结清", type: "checkbox" }
+];
 const VALID_COLORS = new Set([
   "rose", "orange", "amber", "emerald", "cyan",
   "sky", "indigo", "purple", "pink", "slate"
@@ -3519,6 +3532,29 @@ async function handle(request, env) {
       revStatement(db)
     ]);
     return json({ ok: true, id: WORKLOG_PAGE_ID, created: true });
+  }
+
+  // 欠钱记录：一键创建 / 打开内置「欠钱记录」页（保留 id = debtlog）。
+  // 仅站点级操作者可创建；已存在则直接返回，前端据此进入该页。
+  if (path === "/api/debtlog/ensure") {
+    if (method !== "POST") return json({ error: "method" }, 405);
+    const op = await siteOperator(request, db);
+    if (!op) return json({ error: "没有操作权限" }, 403);
+    const existing = await first(db, "SELECT id FROM custom_pages WHERE id = ?", DEBTLOG_PAGE_ID);
+    if (existing) return json({ ok: true, id: DEBTLOG_PAGE_ID, created: false });
+    const sortRow = await first(db, "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM custom_pages");
+    await batch(db, [
+      stmt(
+        db,
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', '{}', ?)",
+        DEBTLOG_PAGE_ID, Number(sortRow.next) || 0, "欠钱记录", "", "fa-hand-holding-dollar", "admin", "",
+        1, JSON.stringify(DEBTLOG_FIELDS), "admin", Date.now()
+      ),
+      logStatement(db, "ADD", "自定义页面", "创建欠钱记录页", op.name, op.token),
+      revStatement(db)
+    ]);
+    return json({ ok: true, id: DEBTLOG_PAGE_ID, created: true });
   }
 
   // 工作记录：抓取最新政府援助 / 相关新闻情报（前端「刷新」按钮调用）。
