@@ -1,0 +1,17 @@
+-- 本页「工作布局」（JSON，随云端同步）。
+--
+-- 用于把「工作记录」页的模块拆分到新建的「工作子页面」上：每个页面各自记录
+-- 本页要显示哪些工作模块（有序），以及本页自定义的提醒条目。
+-- 形如：
+--   {
+--     "modules": ["health", "healthTips"],
+--     "reminders": [
+--       { "id": "r_ab12", "section": "health", "level": "info",
+--         "icon": "fa-bed", "title": "早睡提醒", "text": "今晚 23:00 前躺下。" }
+--     ]
+--   }
+-- 说明：
+--   modules   本页显示的工作模块 id（有序）。工作记录页留空表示显示全部；
+--             普通页面留空表示不显示任何工作模块（按普通报名页渲染）。
+--   reminders 本页自定义提醒；section 对应提醒区（alerts/trend/work/health/misc）。
+ALTER TABLE custom_pages ADD COLUMN worklayout TEXT NOT NULL DEFAULT '{}';

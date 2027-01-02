@@ -1601,7 +1601,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
 test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
   const { onRequest } = await import(workerUrl);
   // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
-  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql", "0012_page_texts.sql", "0013_page_timezone_modules.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql", "0012_page_texts.sql", "0013_page_timezone_modules.sql", "0020_page_worklayout.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
   const created = await readJson(await runApi(onRequest, env, "/api/pages", {
@@ -2438,6 +2438,80 @@ test("page timezone & modules: manager sets own page only, invalid tz falls back
   const state = await readJson(await runApi(onRequest, env, "/api/state"));
   assert.equal(state.meta.timezone, "Asia/Shanghai");
   assert.deepEqual(state.meta.mainModules, { war: true });
+});
+
+test("page worklayout: modules + custom reminders sync to cloud, sanitized, isolated per page", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "worklayout-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const pageA = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "睡眠页 A", access: "public" })
+  }));
+  const pageB = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "运动页 B", access: "public" })
+  }));
+
+  await runApi(onRequest, env, "/api/admin/managers", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ name: "工作子页管", password: "mgr-pass-wl", pageIds: [pageA.id], permissions: ["view", "manage_items"] })
+  });
+  const login = await readJson(await runApi(onRequest, env, "/api/manager/login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "工作子页管", password: "mgr-pass-wl" })
+  }));
+  const managerHeaders = { authorization: `Bearer ${login.managerToken}`, "content-type": "application/json" };
+
+  // 把工作模块分散到本页，并写两条自定义提醒（其中一条空内容应被丢弃）。
+  const saved = await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({
+      worklayout: {
+        modules: ["health", "healthTips", "health"],
+        reminders: [
+          { section: "health", level: "warn", icon: "fa-bed", title: "早睡提醒", text: "今晚 23:00 前躺下。" },
+          { section: "bogus-section", level: "bogus-level", title: "", text: "" }
+        ]
+      }
+    })
+  });
+  assert.equal(saved.status, 200, "管理者应能保存本页工作布局");
+
+  let view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  const aView = view.pages.find(p => p.id === pageA.id);
+  const bView = view.pages.find(p => p.id === pageB.id);
+  assert.deepEqual(aView.worklayout.modules, ["health", "healthTips"], "模块去重且保留顺序");
+  assert.equal(aView.title, "睡眠页 A", "只改工作布局不应清掉标题");
+  assert.equal(aView.worklayout.reminders.length, 1, "空标题且空内容的提醒应被丢弃");
+  const rem = aView.worklayout.reminders[0];
+  assert.equal(rem.section, "health");
+  assert.equal(rem.level, "warn");
+  assert.equal(rem.title, "早睡提醒");
+  assert.match(rem.id, /^r_[0-9a-f]+$/, "提醒应自动分配 id");
+  assert.deepEqual(bView.worklayout, { modules: [], reminders: [] }, "另一页面不受影响");
+
+  // 云端持久化：重新取一次（等价另一台设备）仍拿到同一份工作布局。
+  const again = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  assert.deepEqual(again.pages.find(p => p.id === pageA.id).worklayout, aView.worklayout);
+
+  // 非法 section 回落为 misc、非法 level 回落为 info。
+  await runApi(onRequest, env, `/api/pages/${pageA.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({ worklayout: { modules: ["health", "healthTips"], reminders: [{ section: "bad!", level: "bad!", title: "喝水", text: "每小时补 500ml" }] } })
+  });
+  view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: managerHeaders }));
+  const aAfter = view.pages.find(p => p.id === pageA.id);
+  assert.deepEqual(aAfter.worklayout.modules, ["health", "healthTips"], "模块保留");
+  assert.equal(aAfter.worklayout.reminders[0].section, "misc", "非法提醒区回落为 misc");
+  assert.equal(aAfter.worklayout.reminders[0].level, "info", "非法重要程度回落为 info");
+
+  // 未分配到 B 页的管理者无权改 B 页工作布局。
+  assert.equal((await runApi(onRequest, env, `/api/pages/${pageB.id}`, {
+    method: "PUT", headers: managerHeaders,
+    body: JSON.stringify({ worklayout: { modules: ["health"] } })
+  })).status, 403);
 });
 
 test("设备上报：令牌创建、整库同步、安装/卸载事件与权限控制", async () => {

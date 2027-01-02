@@ -1517,6 +1517,26 @@
                     <div id="page-edit-fields" class="space-y-2 max-h-[30vh] overflow-y-auto pr-1"></div>
                 </div>
             </div>
+            <!-- 工作模块分配 + 自定义提醒：把「工作记录」页的模块分散到本页，并写自己的提醒（同步云端）。 -->
+            <div class="border-t border-slate-800 pt-3 space-y-3">
+                <p class="text-xs font-medium text-slate-300"><i class="fa-solid fa-table-columns text-amber-400"></i> 工作模块与本页提醒（同步云端，多端共用）</p>
+                <p class="text-[10px] text-slate-500">把「工作记录」页的模块挑到本页显示（同一模块可放多页，数据共用一套）。工作记录页留空 = 显示全部；其它页面留空 = 按普通页面显示。</p>
+                <div id="page-edit-work-modules-wrap" class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-400">本页显示的工作模块（可上下调位）</span>
+                        <div class="flex items-center gap-1.5">
+                            <select id="page-edit-work-module-add" class="bg-slate-800 border border-slate-700 rounded-lg text-[11px] text-slate-200 px-2 py-1.5 focus:outline-none focus:border-amber-500"></select>
+                            <button type="button" onclick="pageEditAddModule()" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition"><i class="fa-solid fa-plus mr-1"></i> 添加</button>
+                        </div>
+                    </div>
+                    <div id="page-edit-work-modules" class="space-y-2 max-h-[30vh] overflow-y-auto pr-1"></div>
+                </div>
+                <div class="flex items-center justify-between pt-1">
+                    <span class="text-xs text-slate-400">自定义提醒（可写标题 / 内容 / 所属提醒区）</span>
+                    <button type="button" onclick="pageEditAddReminder()" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-3 py-1.5 rounded-lg border border-slate-600 transition"><i class="fa-solid fa-plus mr-1"></i> 添加提醒</button>
+                </div>
+                <div id="page-edit-work-reminders" class="space-y-2 max-h-[30vh] overflow-y-auto pr-1"></div>
+            </div>
             <!-- 本页字体：留空则跟随全站字体设置。 -->
             <div class="border-t border-slate-800 pt-3 space-y-3">
                 <p class="text-xs font-medium text-slate-300">本页字体（留空 = 跟随全站字体设置）</p>
@@ -2942,6 +2962,25 @@
             { id: 'records',        label: '记录明细' },
             { id: 'miscTips',       label: '其它注意事项' }
         ];
+        // 本页「工作布局」：随云端同步，记录本页要显示哪些工作模块（有序）与自定义提醒。
+        // 形如 { modules: ['health','healthTips'], reminders: [{ id, section, level, icon, title, text }] }。
+        // 用于把「工作记录」页的模块分散到自建的「工作子页面」（如睡眠页 / 运动页 / 储蓄页）。
+        function pageWorkLayout(page) {
+            const wl = page && page.worklayout;
+            if (!wl || typeof wl !== 'object') return { modules: [], reminders: [] };
+            return {
+                modules: Array.isArray(wl.modules) ? wl.modules.slice() : [],
+                reminders: Array.isArray(wl.reminders) ? wl.reminders.map(r => Object.assign({}, r || {})) : []
+            };
+        }
+        // 本页要显示的工作模块 id（有序）。工作记录页留空 = 显示全部（按本机「调整模块顺序」）。
+        function pageWorkModules(page) { return pageWorkLayout(page).modules; }
+        // 是否「工作子页面」：非工作记录页，但已分配工作模块（把工作页模块分散到自建页面）。
+        function isWorkSubPage(page) {
+            return !!page && page.id !== WORKLOG_PAGE_ID && pageWorkModules(page).length > 0;
+        }
+        // 当前正在渲染页面的自定义提醒（页面设置里手写）；渲染时注入提醒池，随所属提醒区展示。
+        let _worklogCustomReminders = [];
         // 普通自定义页的模块注册表：供「自定义页面位置」弹窗与动态拼接使用。
         const PAGE_MODULE_DEFS = [
             { id: 'content',   label: '页面正文' },
@@ -6001,6 +6040,7 @@
             wrap.dataset.lockedPage = '';
             // 工作记录页：渲染专用界面（每月工时 / 收入汇总 + 快捷录入 + 记录明细 + 防疲劳提示）。
             if (page.id === WORKLOG_PAGE_ID) {
+                _worklogCustomReminders = pageWorkLayout(page).reminders;
                 const wlContent = page.content
                     ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                     : '';
@@ -6008,6 +6048,26 @@
                 paintSyncBadge(document.getElementById('page-sync-badge'));
                 return;
             }
+            // 工作子页面：把「工作记录」页的模块分散到本页来渲染（数据仍共用工作记录页那一套）。
+            if (isWorkSubPage(page)) {
+                _worklogCustomReminders = pageWorkLayout(page).reminders;
+                const wlContent = page.content
+                    ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
+                    : '';
+                const workPage = customPages.find(p => p.id === WORKLOG_PAGE_ID);
+                if (!workPage) {
+                    wrap.innerHTML = `${wlContent}<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-6 shadow text-center space-y-3">
+                        <i class="fa-solid fa-motorcycle text-2xl text-amber-400"></i>
+                        <p class="text-sm text-slate-300">本页展示的是「工作记录」里的数据，但还没有创建「工作记录」页。</p>
+                        <button onclick="openWorklog()" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-5 py-2.5 rounded-xl text-sm shadow transition"><i class="fa-solid fa-plus mr-1"></i>去创建工作记录页</button>
+                    </div>`;
+                    return;
+                }
+                wrap.innerHTML = `${wlContent}${renderWorklogModules(workPage, pageWorkModules(page))}`;
+                paintSyncBadge(document.getElementById('page-sync-badge'));
+                return;
+            }
+            _worklogCustomReminders = [];
             // 本页筛选栏：按本页段位筛选部落 + 统计 + 我的专属认证符号（与主页面功能区对齐，各页独立）。
             const filterBar = renderPageFilterBar(page);
             // 本页部落报名（含报名名单）：只属于本页，绝不涉及主页面或其他页面。
@@ -6966,6 +7026,17 @@
             add('misc', 'miscDaily', 'info', 'fa-lightbulb', '今日注意事项 · ' + rot.title, rot.text, rot.src);
             pool.push({ section: 'misc', id: 'miscReference', html: renderWorklogTips() });
 
+            // —— 本页自定义提醒（管理员 / 页面管理者在页面设置里手写，随云端同步）——
+            // 每条自带所属提醒区，无需出现在静态注册表里，直接按 section 分发即可。
+            (_worklogCustomReminders || []).forEach(r => {
+                if (!r || typeof r !== 'object') return;
+                const title = String(r.title == null ? '' : r.title).trim();
+                const text = String(r.text == null ? '' : r.text).trim();
+                if (!title && !text) return;
+                const id = r.id || ('r_' + title);
+                add(r.section || 'misc', id, r.level || 'info', r.icon || 'fa-bell', title, text, '');
+            });
+
             return pool;
         }
 
@@ -7349,8 +7420,11 @@
                 </div>`;
         }
 
-        // 工作记录页主体：顶部提醒专区 + 汇总卡 + 目标冲刺 + 工作提醒 + 录入表单 + 储蓄 + 开销 + 大件目标 + 健康/睡眠 + 健康提醒 + 记录明细 + 其它注意事项。
-        function renderWorklogPage(page) {
+        // 工作记录页主体：按顺序渲染被选中的模块（工作记录页 / 工作子页面共用同一套模块与数据）。
+        // workPage：真正存放工作数据与字段的「工作记录」页（子页面也读它的数据，保证各页共用一套来源）。
+        // order：本页要显示的模块 id 顺序。
+        function renderWorklogModules(workPage, order) {
+            const page = workPage;
             const items = page.items || [];
             _worklogTipsCache = null;   // 每次渲染重算提醒池，确保「改挂提醒区 / 调顺序」立即生效
             const canSubmit = !!page.canSubmit;
@@ -7393,8 +7467,14 @@
                 records: () => renderWorklogRecords(page, listItems, canManage, month),
                 miscTips: () => renderWorklogMiscTips(items)
             };
-            const order = layoutOrder(WORKLOG_MODULE_DEFS.map(m => m.id), layoutLoad('worklog-modules'));
-            const bodyHtml = order.map(id => (modules[id] ? modules[id]() : '')).join('');
+            return order.map(id => (modules[id] ? modules[id]() : '')).join('');
+        }
+
+        // 工作记录页：本页分配了模块（云端）则只显示所选；留空 = 显示全部（按本机「调整模块顺序」）。
+        function renderWorklogPage(page) {
+            const picked = pageWorkModules(page);
+            const order = picked.length ? picked : layoutOrder(WORKLOG_MODULE_DEFS.map(m => m.id), layoutLoad('worklog-modules'));
+            const bodyHtml = renderWorklogModules(page, order);
             // 顶部「调整模块顺序 / 提醒条目」入口：模块可整体调位，提醒小卡片可在区内排序或改挂到别区。
             const orderBar = `<div class="flex justify-end gap-2">
                 <button onclick="openLayoutModal('worklog')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="自定义各模块的上下位置（例如把「储蓄」调到「录入表单」上面，把「其它注意事项」往下放）"><i class="fa-solid fa-arrows-up-down"></i> 调整模块顺序</button>
@@ -7983,6 +8063,8 @@
             document.getElementById('page-edit-submit-access').value = page ? (page.submitAccess || 'public') : 'public';
             renderPageFieldRows(document.getElementById('page-edit-fields'), page && Array.isArray(page.fields) ? page.fields : []);
             togglePageFormOptions();
+            // 工作模块分配 + 自定义提醒（随云端同步）。
+            initPageWorkLayoutEditor(page);
             // 本页字体：留空 = 跟随全站。
             document.getElementById('page-edit-font-family').value = page ? (page.fontFamily || '') : '';
             document.getElementById('page-edit-font-scale').value = page ? (page.fontScale || '') : '';
@@ -8090,6 +8172,97 @@
             });
             return out;
         }
+        // ===== 页面编辑弹窗：工作模块分配 + 自定义提醒（随云端同步）=====
+        // 弹窗打开期间的临时编辑状态，保存时提交给后端 worklayout 字段。
+        let pageEditWorkLayout = { modules: [], reminders: [] };
+        // 打开弹窗时用已存值初始化编辑状态并渲染两个编辑区。
+        function initPageWorkLayoutEditor(page) {
+            pageEditWorkLayout = pageWorkLayout(page);
+            renderPageEditWorkModules();
+            renderPageEditReminders();
+        }
+        // 「本页显示的工作模块」：按顺序列出已选模块，可上下调位 / 移除；下拉可添加剩余模块。
+        function renderPageEditWorkModules() {
+            const box = document.getElementById('page-edit-work-modules');
+            const addSel = document.getElementById('page-edit-work-module-add');
+            const picked = pageEditWorkLayout.modules;
+            if (addSel) {
+                const rest = WORKLOG_MODULE_DEFS.filter(m => !picked.includes(m.id));
+                addSel.innerHTML = rest.length
+                    ? rest.map(m => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('')
+                    : '<option value="">（已全部添加）</option>';
+                addSel.disabled = !rest.length;
+            }
+            if (!box) return;
+            if (!picked.length) {
+                box.innerHTML = '<p class="text-[11px] text-slate-500">尚未分配工作模块（本页不显示工作相关模块）。</p>';
+                return;
+            }
+            box.innerHTML = picked.map((id, i) => {
+                const def = WORKLOG_MODULE_DEFS.find(m => m.id === id) || { label: id };
+                return `<div class="flex items-center justify-between gap-2 bg-slate-800/70 border border-slate-700 rounded-xl px-2.5 py-1.5">
+                    <span class="text-[11px] text-slate-200">${escapeHtml(def.label)}</span>
+                    <div class="flex gap-1">${miniBtn(`pageEditMoveModule(${i}, -1)`, 'fa-arrow-up', i === 0)}${miniBtn(`pageEditMoveModule(${i}, 1)`, 'fa-arrow-down', i === picked.length - 1)}<button type="button" onclick="pageEditRemoveModule(${i})" class="w-6 h-6 inline-flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 text-rose-300 text-[10px]" title="移除"><i class="fa-solid fa-xmark"></i></button></div>
+                </div>`;
+            }).join('');
+        }
+        function pageEditAddModule() {
+            const addSel = document.getElementById('page-edit-work-module-add');
+            const id = addSel ? addSel.value : '';
+            if (!id) return;
+            if (!pageEditWorkLayout.modules.includes(id)) pageEditWorkLayout.modules.push(id);
+            renderPageEditWorkModules();
+        }
+        function pageEditRemoveModule(i) { pageEditWorkLayout.modules.splice(i, 1); renderPageEditWorkModules(); }
+        function pageEditMoveModule(i, dir) {
+            const arr = pageEditWorkLayout.modules;
+            const j = i + dir;
+            if (j < 0 || j >= arr.length) return;
+            const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+            renderPageEditWorkModules();
+        }
+        // 「自定义提醒」：每条可编辑标题 / 内容 / 所属提醒区 / 重要程度，可删除。
+        function renderPageEditReminders() {
+            const box = document.getElementById('page-edit-work-reminders');
+            if (!box) return;
+            const rems = pageEditWorkLayout.reminders;
+            if (!rems.length) {
+                box.innerHTML = '<p class="text-[11px] text-slate-500">还没有自定义提醒。点「添加提醒」写一条你要的提醒，会按所属提醒区显示。</p>';
+                return;
+            }
+            box.innerHTML = rems.map((r, i) => {
+                const secOpts = WORKLOG_TIP_SECTIONS.map(s => `<option value="${s.id}"${r.section === s.id ? ' selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
+                const lvOpts = [['info', '普通'], ['warn', '重要 / 提醒'], ['good', '达成 / 鼓励']].map(([v, l]) => `<option value="${v}"${r.level === v ? ' selected' : ''}>${l}</option>`).join('');
+                return `<div class="bg-slate-800/70 border border-slate-700 rounded-xl px-2.5 py-2 space-y-2">
+                    <div class="flex items-center gap-2">
+                        <input type="text" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" placeholder="提醒标题，如 早睡提醒" value="${escapeAttr(r.title || '')}" oninput="pageEditSetReminder(${i}, 'title', this.value)">
+                        <button type="button" onclick="pageEditRemoveReminder(${i})" class="text-rose-400 hover:text-rose-300 px-1" title="删除提醒"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                    <textarea rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" placeholder="提醒内容，如 今晚 23:00 前躺下，睡前放下手机。" oninput="pageEditSetReminder(${i}, 'text', this.value)">${escapeHtml(r.text || '')}</textarea>
+                    <div class="flex items-center gap-2">
+                        <select class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" onchange="pageEditSetReminder(${i}, 'section', this.value)">${secOpts}</select>
+                        <select class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500" onchange="pageEditSetReminder(${i}, 'level', this.value)">${lvOpts}</select>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+        function pageEditAddReminder() {
+            if (pageEditWorkLayout.reminders.length >= 30) { alert('自定义提醒最多 30 条。'); return; }
+            pageEditWorkLayout.reminders.push({ id: '', section: 'alerts', level: 'info', icon: 'fa-bell', title: '', text: '' });
+            renderPageEditReminders();
+        }
+        function pageEditRemoveReminder(i) { pageEditWorkLayout.reminders.splice(i, 1); renderPageEditReminders(); }
+        function pageEditSetReminder(i, key, val) {
+            const r = pageEditWorkLayout.reminders[i];
+            if (r) r[key] = val;
+        }
+        // 收集要提交的 worklayout（过滤掉标题 / 内容都为空的提醒）。
+        function collectPageWorkLayout() {
+            const reminders = pageEditWorkLayout.reminders
+                .map(r => ({ id: r.id || '', section: r.section || 'misc', level: r.level || 'info', icon: r.icon || 'fa-bell', title: String(r.title || '').trim(), text: String(r.text || '').trim() }))
+                .filter(r => r.title || r.text);
+            return { modules: pageEditWorkLayout.modules.slice(), reminders };
+        }
         async function savePage() {
             const title = document.getElementById('page-edit-name').value.trim();
             if (!title) { alert('请填写页面标题。'); return; }
@@ -8106,6 +8279,7 @@
                 formEnabled: document.getElementById('page-edit-form-enabled').checked,
                 submitAccess: document.getElementById('page-edit-submit-access').value,
                 fields: collectPageFieldRows('page-edit-fields'),
+                worklayout: collectPageWorkLayout(),
                 fontFamily: document.getElementById('page-edit-font-family').value.trim(),
                 fontScale: document.getElementById('page-edit-font-scale').value,
                 pagePasswordEnabled: takeoverOn ? false : document.getElementById('page-edit-pwd-enabled').checked,

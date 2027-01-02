@@ -358,7 +358,7 @@ const SCHEMA_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)",
   "CREATE TABLE IF NOT EXISTS login_records (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, kind TEXT NOT NULL, success INTEGER NOT NULL, ip TEXT NOT NULL, user_agent TEXT NOT NULL, detail TEXT NOT NULL, token TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS idx_login_records_time ON login_records(time)",
-  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', texts TEXT NOT NULL DEFAULT '{}', timezone TEXT NOT NULL DEFAULT '', modules TEXT NOT NULL DEFAULT '{}', takeover INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', texts TEXT NOT NULL DEFAULT '{}', timezone TEXT NOT NULL DEFAULT '', modules TEXT NOT NULL DEFAULT '{}', worklayout TEXT NOT NULL DEFAULT '{}', takeover INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
   // 管理者：由管理员创建、可登入，但权限受限于被分配的页面与操作。
@@ -410,6 +410,8 @@ async function ensureSchema(db) {
     "ALTER TABLE custom_pages ADD COLUMN modules TEXT NOT NULL DEFAULT '{}'",
     // 管理员接管本页（0020）：由管理员直接管理该页、无需访问密码；旧库补列。
     "ALTER TABLE custom_pages ADD COLUMN takeover INTEGER NOT NULL DEFAULT 0",
+    // 本页工作布局（0020）：本页显示哪些工作模块 + 本页自定义提醒，随云端同步。
+    "ALTER TABLE custom_pages ADD COLUMN worklayout TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
     "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)",
@@ -2295,6 +2297,46 @@ function parsePageTexts(value) {
   return out;
 }
 
+// 本页工作布局：把「工作记录」页的模块拆分到「工作子页面」，并支持本页自定义提醒。
+// 归一化入参（可为 JSON 字符串或对象）→ { modules: string[], reminders: object[] }。
+// modules 为工作模块 id（有序，去重，上限 40）；reminders 为自定义提醒（上限 30）。
+const WORKLAYOUT_MAX_MODULES = 40;
+const WORKLAYOUT_MAX_REMINDERS = 30;
+const WORKLAYOUT_REMINDER_LEVELS = new Set(["info", "warn", "good"]);
+function sanitizeWorkLayout(value) {
+  let parsed = value;
+  if (typeof value === "string") {
+    try { parsed = JSON.parse(value || "{}"); } catch (error) { parsed = null; }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) parsed = {};
+  const out = { modules: [], reminders: [] };
+  const mods = Array.isArray(parsed.modules) ? parsed.modules : [];
+  for (const mod of mods) {
+    const id = String(mod == null ? "" : mod).trim();
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) continue;
+    if (out.modules.includes(id)) continue;
+    out.modules.push(id);
+    if (out.modules.length >= WORKLAYOUT_MAX_MODULES) break;
+  }
+  const rems = Array.isArray(parsed.reminders) ? parsed.reminders : [];
+  for (const rem of rems) {
+    if (!rem || typeof rem !== "object") continue;
+    const title = String(rem.title == null ? "" : rem.title).trim().slice(0, 60);
+    const text = String(rem.text == null ? "" : rem.text).trim().slice(0, 300);
+    if (!title && !text) continue;
+    const sectionId = String(rem.section == null ? "" : rem.section).trim();
+    const section = /^[A-Za-z0-9_-]{1,20}$/.test(sectionId) ? sectionId : "misc";
+    const level = WORKLAYOUT_REMINDER_LEVELS.has(rem.level) ? rem.level : "info";
+    const icon = String(rem.icon == null ? "" : rem.icon).replace(/[^A-Za-z0-9-]/g, "").slice(0, 40) || "fa-bell";
+    const rawId = String(rem.id == null ? "" : rem.id).trim();
+    const id = /^[A-Za-z0-9_-]{1,40}$/.test(rawId) ? rawId : ("r_" + randomHex(5));
+    out.reminders.push({ id, section, level, icon, title, text });
+    if (out.reminders.length >= WORKLAYOUT_MAX_REMINDERS) break;
+  }
+  return out;
+}
+function parseWorkLayout(value) { return sanitizeWorkLayout(value); }
+
 // 归一化页面创建 / 更新入参；existing 为原有行（更新时按字段部分更新）。
 function normalizePageInput(body, existing) {
   const base = existing || {};
@@ -2323,7 +2365,9 @@ function normalizePageInput(body, existing) {
   const modules = body.modules != null ? parseModules(body.modules) : parseModules(base.modules);
   // 管理员接管本页：由管理员直接管理该页、无需访问密码（新增页面默认由前端勾选）。
   const takeover = body.takeover != null ? !!body.takeover : !!num(base.takeover);
-  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale, texts, timezone, modules, takeover };
+  // 本页工作布局：显示哪些工作模块 + 本页自定义提醒，随云端同步。
+  const worklayout = body.worklayout != null ? sanitizeWorkLayout(body.worklayout) : sanitizeWorkLayout(base.worklayout);
+  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale, texts, timezone, modules, worklayout, takeover };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -2480,6 +2524,8 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       timezone: locked ? "" : String(page.timezone || ""),
       // 本页功能模块开关（联赛倒计时 / 部落战可开时间）：锁定页不返回。
       modules: locked ? {} : parseModules(page.modules),
+      // 本页工作布局（显示哪些工作模块 + 本页自定义提醒）：锁定页不返回。
+      worklayout: locked ? { modules: [], reminders: [] } : parseWorkLayout(page.worklayout),
       // 管理员接管本页：由管理员直接管理、无需访问密码。仅站点级管理员可见其勾选状态。
       takeover: admin || managerPages.wildcard ? !!num(page.takeover) : false,
       canSubmit,
@@ -3296,13 +3342,13 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, takeover, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, takeover, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
           pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions),
           page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules),
-          page.takeover ? 1 : 0, Date.now()
+          JSON.stringify(page.worklayout), page.takeover ? 1 : 0, Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, op.name, op.token),
         revStatement(db)
@@ -3352,11 +3398,11 @@ async function handle(request, env) {
     await batch(db, [
       stmt(
         db,
-        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, created_at) " +
-          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
         page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
-        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules), now
+        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules), JSON.stringify(page.worklayout), now
       ),
       stmt(
         db,
@@ -3395,8 +3441,8 @@ async function handle(request, env) {
     await batch(db, [
       stmt(
         db,
-        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, created_at) " +
-          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', ?)",
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', '{}', ?)",
         WORKLOG_PAGE_ID, Number(sortRow.next) || 0, "工作记录", "", "fa-motorcycle", "admin", "",
         1, JSON.stringify(WORKLOG_FIELDS), "admin", Date.now()
       ),
@@ -3658,11 +3704,11 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ?, texts = ?, timezone = ?, modules = ?, takeover = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ?, texts = ?, timezone = ?, modules = ?, worklayout = ?, takeover = ? WHERE id = ?",
           next.title, next.subtitle, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
           JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions),
           next.fontFamily, next.fontScale, JSON.stringify(next.texts), next.timezone, JSON.stringify(next.modules),
-          next.takeover ? 1 : 0, pageId
+          JSON.stringify(next.worklayout), next.takeover ? 1 : 0, pageId
         ),
         stmt(
           db,
