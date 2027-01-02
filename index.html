@@ -9565,6 +9565,10 @@
             }
         }
 
+        // ===== 本页「数据填报表」用户端 UI =====
+        // 填报控件统一样式。
+        const PAGE_FORM_INPUT = 'w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500';
+
         // ===== 菜单与权限（云端配置）：给每个功能项设置可见角色 / 分组 / 顺序 =====
         let menuPermDraft = null;    // 编辑中的 menuConfig 深拷贝（点保存才写回云端）
         let menuPermScopeId = '';    // '' = 全局默认；否则为具体页面 id
