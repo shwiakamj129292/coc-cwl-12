@@ -2678,129 +2678,98 @@
             if (isSiteOperator()) add('work', 'worklog', '工作记录', barBtn('openWorklog()', 'fa-motorcycle', '工作记录',
                 { active: currentView === WORKLOG_PAGE_ID, title: '记录每天出发 / 回家时间、收入与花费，自动汇总每月工时与收入' }));
 
-            // —— 页面导航：严格按「当前气泡的身份」渲染可见页面 ——
-            // 访客气泡只列公开页；管理者气泡列公开页 + 自己（被分配）的页；只有管理员气泡才列全部页面。
-            // 关键：其他被隐藏页面的名称与「带锁」标记绝不渲染到气泡里，否则等于向管理者泄露隐藏页。
-            const pageBtns = [];
-            const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
-            const visibleTabs = asAdmin
-                ? customPages.slice()
-                : customPages.filter(p => p.access === 'public' || (asManager && (managerPages.includes('*') || managerPages.includes(p.id))));
-            const hasPublicPage = visibleTabs.some(p => p.access === 'public');
-            const canOpenPortal = hasPublicPage || (asManager && visibleTabs.length > 0);
-            if (canOpenPortal && currentView !== 'portal') pageBtns.push(barBtn("switchView('portal')", 'fa-house', '选择页面'));
-            if (asManager || !customPages.length) pageBtns.push(pageTabBtn('main', mainLabel, '', currentView === 'main', false));
-            visibleTabs.forEach(p => pageBtns.push(pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
-            // 工作记录：站点级操作者可一键创建 / 打开内置「工作记录」页（记录工时与收入）。
-            if (isSiteOperator()) pageBtns.push(barBtn('openWorklog()', 'fa-motorcycle', '工作记录',
-                { active: currentView === WORKLOG_PAGE_ID, title: '记录每天出发 / 回家时间、收入与花费，自动汇总每月工时与收入' }));
-            // 默认登入页面：访客 / 管理者 / 管理员都可各自设置（存本机）。
-            pageBtns.push(barBtn('openLandingModal()', 'fa-house-flag', '默认登入页',
-                { title: '设置你每次打开 / 刷新本站时默认显示的页面（默认引导选择页；设置只存本机）' }));
-            if (asManager && page && (page.clans || []).length) pageBtns.push(barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
-
             // —— 本页工具：仅管理者（含管理员）气泡；访客气泡不出现 ——
-            const pageToolBtns = [];
             if (asManager) {
-                pageToolBtns.push(barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
+                add('me', 'managerAccount', '我的账号', barBtn('openManagerAccountModal()', 'fa-user-gear', '我的账号'));
                 if (mainAsPage) {
                     // 主界面同样「按本页」管理：管理员可管理主界面的设置、文案、段位、部落、报名与功能模块。
-                    pageToolBtns.push(barBtn('openMainPageModal()', 'fa-sliders', '本页设置'));
-                    pageToolBtns.push(barBtn('openFontModal()', 'fa-font', '字体设置'));
-                    pageToolBtns.push(barBtn('toggleTextEditMode()', 'fa-pen-to-square', '本页文案',
+                    add('look', 'pageSettings', '本页设置', barBtn('openMainPageModal()', 'fa-sliders', '本页设置'));
+                    add('look', 'pageFont', '字体设置', barBtn('openFontModal()', 'fa-font', '字体设置'));
+                    add('look', 'pageText', '本页文案', barBtn('toggleTextEditMode()', 'fa-pen-to-square', '本页文案',
                         { id: 'text-edit-toggle-btn', title: '修改主界面的术语 / 文字（全部页面默认沿用）' }));
-                    pageToolBtns.push(barBtn('openRankManageModal()', 'fa-layer-group', '本页段位管理'));
-                    pageToolBtns.push(barBtn('openCreateClanModal()', 'fa-circle-plus', '本页新增部落'));
-                    pageToolBtns.push(barBtn('openImportModal()', 'fa-file-import', '本页微信群导入'));
-                    pageToolBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-broom', '清空本页报名', { warn: true }));
-                    pageToolBtns.push(barBtn("openTimezoneModal('site')", 'fa-clock-rotate-left', '本页时区',
+                    add('site', 'pageRanks', '本页段位管理', barBtn('openRankManageModal()', 'fa-layer-group', '本页段位管理'));
+                    add('clash', 'pageClanAdd', '本页新增部落', barBtn('openCreateClanModal()', 'fa-circle-plus', '本页新增部落'));
+                    add('clash', 'pageImport', '本页微信群导入', barBtn('openImportModal()', 'fa-file-import', '本页微信群导入'));
+                    add('clash', 'pageReset', '清空本页报名', barBtn('resetAllSignupsForNewMonth()', 'fa-broom', '清空本页报名', { warn: true }));
+                    add('look', 'pageTz', '本页时区', barBtn("openTimezoneModal('site')", 'fa-clock-rotate-left', '本页时区',
                         { title: '主界面默认显示时区（即站点时区；个人如自设时区则优先个人）' }));
-                    pageToolBtns.push(barBtn("toggleMainModule('league')", 'fa-stopwatch', '联赛倒计时',
+                    add('look', 'modLeague', '联赛倒计时', barBtn("toggleMainModule('league')", 'fa-stopwatch', '联赛倒计时',
                         { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }));
-                    pageToolBtns.push(barBtn("toggleMainModule('war')", 'fa-shield-halved', '部落战状态',
+                    add('look', 'modWar', '部落战状态', barBtn("toggleMainModule('war')", 'fa-shield-halved', '部落战状态',
                         { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }));
-                    pageToolBtns.push(barBtn("toggleMainModule('library')", 'fa-gamepad', '主界面游戏库',
+                    add('lib', 'modLib', '主界面游戏库', barBtn("toggleMainModule('library')", 'fa-gamepad', '主界面游戏库',
                         { id: 'main-mod-lib-btn', title: '在主界面显示设备上报的游戏库（归属「主页面」的设备）' }));
-                    pageToolBtns.push(barBtn("openReportLibraryModal('main')", 'fa-list-ul', '游戏库标注',
+                    add('lib', 'libReport', '游戏库标注', barBtn("openReportLibraryModal('main')", 'fa-list-ul', '游戏库标注',
                         { title: '查看并标注归属主页面的游戏（状态 / 评分 / 备注 / 评价）' }));
                 } else if (page && canManagePage(page)) {
                     // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（管理员与页面管理者均可改）。
-                    pageToolBtns.push(barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
-                    pageToolBtns.push(barBtn(`openPageFontModal('${pid}')`, 'fa-font', '字体设置'));
-                    pageToolBtns.push(barBtn('togglePageTextEditMode()', 'fa-pen-to-square', '本页文案', { id: 'page-text-edit-toggle-btn', title: '修改本页的术语 / 文字（只影响本页，如把「部落」改成你想要的说法）' }));
-                    if (page.canManageRanks) pageToolBtns.push(barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
-                    if (page.canManageTh) pageToolBtns.push(barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
-                    if (page.canManageClans) pageToolBtns.push(barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
-                    if (page.canManageClans) pageToolBtns.push(barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
-                    if (page.canViewOwners) pageToolBtns.push(barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
-                    if (page.canManageClans) pageToolBtns.push(barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
-                    pageToolBtns.push(barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
+                    add('look', 'pageSettings', '本页设置', barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
+                    add('look', 'pageFont', '字体设置', barBtn(`openPageFontModal('${pid}')`, 'fa-font', '字体设置'));
+                    add('look', 'pageText', '本页文案', barBtn('togglePageTextEditMode()', 'fa-pen-to-square', '本页文案', { id: 'page-text-edit-toggle-btn', title: '修改本页的术语 / 文字（只影响本页，如把「部落」改成你想要的说法）' }));
+                    if (page.canManageRanks) add('site', 'pageRanks', '本页段位管理', barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
+                    if (page.canManageTh) add('site', 'pageTh', '本页本数管理', barBtn(`openPageThModal('${pid}')`, 'fa-gauge-high', '本页本数管理'));
+                    if (page.canManageClans) add('clash', 'pageClanAdd', '本页新增部落', barBtn(`openCreateClanModal('${pid}')`, 'fa-circle-plus', '本页新增部落'));
+                    if (page.canManageClans) add('clash', 'pageImport', '本页微信群导入', barBtn(`openImportModal('${pid}')`, 'fa-file-import', '本页微信群导入'));
+                    if (page.canViewOwners) add('site', 'pageBindings', '报名绑定', barBtn(`openPageBindingsModal('${pid}')`, 'fa-user-shield', '报名绑定'));
+                    if (page.canManageClans) add('clash', 'pageReset', '清空本页报名', barBtn(`resetAllSignupsForNewMonth('${pid}')`, 'fa-broom', '清空本页报名', { warn: true }));
+                    add('site', 'pagePassword', '页面访问密码', barBtn(`openPagePasswordModal('${pid}')`, 'fa-key', '页面访问密码'));
                     // 本页时区：本页默认显示时区（个人如自设则优先个人）。不影响联赛固定锚点。
-                    pageToolBtns.push(barBtn('openTimezoneModal(\'page\')', 'fa-clock-rotate-left', '本页时区',
+                    add('look', 'pageTz', '本页时区', barBtn('openTimezoneModal(\'page\')', 'fa-clock-rotate-left', '本页时区',
                         { title: '设置本页默认显示的时区（个人如自设时区则优先个人）' }));
                     // 功能模块开关：联赛报名倒计时 / 部落战可开时间，按页开启，开启后显示在气泡面板里。
-                    pageToolBtns.push(barBtn(`toggleModule('league')`, 'fa-stopwatch', '联赛倒计时',
+                    add('look', 'modLeague', '联赛倒计时', barBtn(`toggleModule('league')`, 'fa-stopwatch', '联赛倒计时',
                         { id: 'page-mod-league-btn', title: '在本页显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }));
-                    pageToolBtns.push(barBtn(`toggleModule('war')`, 'fa-shield-halved', '部落战状态',
+                    add('look', 'modWar', '部落战状态', barBtn(`toggleModule('war')`, 'fa-shield-halved', '部落战状态',
                         { id: 'page-mod-war-btn', title: '在本页显示部落战能否开启（联赛报名期间显示被占用）' }));
                     // 游戏库：开关本页内嵌的游戏库展示；标注在弹窗里做。
-                    pageToolBtns.push(barBtn(`toggleModule('library')`, 'fa-gamepad', '本页游戏库',
+                    add('lib', 'modLib', '本页游戏库', barBtn(`toggleModule('library')`, 'fa-gamepad', '本页游戏库',
                         { id: 'page-mod-lib-btn', title: '在本页显示设备上报的游戏库（可标注状态 / 评分 / 备注 / 评价）' }));
-                    pageToolBtns.push(barBtn(`openReportLibraryModal('${pid}')`, 'fa-list-ul', '游戏库标注',
+                    add('lib', 'libReport', '游戏库标注', barBtn(`openReportLibraryModal('${pid}')`, 'fa-list-ul', '游戏库标注',
                         { title: '查看并标注本页游戏（状态 / 评分 / 备注 / 评价）' }));
                 }
             }
 
             // —— 全局管理：管理员气泡（或管理者气泡里的管理员）——
-            const adminBtns = [];
             if (asAdmin) {
-                adminBtns.push(barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'));
+                add('site', 'pageManager', '页面管理', barBtn('openPageManagerModal()', 'fa-table-columns', '页面管理'));
                 // 身处主界面时，主界面的各项设置已并入上方「本页工具」，此处只保留站点级管理，避免重复。
                 if (!mainAsPage) {
-                    adminBtns.push(barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置'));
+                    add('look', 'mainSettings', '主页面设置', barBtn('openMainPageModal()', 'fa-house-laptop', '主页面设置'));
                     if (asOwner) {
-                        adminBtns.push(
-                            barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'),
-                            barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'),
-                            barBtn('openImportModal()', 'fa-file-import', '主界面批量导入')
-                        );
+                        add('site', 'globalRanks', '全局段位管理', barBtn('openRankManageModal()', 'fa-layer-group', '全局段位管理'));
+                        add('clash', 'globalClanAdd', '主界面新增部落', barBtn('openCreateClanModal()', 'fa-circle-plus', '主界面新增部落'));
+                        add('clash', 'globalImport', '主界面批量导入', barBtn('openImportModal()', 'fa-file-import', '主界面批量导入'));
                     }
                 }
-                adminBtns.push(
-                    barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'),
-                    barBtn('openReportDevicesModal()', 'fa-mobile-screen-button', '设备上报管理'),
-                    barBtn('downloadCollectorApp()', 'fa-download', '采集 App',
-                        { title: '下载「游戏库采集」Android App（APK）：装到手机 / 平板后填入上报令牌，就能每天自动把本机游戏上报到本站' }),
-                    barBtn('downloadTranslateApp()', 'fa-language', '翻译 App',
-                        { title: '下载「实时翻译」Android App（APK，日→中）：实时把游戏画面里的日文翻译成中文，悬浮按钮控制开始 / 暂停，底部悬浮字幕条显示译文' }),
-                    barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库'),
-                    barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计')
-                );
+                add('site', 'managerAdmin', '管理者管理', barBtn('openManagerAdminModal()', 'fa-users-gear', '管理者管理'));
+                add('lib', 'deviceAdmin', '设备上报管理', barBtn('openReportDevicesModal()', 'fa-mobile-screen-button', '设备上报管理'));
+                add('lib', 'collectorApp', '采集 App', barBtn('downloadCollectorApp()', 'fa-download', '采集 App',
+                    { title: '下载「游戏库采集」Android App（APK）：装到手机 / 平板后填入上报令牌，就能每天自动把本机游戏上报到本站' }));
+                add('lib', 'translateApp', '翻译 App', barBtn('downloadTranslateApp()', 'fa-language', '翻译 App',
+                    { title: '下载「实时翻译」Android App（APK，日→中）：实时把游戏画面里的日文翻译成中文，悬浮按钮控制开始 / 暂停，底部悬浮字幕条显示译文' }));
+                add('lib', 'libReportAll', '游戏库', barBtn('openReportLibraryModal()', 'fa-gamepad', '游戏库'));
+                add('site', 'audit', '认证与修改审计', barBtn('openHistoryModal()', 'fa-user-secret', '认证与修改审计'));
                 if (!mainAsPage) {
-                    adminBtns.push(
-                        barBtn('openFontModal()', 'fa-font', '字体设置'),
-                        barBtn('openTimezoneModal(\'site\')', 'fa-globe', '站点时区', { title: '全站默认时区；主界面与未单独设置时区的页面都跟随它' }),
-                        barBtn(`toggleMainModule('league')`, 'fa-stopwatch', '主界面联赛倒计时',
-                            { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }),
-                        barBtn(`toggleMainModule('war')`, 'fa-shield-halved', '主界面部落战状态',
-                            { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }),
-                        barBtn('toggleTextEditMode()', 'fa-pen-to-square', '文案编辑', { id: 'text-edit-toggle-btn' })
-                    );
+                    add('look', 'mainFont', '字体设置', barBtn('openFontModal()', 'fa-font', '字体设置'));
+                    add('look', 'siteTz', '站点时区', barBtn('openTimezoneModal(\'site\')', 'fa-globe', '站点时区', { title: '全站默认时区；主界面与未单独设置时区的页面都跟随它' }));
+                    add('look', 'adminModLeague', '主界面联赛倒计时', barBtn(`toggleMainModule('league')`, 'fa-stopwatch', '主界面联赛倒计时',
+                        { id: 'main-mod-league-btn', title: '在主界面显示联赛报名倒计时（每月 1 号 16:00 开放、3 号 16:00 结束）' }));
+                    add('look', 'adminModWar', '主界面部落战状态', barBtn(`toggleMainModule('war')`, 'fa-shield-halved', '主界面部落战状态',
+                        { id: 'main-mod-war-btn', title: '在主界面显示部落战能否开启（联赛报名期间显示被占用）' }));
+                    add('look', 'adminPageText', '文案编辑', barBtn('toggleTextEditMode()', 'fa-pen-to-square', '文案编辑', { id: 'text-edit-toggle-btn' }));
                 }
-                adminBtns.push(barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' }));
-                adminBtns.push(barBtn('openSigningVaultModal()', 'fa-vault', '签名密钥保险箱',
+                add('site', 'storage', '存储容量', barBtn('openStorageModal()', 'fa-hard-drive', '存储容量', { badge: storageAlerts.length || '' }));
+                add('site', 'vault', '签名密钥保险箱', barBtn('openSigningVaultModal()', 'fa-vault', '签名密钥保险箱',
                     { title: '托管 App 签名密钥与口令（仅管理员可见），换环境时可取回，保证 App 能持续覆盖升级' }));
                 // 管理员专属：改登录密码（身份凭证）与清空名单。
                 if (asOwner) {
-                    adminBtns.push(barBtn('openChangePasswordModal()', 'fa-key', '修改登录密码'));
-                    if (!mainAsPage) adminBtns.push(barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true }));
+                    add('site', 'changePw', '修改登录密码', barBtn('openChangePasswordModal()', 'fa-key', '修改登录密码'));
+                    if (!mainAsPage) add('clash', 'globalReset', '清空名单', barBtn('resetAllSignupsForNewMonth()', 'fa-rotate', '清空名单', { warn: true }));
                 }
             }
 
-            toolbar.innerHTML =
-                menuGroup('页面', pageBtns) +
-                menuGroup('本页工具', pageToolBtns) +
-                menuGroup('全局管理', adminBtns);
+            lastMenuItems = items;
+            toolbar.innerHTML = renderMenuGroups(items);
             const teBtn = document.getElementById('text-edit-toggle-btn');
             if (teBtn) teBtn.classList.toggle('bub-btn-active', textEditMode);
             const pteBtn = document.getElementById('page-text-edit-toggle-btn');
@@ -2955,6 +2924,34 @@
             return `<button type="button" ${disabled ? 'disabled' : ''} onclick="${onclick}" class="w-6 h-6 inline-flex items-center justify-center rounded bg-slate-700 ${disabled ? 'opacity-40' : 'hover:bg-slate-600'} text-slate-200 text-[10px]"><i class="fa-solid ${icon}"></i></button>`;
         }
 
+        // 工作记录页的模块注册表：id + 显示名，供「自定义模块顺序」弹窗与动态拼接使用。
+        // 默认顺序即当前页面的默认排版，用户调整后只存本机、不影响他人。
+        const WORKLOG_MODULE_DEFS = [
+            { id: 'alertsTop',      label: '今日重点提醒' },
+            { id: 'trendStats',     label: '近期数据统计与建议' },
+            { id: 'summary',        label: '每月汇总' },
+            { id: 'goalProjection', label: '目标冲刺' },
+            { id: 'workTips',       label: '工作与恢复提醒' },
+            { id: 'form',           label: '录入表单' },
+            { id: 'savings',        label: '当月储蓄' },
+            { id: 'expenses',       label: '每月全部开销' },
+            { id: 'purchaseGoals',  label: '大件购买目标' },
+            { id: 'health',         label: '健康档案与睡眠记录' },
+            { id: 'healthTips',     label: '健康 / 睡眠 / 作息提醒' },
+            { id: 'aidMatch',       label: '政府援助匹配' },
+            { id: 'records',        label: '记录明细' },
+            { id: 'miscTips',       label: '其它注意事项' }
+        ];
+        // 普通自定义页的模块注册表：供「自定义页面位置」弹窗与动态拼接使用。
+        const PAGE_MODULE_DEFS = [
+            { id: 'content',   label: '页面正文' },
+            { id: 'form',      label: '在线填报表' },
+            { id: 'library',   label: '游戏库' },
+            { id: 'filterBar', label: '段位筛选与统计' },
+            { id: 'clans',     label: '部落报名' },
+            { id: 'footer',    label: '认证说明与简报' }
+        ];
+
         // ===== 「布局 / 顺序」自定义弹窗（工作记录模块 & 功能菜单共用）=====
         let layoutModalKind = '';
         function ensureLayoutModal() {
@@ -2987,13 +2984,17 @@
             const title = document.getElementById('layout-modal-title');
             const desc = document.getElementById('layout-modal-desc');
             if (!body || !title || !desc) return;
-            if (layoutModalKind === 'worklog') {
-                title.textContent = '自定义工作记录模块顺序';
-                desc.textContent = '用 ↑ ↓ 调整各模块在页面上的上下位置（例如把「储蓄」调到「录入表单」上面）。设置只存本机。';
-                const keys = WORKLOG_MODULE_DEFS.map(m => m.id);
-                const order = layoutOrder(keys, layoutLoad('worklog-modules'));
+            if (layoutModalKind === 'worklog' || layoutModalKind === 'page') {
+                const defs = layoutModalKind === 'worklog' ? WORKLOG_MODULE_DEFS : PAGE_MODULE_DEFS;
+                const storeKind = layoutModalKind === 'worklog' ? 'worklog-modules' : 'page-modules';
+                title.textContent = layoutModalKind === 'worklog' ? '自定义工作记录模块顺序' : '自定义本页模块位置';
+                desc.textContent = layoutModalKind === 'worklog'
+                    ? '用 ↑ ↓ 调整各模块在页面上的上下位置（例如把「储蓄」调到「录入表单」上面、「注意事项」往下放）。设置只存本机。'
+                    : '用 ↑ ↓ 调整各模块在本页的上下位置（把常用的往上放、不重要的往下放）。设置只存本机。';
+                const keys = defs.map(m => m.id);
+                const order = layoutOrder(keys, layoutLoad(storeKind));
                 body.innerHTML = order.map((id, i) => {
-                    const def = WORKLOG_MODULE_DEFS.find(m => m.id === id) || { label: id };
+                    const def = defs.find(m => m.id === id) || { label: id };
                     return `<div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-lg px-3 py-2">
                         <span class="text-[12px] text-slate-200">${escapeHtml(def.label)}</span>
                         <div class="flex gap-1">${miniBtn(`worklogMoveModule('${id}', -1)`, 'fa-arrow-up', i === 0)}${miniBtn(`worklogMoveModule('${id}', 1)`, 'fa-arrow-down', i === order.length - 1)}</div>
@@ -3063,7 +3064,8 @@
             renderLayoutModal();
         }
         function worklogMoveModule(id, dir) {
-            layoutMoveKey('worklog-modules', WORKLOG_MODULE_DEFS.map(m => m.id), id, dir);
+            if (layoutModalKind === 'page') layoutMoveKey('page-modules', PAGE_MODULE_DEFS.map(m => m.id), id, dir);
+            else layoutMoveKey('worklog-modules', WORKLOG_MODULE_DEFS.map(m => m.id), id, dir);
             renderCustomPage();
             renderLayoutModal();
         }
@@ -3071,6 +3073,9 @@
         function resetLayoutOrder() {
             if (layoutModalKind === 'worklog') {
                 layoutSave('worklog-modules', []);
+                renderCustomPage();
+            } else if (layoutModalKind === 'page') {
+                layoutSave('page-modules', []);
                 renderCustomPage();
             } else if (layoutModalKind === 'bubble') {
                 layoutSave('bubble-items', []);
@@ -5906,14 +5911,22 @@
                         </button>
                     </div>` : ''}
                 </div>`;
-            wrap.innerHTML = `
-                ${contentCard}
-                ${formSection}
-                ${librarySection}
-                ${filterBar}
-                ${clansSection}
-                ${footerCard}
-            `;
+            // 各模块「按需渲染」，顺序由用户本机记忆（kind = page-modules）决定；默认顺序即原本排版。
+            const pageModules = {
+                content:   () => contentCard,
+                form:      () => formSection,
+                library:   () => librarySection,
+                filterBar: () => filterBar,
+                clans:     () => clansSection,
+                footer:    () => footerCard
+            };
+            const pageOrder = layoutOrder(PAGE_MODULE_DEFS.map(m => m.id), layoutLoad('page-modules'));
+            const modulesHtml = pageOrder.map(id => (pageModules[id] ? pageModules[id]() : '')).join('');
+            // 顶部「调整页面位置」入口：把常用模块往上放、不重要的往下放。
+            const orderBar = `<div class="flex justify-end">
+                <button onclick="openLayoutModal('page')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="自定义本页各模块的上下位置（把常用的往上放、不重要的往下放）"><i class="fa-solid fa-arrows-up-down"></i> 调整页面位置</button>
+            </div>`;
+            wrap.innerHTML = `${orderBar}${modulesHtml}`;
             renderClanList(document.getElementById('page-clans-container'), page.clans || [], {
                 pageId: page.id, manage: !!page.canManageClans, filter: pageFilters[page.id] || 'all'
             });
@@ -7223,7 +7236,30 @@
             const month = worklogMonth || worklogCurrentMonthKey();
             const listItems = month === 'all' ? items.slice() : items.filter(it => String((it.data || {}).date || '').startsWith(month));
             listItems.sort((a, b) => String((b.data || {}).date || '').localeCompare(String((a.data || {}).date || '')));
-            return `${renderWorklogAlertsTop(items)}${renderWorklogTrendStats(items)}${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${renderWorklogWorkTips(items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogHealthTips(items)}${renderWorklogAidMatch(page, items)}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogMiscTips()}`;
+            // 各模块「按需渲染」：只有被排进布局的模块才会执行对应函数，其余整块不渲染。
+            const modules = {
+                alertsTop: () => renderWorklogAlertsTop(items),
+                trendStats: () => renderWorklogTrendStats(items),
+                summary: () => renderWorklogSummary(page, items),
+                goalProjection: () => renderWorklogGoalProjection(page, items),
+                workTips: () => renderWorklogWorkTips(items),
+                form: () => formCard,
+                savings: () => renderWorklogSavings(page, items),
+                expenses: () => renderWorklogExpenses(page, items),
+                purchaseGoals: () => renderWorklogPurchaseGoals(page, items),
+                health: () => renderWorklogHealth(),
+                healthTips: () => renderWorklogHealthTips(items),
+                aidMatch: () => renderWorklogAidMatch(page, items),
+                records: () => renderWorklogRecords(page, listItems, canManage, month),
+                miscTips: () => renderWorklogMiscTips()
+            };
+            const order = layoutOrder(WORKLOG_MODULE_DEFS.map(m => m.id), layoutLoad('worklog-modules'));
+            const bodyHtml = order.map(id => (modules[id] ? modules[id]() : '')).join('');
+            // 顶部「调整模块顺序」入口：可把「储蓄」等模块调到「录入表单」上面，也可把注意事项往下放。
+            const orderBar = `<div class="flex justify-end">
+                <button onclick="openLayoutModal('worklog')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="自定义各模块的上下位置（例如把「储蓄」调到「录入表单」上面，把「其它注意事项」往下放）"><i class="fa-solid fa-arrows-up-down"></i> 调整模块顺序</button>
+            </div>`;
+            return `${orderBar}${bodyHtml}`;
         }
 
         // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。
