@@ -6888,7 +6888,7 @@
             const month = worklogMonth || worklogCurrentMonthKey();
             const listItems = month === 'all' ? items.slice() : items.filter(it => String((it.data || {}).date || '').startsWith(month));
             listItems.sort((a, b) => String((b.data || {}).date || '').localeCompare(String((a.data || {}).date || '')));
-            return `${renderWorklogAlertsTop(items)}${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${renderWorklogWorkTips(items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogHealthTips(items)}${renderWorklogAidMatch(page, items)}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogMiscTips()}`;
+            return `${renderWorklogAlertsTop(items)}${renderWorklogTrendStats(items)}${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${renderWorklogWorkTips(items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogHealthTips(items)}${renderWorklogAidMatch(page, items)}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogMiscTips()}`;
         }
 
         // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。

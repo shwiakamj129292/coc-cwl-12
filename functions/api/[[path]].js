@@ -2903,6 +2903,74 @@ async function deleteManager(db, managerId) {
 }
 
 
+// —— 政府援助 / 新闻情报抓取（服务端）——
+// 前端受同源策略限制无法直接抓取政府网站，改由 Worker 服务端抓取公开新闻源（Google News RSS），
+// 按关键词筛选后返回给前端「刷新」按钮并入本机情报列表。抓取失败时返回空列表，不影响页面。
+const AID_FEED_QUERIES = [
+  "bantuan tunai Malaysia STR SARA",
+  "bantuan Sarawak BKSS SKAS",
+  "bantuan perumahan rumah Malaysia",
+  "bantuan kerajaan Malaysia terkini",
+  "Malaysia government aid assistance B40"
+];
+const AID_FEED_KEYWORDS = [
+  "bantuan", "aid", "subsidi", "subsidy", "str", "sara", "bkss", "skas", "rumah", "house",
+  "housing", "perumahan", "sewa", "rent", "jkm", "perkeso", "zakat", "welfare", "kebajikan",
+  "sarawak", "insentif", "incentive", "voucher", "peka", "mysalam"
+];
+let aidFeedCache = { at: 0, items: [] };
+const AID_FEED_TTL_MS = 30 * 60 * 1000;
+
+function decodeXmlEntities(s) {
+  return String(s == null ? "" : s)
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+async function fetchAidFeed() {
+  if (aidFeedCache.items.length && Date.now() - aidFeedCache.at < AID_FEED_TTL_MS) {
+    return aidFeedCache.items;
+  }
+  const out = [];
+  const seen = new Set();
+  for (const query of AID_FEED_QUERIES) {
+    const feedUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=ms-MY&gl=MY&ceid=MY:ms";
+    try {
+      const res = await fetch(feedUrl, { headers: { "User-Agent": "Mozilla/5.0 (compatible; coc-cwl-aid-feed/1.0)" } });
+      if (!res.ok) continue;
+      const xml = await res.text();
+      for (const raw of xml.split("<item>").slice(1)) {
+        const item = raw.split("</item>")[0];
+        if (out.length >= 40) break;
+        const title = decodeXmlEntities((/<title>([\s\S]*?)<\/title>/.exec(item) || [])[1]).trim();
+        const link = ((/<link>([\s\S]*?)<\/link>/.exec(item) || [])[1] || "").trim();
+        const pubDate = ((/<pubDate>([\s\S]*?)<\/pubDate>/.exec(item) || [])[1] || "").trim();
+        const source = decodeXmlEntities((/<source[^>]*>([\s\S]*?)<\/source>/.exec(item) || [])[1]).trim();
+        if (!title || !link) continue;
+        const key = link.replace(/\?.*$/, "");
+        if (seen.has(key)) continue;
+        if (!AID_FEED_KEYWORDS.some(k => title.toLowerCase().includes(k))) continue;
+        seen.add(key);
+        const t = Date.parse(pubDate);
+        out.push({
+          title: title.slice(0, 200),
+          url: link,
+          date: isFinite(t) ? new Date(t).toISOString().slice(0, 10) : "",
+          source: source || "Google News"
+        });
+      }
+    } catch (error) {
+      console.warn("fetchAidFeed source failed:", error && error.message);
+    }
+    if (out.length >= 40) break;
+  }
+  out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const items = out.slice(0, 30);
+  aidFeedCache = { at: Date.now(), items };
+  return items;
+}
+
 async function handle(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
