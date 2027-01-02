@@ -5754,8 +5754,38 @@
             });
             let manualExp = 0;
             worklogLoadExpenses().forEach(e => { if (inMonth(e.date)) manualExp += worklogNum(e.amount); });
-            const expense = workExp + manualExp;
-            return { income, workExp, manualExp, expense, net: income - expense };
+            const fixedMonthly = worklogLoadFixed().reduce((s, e) => s + worklogNum(e.amount), 0);
+            const fixedExp = fixedMonthly * (month === 'all' ? worklogCountMonths(items) : 1);
+            const expense = workExp + manualExp + fixedExp;
+            return { income, workExp, manualExp, fixedMonthly, fixedExp, expense, net: income - expense };
+        }
+
+        // ---- 每月固定开销（保险 / 房租 / 供车等，每个月都算一次）----
+        function worklogLoadFixed() {
+            const arr = worklogLoadJson('fixed', []);
+            return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
+        }
+        function worklogSaveFixed(arr) { worklogSaveJson('fixed', (arr || []).slice(0, 500)); }
+        function worklogAddFixed() {
+            const nameEl = document.getElementById('wl-fix-name');
+            const amount = worklogNum((document.getElementById('wl-fix-amount') || {}).value);
+            const name = String((nameEl && nameEl.value) || '').trim();
+            if (!name) { alert('请填写固定开销名称（如：保险）'); if (nameEl) nameEl.focus(); return; }
+            if (!(amount > 0)) { alert('请输入大于 0 的金额'); return; }
+            const list = worklogLoadFixed();
+            list.push({ id: 'fx_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name.slice(0, 30), amount });
+            worklogSaveFixed(list);
+            renderCustomPage();
+        }
+        function worklogDeleteFixed(id) {
+            worklogSaveFixed(worklogLoadFixed().filter(e => e.id !== id));
+            renderCustomPage();
+        }
+        // 统计记录里出现过的月份数（用于把「每月固定开销」累计到「全部」区间）。
+        function worklogCountMonths(items) {
+            const set = new Set();
+            (items || []).forEach(it => { const ds = String((it.data || {}).date || ''); if (ds.length >= 7) set.add(ds.slice(0, 7)); });
+            return Math.max(1, set.size);
         }
 
         // ---- 储蓄目标 ----
@@ -5957,6 +5987,10 @@
             const total = all.reduce((s, e) => s + worklogNum(e.amount), 0);
             const workTotal = auto.reduce((s, e) => s + e.amount, 0);
             const manualTotal = total - workTotal;
+            const fixed = worklogLoadFixed();
+            const fixedMonthly = fixed.reduce((s, e) => s + worklogNum(e.amount), 0);
+            const fixedTotal = fixedMonthly * (month === 'all' ? worklogCountMonths(items) : 1);
+            const grandTotal = total + fixedTotal;
             const monthLabel = month === 'all' ? '全部记录' : month;
             const byCat = new Map();
             all.forEach(e => byCat.set(e.category, (byCat.get(e.category) || 0) + worklogNum(e.amount)));
@@ -5988,11 +6022,31 @@
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <h3 class="text-sm font-bold text-rose-300 flex items-center gap-2"><i class="fa-solid fa-receipt"></i> 每月全部开销 <span class="text-[11px] text-slate-400 font-normal">（${escapeHtml(monthLabel)}）</span></h3>
-                        <span class="text-sm font-bold text-rose-300 font-mono">合计 RM ${total.toFixed(2)}</span>
+                        <span class="text-sm font-bold text-rose-300 font-mono">合计 RM ${grandTotal.toFixed(2)}</span>
                     </div>
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
                         <div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5"><div class="text-[11px] text-slate-400">工作相关（自动归类）</div><div class="text-base font-bold text-slate-100 font-mono">RM ${workTotal.toFixed(2)}</div></div>
                         <div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5"><div class="text-[11px] text-slate-400">自己添加</div><div class="text-base font-bold text-slate-100 font-mono">RM ${manualTotal.toFixed(2)}</div></div>
+                        <div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5"><div class="text-[11px] text-slate-400">每月固定开销${month === 'all' ? '（×' + worklogCountMonths(items) + ' 月）' : ''}</div><div class="text-base font-bold text-amber-300 font-mono">RM ${fixedTotal.toFixed(2)}</div></div>
+                    </div>
+                    <div class="space-y-2 border-t border-slate-700/70 pt-3">
+                        <div class="text-xs font-semibold text-slate-200">每月固定开销 <span class="text-[10px] text-slate-500">（保险 / 房租 / 供车等，每个月都会自动算进总开销）</span></div>
+                        <div class="space-y-1.5">
+                            ${fixed.length ? fixed.map(f => `
+                                <div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-xl px-3 py-2">
+                                    <span class="text-xs text-slate-100">${escapeHtml(f.name)}</span>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-rose-300 font-mono text-sm">RM ${worklogNum(f.amount).toFixed(2)} / 月</span>
+                                        <button onclick="worklogDeleteFixed('${escapeQuotes(f.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition shrink-0" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                                    </div>
+                                </div>`).join('') : '<div class="text-[11px] text-slate-500">还没有固定开销。把保险、房租、供车等填进来，之后每个月都会自动计入。</div>'}
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <input id="wl-fix-name" type="text" list="wl-fix-list" maxlength="30" placeholder="名称，如：保险" class="${PAGE_FORM_INPUT}">
+                            <datalist id="wl-fix-list">${['保险', '房租 / 房贷', '水电', '电话 / 网络', '供车 / 供摩托', '还贷 / 分期', '订阅服务', '家用 / 孝敬', '其他'].map(n => `<option value="${escapeAttr(n)}"></option>`).join('')}</datalist>
+                            <input id="wl-fix-amount" type="number" min="0" step="0.01" placeholder="每月金额 (RM)" class="${PAGE_FORM_INPUT}">
+                            <button onclick="worklogAddFixed()" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-4 py-2 rounded-xl text-sm shadow transition"><i class="fa-solid fa-plus mr-1"></i>添加固定开销</button>
+                        </div>
                     </div>
                     <div class="space-y-2">${catRows}</div>
                     <div class="border-t border-slate-700/70 pt-3 space-y-2">
@@ -6323,9 +6377,8 @@
             { title: '及时排解', text: '骑车多喝水但别长时间憋尿，及时排解可降低泌尿系统感染风险。', src: '' }
         ];
 
-        // 今日骑行与恢复建议：按「今天的工时 / 近 7 天 / 连续出勤 / 睡眠 / 体重 / 时段」自动生成每日建议。
-        // 阈值与结论参照 WHO / ILO / AASM / CDC-NIOSH 的公开建议，来源见下方折叠区。
-        function renderWorklogDailyAdvice(items) {
+        // 共用：计算「今天工时 / 最晚收工 / 近 7 天工时 / 连续出勤」，供各模块的提醒使用。
+        function worklogAdviceCtx(items) {
             const today = worklogTodayKey();
             const list = items || [];
             const recsOf = (ds) => list.filter(it => String((it.data || {}).date || '') === ds);
@@ -6345,27 +6398,68 @@
             });
             let streak = 0;
             for (let i = 0; i < 30; i++) { const k = worklogKeyMinusDays(today, i); if (recsOf(k).length) streak++; else if (i > 0) break; }
-            const p = zonedParts(displayTz(), new Date());
-            const sleep = worklogSleepStats();
-            const body = worklogLoadBody();
-            const bmi = worklogBmi(worklogNum(body.height), worklogNum(body.weight));
+            return { today, todayRecs, todayHours, latestEndMin, weekHours, streak };
+        }
 
+        // 单条提醒卡片 + 一组提醒的容器（按模块就近摆放）。
+        function worklogTipCard(t) {
+            const clsOf = (l) => l === 'warn' ? 'border-rose-500/40 bg-rose-900/20' : l === 'good' ? 'border-emerald-500/40 bg-emerald-900/20' : 'border-slate-600/60 bg-slate-900/50';
+            const colorOf = (l) => l === 'warn' ? 'text-rose-300' : l === 'good' ? 'text-emerald-300' : 'text-sky-300';
+            return `<div class="border ${clsOf(t.level)} rounded-xl px-3 py-2.5 space-y-1">
+                    <div class="flex items-center gap-2 text-xs font-bold ${colorOf(t.level)}"><i class="fa-solid ${t.icon}"></i> ${escapeHtml(t.title)}</div>
+                    <div class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(t.text)}</div>
+                    ${t.src ? `<div class="text-[10px] text-slate-500">依据：${escapeHtml(t.src)}</div>` : ''}
+                </div>`;
+        }
+        function worklogTipGrid(tips, title, icon, accent) {
+            if (!tips || !tips.length) return '';
+            return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow space-y-2">
+                    <h4 class="text-xs font-bold ${accent || 'text-amber-400'} flex items-center gap-2"><i class="fa-solid ${icon || 'fa-lightbulb'}"></i> ${escapeHtml(title)}</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
+                </div>`;
+        }
+
+        // 顶部「今日重点提醒」：重要、且不专属某一模块的即时安全 / 健康提示。
+        function renderWorklogAlertsTop(items) {
+            const ctx = worklogAdviceCtx(items);
+            const p = zonedParts(displayTz(), new Date());
+            const tips = [];
+            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
+            if (!ctx.todayRecs.length) push('info', 'fa-circle-info', '今天还没记录', '录入今天的出发 / 回家时间后，本页会自动给出当天的防疲劳、睡眠、运动与恢复建议。', '');
+            if (p.hour >= 11 && p.hour <= 15) push('warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
+            push('info', 'fa-droplet', '补水与电解质', '高温下每小时约补 750ml 水、每 15～20 分钟喝几口；大量出汗持续数小时时补充含电解质的饮品，少喝高糖 / 高咖啡因饮料，别等口渴才喝。', 'ILO / CDC-NIOSH');
+            if (!tips.length) return '';
+            return `<div class="bg-slate-800/90 border-2 border-amber-500/50 rounded-2xl p-4 shadow space-y-2">
+                    <h3 class="text-sm font-bold text-amber-300 flex items-center gap-2"><i class="fa-solid fa-bell"></i> 今日重点提醒 <span class="text-[11px] text-slate-400 font-normal">（安全 / 健康，先看这里）</span></h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
+                </div>`;
+        }
+
+        // 工作与恢复提醒：放在「每月汇总 / 目标冲刺」这类工作模块下面。
+        function renderWorklogWorkTips(items) {
+            const ctx = worklogAdviceCtx(items);
             const tips = [];
             const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
             const hhmm = (min) => String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+            if (ctx.todayHours >= 10) push('warn', 'fa-triangle-exclamation', '今日工时偏长', `今天已工作 ${worklogFmtHours(ctx.todayHours)}，明显超过常见的每日 8 小时。长期每周工作 ≥55 小时会令中风与缺血性心脏病风险显著上升，收工后务必充分休息。`, 'WHO / ILO');
+            else if (ctx.todayHours >= 6) push('info', 'fa-hourglass-half', '注意分段休息', `今天已工作 ${worklogFmtHours(ctx.todayHours)}。建议「工作 50～90 分钟 → 下车活动 5～10 分钟」，别一次连轴转。`, 'ILO / OSHA');
+            if (ctx.weekHours >= 55) push('warn', 'fa-heart-pulse', '一周工时超标', `近 7 天累计 ${worklogFmtHours(ctx.weekHours)}，已到 WHO / ILO 提示的高风险区间（每周 ≥55 小时）。请尽快安排一天完全不接单的休息日。`, 'WHO / ILO');
+            else if (ctx.weekHours >= 45) push('info', 'fa-heart-pulse', '一周工时偏高', `近 7 天累计 ${worklogFmtHours(ctx.weekHours)}。注意保留休息日，别让疲劳累积。`, 'WHO / ILO');
+            if (ctx.streak >= 7) push('warn', 'fa-bed', '建议安排休息日', `你已连续出勤 ${ctx.streak} 天没有休息。恢复不足会放大疲劳与事故风险，这周至少安排 1 天彻底休息。`, 'CDC / NIOSH');
+            else if (ctx.streak >= 5) push('info', 'fa-bed', '该安排休息了', `已连续出勤 ${ctx.streak} 天，建议这一两天安排半天到一天的休息。`, 'CDC / NIOSH');
+            if (ctx.latestEndMin >= 22 * 60 + 30) push('warn', 'fa-moon', '晚归影响睡眠', `今天最晚 ${hhmm(ctx.latestEndMin)} 才收工。回家还要洗澡、吃饭、放松，很容易拖到凌晨才睡。建议到家先洗澡，睡前 1 小时放下手机、别喝咖啡 / 浓茶，固定入睡时间。`, 'AASM / SRS');
+            return worklogTipGrid(tips, '工作与恢复提醒', 'fa-briefcase', 'text-sky-300');
+        }
 
-            if (!todayRecs.length) push('info', 'fa-circle-info', '今天还没记录', '录入今天的出发 / 回家时间后，这里会自动给出当天的防疲劳、睡眠与恢复建议。', '');
-
-            // —— 工作与恢复 ——
-            if (todayHours >= 10) push('warn', 'fa-triangle-exclamation', '今日工时偏长', `今天已工作 ${worklogFmtHours(todayHours)}，明显超过常见的每日 8 小时。长期每周工作 ≥55 小时会令中风与缺血性心脏病风险显著上升，收工后务必充分休息。`, 'WHO / ILO');
-            else if (todayHours >= 6) push('info', 'fa-hourglass-half', '注意分段休息', `今天已工作 ${worklogFmtHours(todayHours)}。建议「工作 50～90 分钟 → 下车活动 5～10 分钟」，别一次连轴转。`, 'ILO / OSHA');
-            if (weekHours >= 55) push('warn', 'fa-heart-pulse', '一周工时超标', `近 7 天累计 ${worklogFmtHours(weekHours)}，已到 WHO / ILO 提示的高风险区间（每周 ≥55 小时）。请尽快安排一天完全不接单的休息日。`, 'WHO / ILO');
-            else if (weekHours >= 45) push('info', 'fa-heart-pulse', '一周工时偏高', `近 7 天累计 ${worklogFmtHours(weekHours)}。注意保留休息日，别让疲劳累积。`, 'WHO / ILO');
-            if (streak >= 7) push('warn', 'fa-bed', '建议安排休息日', `你已连续出勤 ${streak} 天没有休息。恢复不足会放大疲劳与事故风险，这周至少安排 1 天彻底休息。`, 'CDC / NIOSH');
-            else if (streak >= 5) push('info', 'fa-bed', '该安排休息了', `已连续出勤 ${streak} 天，建议这一两天安排半天到一天的休息。`, 'CDC / NIOSH');
-            if (latestEndMin >= 22 * 60 + 30) push('warn', 'fa-moon', '晚归影响睡眠', `今天最晚 ${hhmm(latestEndMin)} 才收工。回家还要洗澡、吃饭、放松，很容易拖到凌晨才睡。建议到家先洗澡，睡前 1 小时放下手机、别喝咖啡 / 浓茶，固定入睡时间。`, 'AASM / SRS');
-
-            // —— 睡眠 ——
+        // 健康 / 睡眠 / 作息提醒：放在「健康档案与睡眠记录」模块下面。
+        function renderWorklogHealthTips(items) {
+            const ctx = worklogAdviceCtx(items);
+            const sleep = worklogSleepStats();
+            const body = worklogLoadBody();
+            const height = worklogNum(body.height), weight = worklogNum(body.weight);
+            const bmi = worklogBmi(height, weight);
+            const tips = [];
+            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
             if (!sleep.last) {
                 push('info', 'fa-bed', '记录你的睡眠', '填一条「几点睡 / 几点醒」，这里会自动算出睡了多久，并按 7 小时底线给出提醒。', '');
             } else {
@@ -6376,19 +6470,9 @@
                 if (sleepMin != null && (sleepMin >= 23 * 60 + 30 || sleepMin < 3 * 60)) push('warn', 'fa-moon', '入睡偏晚', `最近一次约 ${escapeHtml(sleep.last.sleep)} 才睡。夜间强光（手机、车灯）会抑制褪黑素、推迟入睡，长期颠倒作息会打乱皮质醇等激素节律。尽量固定入睡时间、睡前调暗灯光。`, 'CDC / NIOSH');
                 if (sleep.avgHours > 0 && sleep.avgHours < 7) push('info', 'fa-chart-simple', '睡眠欠账', `近 7 次记录平均睡 ${sleep.avgHours.toFixed(1)} 小时，低于 7 小时建议值。可以早点结束晚班、把洗澡与放松前移，给自己留够睡眠时间。`, 'AASM / SRS');
             }
-
-            // —— 运动 ——
             push('info', 'fa-person-biking', '本周运动建议', '成人每周建议累计 150～300 分钟中等强度运动（WHO）。骑行本身就有活动量，但久骑造成的颈肩、腰背紧张要靠拉伸与核心训练补回来，收工后各做 5～10 分钟即可。', 'WHO');
-
-            // —— 荷尔蒙 / 作息节律 ——
-            if (latestEndMin >= 21 * 60 || todayHours >= 9) push('info', 'fa-wave-square', '荷尔蒙与作息节律', '长时间高强度工作与晚归会让身体持续处于应激状态（皮质醇、肾上腺素偏高），又抑制夜间褪黑素分泌；白天皮质醇该高却低、夜里该低却高，久了就容易白天犯困、夜里难睡。规律作息 + 睡前远离强光是最有效的调节。', 'CDC / NIOSH');
-
-            // —— 补水 / 高温 ——
-            if (p.hour >= 11 && p.hour <= 15) push('warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
-            push('info', 'fa-droplet', '补水与电解质', '高温下每小时约补 750ml 水、每 15～20 分钟喝几口；大量出汗持续数小时时，补充含电解质的饮品，少喝高糖 / 高咖啡因饮料，别等口渴才喝。', 'ILO / CDC-NIOSH');
-
-            // —— 健康档案 / BMI ——
-            if (!(worklogNum(body.height) > 0 && worklogNum(body.weight) > 0)) {
+            if (ctx.latestEndMin >= 21 * 60 || ctx.todayHours >= 9) push('info', 'fa-wave-square', '荷尔蒙与作息节律', '长时间高强度工作与晚归会让身体持续处于应激状态（皮质醇、肾上腺素偏高），又抑制夜间褪黑素分泌；白天皮质醇该高却低、夜里该低却高，久了就容易白天犯困、夜里难睡。规律作息 + 睡前远离强光是最有效的调节。', 'CDC / NIOSH');
+            if (!(height > 0 && weight > 0)) {
                 push('info', 'fa-weight-scale', '补全健康档案', '填写身高体重后，这里会显示你的 BMI，并按体重状况给出饮食与运动提醒。', '');
             } else {
                 const info = worklogBmiInfo(bmi);
@@ -6396,23 +6480,16 @@
                 else if (bmi < 18.5) push('warn', 'fa-weight-scale', '偏瘦提醒', `你的 BMI 约 ${bmi.toFixed(1)}（偏瘦）。注意规律三餐与蛋白质摄入，别用能量饮料代替正餐。`, 'WHO');
                 else push('good', 'fa-weight-scale', '体重正常', `你的 BMI 约 ${bmi.toFixed(1)}，处于正常区间，继续保持规律作息与运动。`, 'WHO');
             }
+            return worklogTipGrid(tips, '健康 / 睡眠 / 作息提醒', 'fa-heart-pulse', 'text-emerald-300');
+        }
 
-            // —— 每日轮换注意事项 ——
-            const rot = WORKLOG_ROTATING_TIPS[worklogDayOfYear(today) % WORKLOG_ROTATING_TIPS.length];
-            push('info', 'fa-lightbulb', '今日注意事项 · ' + rot.title, rot.text, rot.src);
-
-            const clsOf = (l) => l === 'warn' ? 'border-rose-500/40 bg-rose-900/20' : l === 'good' ? 'border-emerald-500/40 bg-emerald-900/20' : 'border-slate-600/60 bg-slate-900/50';
-            const colorOf = (l) => l === 'warn' ? 'text-rose-300' : l === 'good' ? 'text-emerald-300' : 'text-sky-300';
-            const cards = tips.map(t => `
-                <div class="border ${clsOf(t.level)} rounded-xl px-3 py-2.5 space-y-1">
-                    <div class="flex items-center gap-2 text-xs font-bold ${colorOf(t.level)}"><i class="fa-solid ${t.icon}"></i> ${escapeHtml(t.title)}</div>
-                    <div class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(t.text)}</div>
-                    ${t.src ? `<div class="text-[10px] text-slate-500">依据：${escapeHtml(t.src)}</div>` : ''}
-                </div>`).join('');
-            return `
-                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
-                    <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-heart-pulse"></i> 今日骑行与恢复建议 <span class="text-[11px] text-slate-400 font-normal">（按你的工时 / 睡眠 / 体重自动生成）</span></h3>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${cards}</div>
+        // 底部「其它注意事项」：与模块无关、又非紧急的每日轮换提示 + 通用防疲劳折叠区。
+        function renderWorklogMiscTips() {
+            const rot = WORKLOG_ROTATING_TIPS[worklogDayOfYear(worklogTodayKey()) % WORKLOG_ROTATING_TIPS.length];
+            const tips = [{ level: 'info', icon: 'fa-lightbulb', title: '今日注意事项 · ' + rot.title, text: rot.text, src: rot.src }];
+            return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-slate-300 flex items-center gap-2"><i class="fa-solid fa-mug-hot"></i> 其它注意事项</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
                     ${renderWorklogTips()}
                 </div>`;
         }
