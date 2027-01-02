@@ -263,7 +263,7 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0018_report_ga
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0019_report_game_cover_auto.sql
 ```
 
-每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**未执行 `0002` 时，令牌登记与 IP 限流会降级放行**，因此不要把代码中的限流视为已生效，直到确认迁移完成。
+每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**漏跑 `0002` 不会再导致限流 / 令牌校验降级**：Worker 每个请求都会先执行 `ensureSchema()`，自动补建 `device_tokens`、`rate_limits` 等表（**成功后才标记为已完成，失败会在下次请求自动重试**）。仍建议执行 `0002`，以便回填老版本已签发、尚未登记的设备令牌。
 
 定时清理依赖 `wrangler.jsonc` 中的 Cron Triggers（默认每 6 小时一次），`npx wrangler deploy` 会自动生效。
 容量额度默认取服务器（Cloudflare D1）给你的 500 MB，可在部署者面板「存储容量」里改成你实际拿到的额度，
@@ -314,28 +314,29 @@ Docker 首次部署必须在 `.env` 或环境中提供强 `ADMIN_PASSWORD`，不
    - 在部署者面板或 Cloudflare 控制台**更换部署者密码**（旧哈希已泄露，弱密码可被离线破解）；
    - 让所有旧会话失效：直接在数据库执行 `DELETE FROM sessions`；
    - 重写所有分支历史，并联系 GitHub Support 清除关闭 PR 的缓存视图和引用。仅重写分支**不能**清除 GitHub 的 PR 引用。
+   - （本仓库实际残留情况见下方「安全审计结论」：残留库仅含内置默认口令 `0921` 的哈希与过期会话，**未**包含真实部署者密码。）
 2. **部署者密码请用 12 位以上、随机、不重复的强密码。** 免费版 Workers 单请求 CPU 预算有限，PBKDF2 迭代被限制为 10000 次；
    对付费版可在 Cloudflare 设置变量 `PASSWORD_HASH_ITERATIONS` 调高（最高 1000000）。
 3. **不要设置 `ADMIN_PASSWORD` 之外还保留默认口令。** 代码不内置默认密码；首次初始化需要一次性 `ADMIN_SETUP_TOKEN`，用后即焚。
 4. **接口现状**：部署者接口用 Bearer 会话令牌鉴权（非 Cookie，天然免疫 CSRF）；写操作有 IP 级限速；
    设备令牌由服务端签发登记，伪造令牌无法认领/篡改报名；所有 SQL 均使用参数绑定（无注入）。
-   这些机制在**未执行 `0002` 迁移**时会降级放行，因此请务必按上文完成迁移。
+   相关表由 `ensureSchema()` 自动补建（漏跑 `0002` 也不会降级；仅在数据库本身不可用时才 fail-open——宁可放行也不误伤正常用户），仍建议按上文执行 `0002` 回填历史令牌。
 
-## 安全审计结论（2026-11）
+## 安全审计结论（2026-11，2027-01 复核）
 
 已静态审查当前 Worker / Node 后端、前端页面和部署配置；线上部署状态另需在 Cloudflare 控制台核实：
 
 - **代码审查未确认常见可直接利用漏洞**：SQL 使用参数绑定；部署者接口用 Bearer 会话令牌（非 Cookie）；
   报名修改 / 退赛校验设备令牌归属（无跨页）；前端所有动态内容经 `escapeHtml` 转义（无存储型 XSS）；错误响应不回传内部细节（无信息泄露）。
-- **分支历史已重写**：当前远端分支已移除数据库文件、旧默认口令和 `.trae-html-share-packages/`。但是 GitHub 仍可通过关闭 PR 的 `refs/pull/*/head` 访问旧提交；PR #10–17、#19–42 涉及旧数据库或源码压缩包。必须由 GitHub Support 清理 PR 缓存视图与引用后，才能宣称 GitHub 上的泄漏历史已彻底清除。
+- **分支历史已重写，但 PR 引用仍残留（2027-01 已实测核实）**：当前远端分支已移除数据库文件、旧默认口令和 `.trae-html-share-packages/`；但 GitHub 仍可通过关闭 PR 的 `refs/pull/*/head` 访问旧提交——实测 `refs/pull/10/head` 即可取到 `data/app.db` 与源码压缩包。所幸该 `data/app.db` 是早期 Node 版的小型演示库：其中 `settings.adminPwd` 核对后**只是内置默认口令 `0921`** 的 scrypt 哈希，`sessions` 也早已过期；它**不包含**当前 Worker 版的管理员密码哈希（存于 D1 `settings.adminPasswordHash`，PBKDF2）或任何线上数据。要彻底清除需由 GitHub Support 处理 `refs/pull/*`（仅重写分支不能清除 PR 引用）。
 - **本轮加固**：全站响应新增 `Strict-Transport-Security`（HSTS）；Docker 改为以非 root 的 `node` 用户运行，`/data` 归属该用户；
   Compose 增加 `no-new-privileges:true`。
 
 仍需处理或核实的事项：
 
-1. 页面 CSP 必须保留 `script-src 'unsafe-inline'`（页面使用内联 `onclick`），XSS 二次防线受限，因而更依赖前端的 `escapeHtml`。CSP 已放行 Cloudflare 自动注入的 Web Analytics beacon（`static.cloudflareinsights.com` / `cloudflareinsights.com`）；若你不使用该统计，可在 Cloudflare 后台关闭 Web Analytics 而不是收紧 CSP。
+1. 页面 CSP 必须保留 `script-src 'unsafe-inline'`（页面大量使用内联 `onclick` 与内联 `<script>`），这是该事件模型下的**固有取舍**——**删掉这些内联事件、改用外置脚本才能收紧 CSP，改动面极大**。因此 XSS 以防线的第二道为主：前端所有动态内容一律经 `escapeHtml` / `escapeAttr` 转义（见上文审计结论）；CSP 已把 `default-src` 收紧为 `'self'`，并设 `object-src 'none'`、`base-uri 'self'`、`frame-ancestors 'none'`、`form-action 'self'`。CSP 已放行 Cloudflare 自动注入的 Web Analytics beacon（`static.cloudflareinsights.com` / `cloudflareinsights.com`）；若你不使用该统计，可在 Cloudflare 后台关闭 Web Analytics 而不是收紧 CSP。
 2. 免费版 Workers CPU 预算有限，PBKDF2 迭代仅 10000 次，务必使用强密码。
-3. 限流为 IP 级；未执行 `0002` 迁移时会降级放行。
+3. 限流为 IP 级；相关表由 `ensureSchema()` 自动补建，漏跑 `0002` 不再降级（仅在数据库本身不可用时 fail-open）。
 4. `wrangler.jsonc` 中的 `database_id` 随仓库公开（仅 ID，凭它无法访问数据）。
 5. 生产必须启用 HTTPS（`workers.dev` 自带；自建 Docker 请前置反向代理配置 TLS），否则密码与令牌会明文传输。
 6. 公开报名接口会返回昵称、大本营等级和部落信息；只录入允许公开展示的数据。
