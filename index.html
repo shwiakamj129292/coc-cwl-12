@@ -8106,10 +8106,25 @@
         }
         function debtKindOf(d) { return (d && d.kind) === DEBT_KIND_HOLD ? DEBT_KIND_HOLD : DEBT_KIND_OWE; }
         function debtOpenKey(kind, name) { return kind + '\u0000' + name; }
+        // 金额筛选：按月（YYYY-MM）与按人；'' 表示「全部」。仅影响汇总与明细展示，不改动数据。
+        let _debtFilter = { month: '', person: '' };
+        function _debtBlurActive() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+        function setDebtFilterMonth(v) { _debtFilter.month = v || ''; _debtBlurActive(); renderCustomPage(); }
+        function setDebtFilterPerson(v) { _debtFilter.person = v || ''; _debtBlurActive(); renderCustomPage(); }
+        function clearDebtFilter() { _debtFilter = { month: '', person: '' }; renderCustomPage(); }
+        // 记录中出现过的月份（YYYY-MM），倒序，供筛选下拉。
+        function debtMonths(items) {
+            const set = new Set();
+            (items || []).forEach(it => {
+                const m = String((it.data || {}).date || '').slice(0, 7);
+                if (/^\d{4}-\d{2}$/.test(m)) set.add(m);
+            });
+            return Array.from(set).sort((a, b) => b.localeCompare(a));
+        }
         // 把本页记录按「账本（欠我 / 放我这）→ 姓名」两级归组，并算出每人合计与未结清合计。
-        function debtGroup(page) {
+        function debtGroup(items) {
             const buckets = { owe: new Map(), hold: new Map() };
-            (page.items || []).forEach(it => {
+            (items || []).forEach(it => {
                 const kind = debtKindOf(it.data);
                 const bucket = kind === DEBT_KIND_HOLD ? buckets.hold : buckets.owe;
                 const name = String((it.data || {}).person || '').trim() || '（未填姓名）';
@@ -8201,12 +8216,36 @@
                     </div>
                 </div>` : `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 text-xs text-slate-400">仅本页管理者可录入欠钱记录。</div>`;
 
-            const grouped = debtGroup(page);
+            // 金额筛选：按人 + 按月，任意组合；筛选只作用于汇总与账本明细。
+            const months = debtMonths(items);
+            // 若筛选目标已不存在（如记录被删光），自动回到「全部」，避免出现空账本。
+            if (_debtFilter.person && !names.includes(_debtFilter.person)) _debtFilter.person = '';
+            if (_debtFilter.month && !months.includes(_debtFilter.month)) _debtFilter.month = '';
+            const fItems = items.filter(it => {
+                const d = it.data || {};
+                if (_debtFilter.person && String(d.person || '').trim() !== _debtFilter.person) return false;
+                if (_debtFilter.month && String(d.date || '').slice(0, 7) !== _debtFilter.month) return false;
+                return true;
+            });
+            const filtered = !!(_debtFilter.person || _debtFilter.month);
+            const grouped = debtGroup(fItems);
             const sumOut = (list) => list.reduce((s, e) => s + e.outstanding, 0);
             const summary = (icon, label, value, cls) =>
                 `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow">
                     <div class="text-[11px] text-slate-400 flex items-center gap-1.5"><i class="fa-solid ${icon} ${cls}"></i> ${label}</div>
                     <div class="text-xl font-mono ${cls} mt-1">${escapeHtml(debtMoney(value))} <span class="text-xs">RM</span></div>
+                </div>`;
+            const monthOptions = ['<option value="">全部月份</option>'].concat(months.map(m =>
+                `<option value="${escapeAttr(m)}"${_debtFilter.month === m ? ' selected' : ''}>${escapeHtml(m)}</option>`)).join('');
+            const personOptions = ['<option value="">全部人</option>'].concat(names.map(n =>
+                `<option value="${escapeAttr(n)}"${_debtFilter.person === n ? ' selected' : ''}>${escapeHtml(n)}</option>`)).join('');
+            const filterBar = `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow flex flex-wrap items-end gap-3">
+                    <label class="block"><span class="block text-[11px] text-slate-400 mb-1"><i class="fa-solid fa-user mr-1"></i>按人筛选</span>
+                        <select onchange="setDebtFilterPerson(this.value)" class="${PAGE_FORM_INPUT}">${personOptions}</select></label>
+                    <label class="block"><span class="block text-[11px] text-slate-400 mb-1"><i class="fa-solid fa-calendar mr-1"></i>按月筛选</span>
+                        <select onchange="setDebtFilterMonth(this.value)" class="${PAGE_FORM_INPUT}">${monthOptions}</select></label>
+                    ${filtered ? `<button onclick="clearDebtFilter()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2.5 rounded-xl text-xs transition">清除筛选</button>
+                        <span class="text-[11px] text-amber-400 mb-1">已筛选：${escapeHtml([_debtFilter.person && '人=' + _debtFilter.person, _debtFilter.month && '月=' + _debtFilter.month].filter(Boolean).join(' · '))}（共 ${fItems.length} 条）</span>` : ''}
                 </div>`;
 
             const renderLedger = (kind, list, opts) => {
@@ -8253,12 +8292,13 @@
             };
 
             return `${form}
+                ${filterBar}
                 <div class="grid grid-cols-2 gap-3">
-                    ${summary('fa-arrow-trend-up', '别人欠我的（未结清）', sumOut(grouped.owe), 'text-amber-400')}
-                    ${summary('fa-vault', '别人放我这的（未结清）', sumOut(grouped.hold), 'text-sky-400')}
+                    ${summary('fa-arrow-trend-up', filtered ? '别人欠我的（筛选内未结清）' : '别人欠我的（未结清）', sumOut(grouped.owe), 'text-amber-400')}
+                    ${summary('fa-vault', filtered ? '别人放我这的（筛选内未结清）' : '别人放我这的（未结清）', sumOut(grouped.hold), 'text-sky-400')}
                 </div>
-                ${renderLedger(DEBT_KIND_OWE, grouped.owe, { icon: 'fa-hand-holding-dollar', title: '别人欠我的钱', empty: '还没有记录。用上面的面板记一笔吧。' })}
-                ${renderLedger(DEBT_KIND_HOLD, grouped.hold, { icon: 'fa-vault', title: '别人放在我这里的钱', empty: '还没有记录。' })}`;
+                ${renderLedger(DEBT_KIND_OWE, grouped.owe, { icon: 'fa-hand-holding-dollar', title: '别人欠我的钱', empty: filtered ? '筛选条件下没有记录。' : '还没有记录。用上面的面板记一笔吧。' })}
+                ${renderLedger(DEBT_KIND_HOLD, grouped.hold, { icon: 'fa-vault', title: '别人放在我这里的钱', empty: filtered ? '筛选条件下没有记录。' : '还没有记录。' })}`;
         }
         // 提交 / 保存一条欠钱记录：编辑态走 PUT，否则走 POST。
         async function submitDebtRecord(pageId) {
