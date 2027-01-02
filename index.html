@@ -217,6 +217,24 @@
         #page-shortcut.pos-free:hover { transform: translateX(-3px); }
         #page-shortcut.pos-free:active { transform: none; }
         #page-shortcut.is-dragging { cursor: grabbing; }
+        /* 「本页自定义」快捷入口：与「选择页面」同一套漂浮 + 长按拖动钉位机制，默认贴在它下方。
+           点一下展开本页自定义菜单（菜单自定义 / 提醒自定义 / 固定这个位置）。 */
+        #page-customize {
+            position: fixed; right: 1rem; top: calc(50% + 3.25rem); z-index: 35; transform: none;
+            padding: .55rem 1.1rem; font-size: .8rem; cursor: grab; touch-action: none;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 22px var(--shadow);
+        }
+        #page-customize:hover { transform: translateX(-3px); }
+        #page-customize:active { transform: none; }
+        #page-customize.is-dragging { cursor: grabbing; }
+        /* 漂浮入口点开的小菜单（本页自定义 / 固定位置）：跟随按钮定位，深色玻璃面板质感。 */
+        #float-menu {
+            position: fixed; z-index: 60; min-width: 180px; padding: .3rem; display: none;
+            flex-direction: column; gap: .12rem; border-radius: 14px;
+            background: rgba(15, 23, 42, .97); border: 1px solid rgba(148, 163, 184, .32);
+            box-shadow: 0 14px 34px var(--shadow);
+        }
+        #float-menu.open { display: flex; }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 46px; height: 46px; border-radius: 50%;
@@ -666,6 +684,12 @@
         <!-- 「选择页面」快捷入口：默认固定在屏幕右侧中部，可长按拖到任意位置钉住；点一下即回到引导选择页，重新挑选要进入的页面 -->
         <button id="page-shortcut" type="button" class="bub-btn hidden" title="点一下回到「选择页面」入口；也可以长按拖动到任意位置钉住">
             <i class="fa-solid fa-house"></i><span>选择页面</span>
+        </button>
+
+        <!-- 「本页自定义」快捷入口：与「选择页面」同为漂浮入口，可长按拖动钉住任意位置。
+             点一下展开本页自定义菜单（菜单自定义 / 提醒自定义 / 固定这个位置），仅在可管理当前页面时露出。 -->
+        <button id="page-customize" type="button" class="bub-btn hidden" title="点一下展开本页自定义（选模块 / 写提醒 / 固定位置）；长按拖动可钉到任意位置">
+            <i class="fa-solid fa-sliders"></i><span>本页自定义</span>
         </button>
     </main>
 
@@ -5836,32 +5860,67 @@
             // 文案可能随页面变化（本页文案按页生效），切换后重新套用。
             applyTexts();
             updatePageShortcut();
+            syncViewHistory(view);
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
-        // 「选择页面」快捷入口的显隐：只要存在可进入的页面、且当前不在引导选择页，就露出，
-        // 点一下即回到「选择页面」入口重新挑选。没有任何可选页面时不显示（此时引导页会自动回主界面）。
+        // ===== 浏览器返回键：在页面里按返回时先退回引导选择页，而不是直接退出网站 =====
+        // 做法：从引导页进入某个页面时压入一条历史记录；在页面之间切换则替换这条记录，
+        // 因此无论在哪一页按一次返回键，都会回到引导选择页；再按一次才退出。
+        let _historyNav = false;   // 由返回键触发的切换，避免再次压栈造成死循环
+        function syncViewHistory(view) {
+            if (_historyNav) return;
+            const inPage = view !== 'portal';
+            const hasState = !!(history.state && history.state.appView);
+            try {
+                if (inPage) {
+                    if (hasState) history.replaceState({ appView: view }, '');
+                    else history.pushState({ appView: view }, '');
+                } else if (hasState) {
+                    // 通过「选择页面」按钮回到引导页：把栈顶的页面记录弹掉，省去一次多余的返回。
+                    history.back();
+                }
+            } catch (e) { /* 隐私模式 / file: 协议下忽略，功能退回为「返回键直接退出」 */ }
+        }
+        window.addEventListener('popstate', (e) => {
+            const view = (e.state && e.state.appView) || 'portal';
+            if (view === currentView) return;
+            _historyNav = true;
+            try { switchView(view); } finally { _historyNav = false; }
+        });
+
+        // 「选择页面」「本页自定义」两个漂浮入口的显隐。
+        // 「选择页面」：只要存在可进入的页面、且当前不在引导选择页，就露出，点一下即回到选择页。
         function updatePageShortcut() {
             const btn = document.getElementById('page-shortcut');
+            if (btn) {
+                const pages = customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
+                btn.classList.toggle('hidden', !(pages.length > 0 && currentView !== 'portal'));
+            }
+            updatePageCustomizeShortcut();
+        }
+        // 「本页自定义」入口：仅在当前页面可被当前身份自定义时露出（管理员全站可改；页面管理者限本页）。
+        function updatePageCustomizeShortcut() {
+            const btn = document.getElementById('page-customize');
             if (!btn) return;
-            const pages = customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
-            const show = pages.length > 0 && currentView !== 'portal';
+            const page = currentPage();
+            const show = currentView !== 'portal' && !!page && (isAdmin || canManagePage(page));
             btn.classList.toggle('hidden', !show);
+            if (!show) hideFloatMenu();
         }
 
-        // 「选择页面」入口的位置偏好：默认贴屏幕右侧中部，可像气泡一样长按拖动到任意位置并钉住，
-        // 位置按「设备令牌」记在本机，下次打开仍在原处。
-        function pageShortcutPosKey() { return 'coc-page-shortcut-pos:' + (deviceToken || 'guest'); }
-        function savePageShortcutPos(l, t) {
-            try { localStorage.setItem(pageShortcutPosKey(), JSON.stringify({ l, t })); } catch (e) { /* 隐私模式忽略 */ }
+        // ===== 漂浮入口通用：位置记忆 + 拖动钉位 + 点按 / 长按 =====
+        // 位置按「设备令牌 + 入口名」记在本机，下次打开仍在原处。
+        function shortcutPosKey(name) { return 'coc-' + name + '-pos:' + (deviceToken || 'guest'); }
+        function saveShortcutPos(name, l, t) {
+            try { localStorage.setItem(shortcutPosKey(name), JSON.stringify({ l, t })); } catch (e) { /* 隐私模式忽略 */ }
         }
-        function loadPageShortcutPos() {
-            const btn = document.getElementById('page-shortcut');
+        // 把已存位置还原到按钮上（按当前窗口尺寸夹回可视范围内，避免改窗口大小后跑到屏幕外）。
+        function loadShortcutPos(btn, name) {
             if (!btn) return;
             let raw = null;
-            try { raw = JSON.parse(localStorage.getItem(pageShortcutPosKey()) || 'null'); } catch (e) { raw = null; }
+            try { raw = JSON.parse(localStorage.getItem(shortcutPosKey(name)) || 'null'); } catch (e) { raw = null; }
             if (!raw || typeof raw !== 'object' || !isFinite(raw.l) || !isFinite(raw.t)) return;
-            // 按当前窗口尺寸把百分比位置夹回可视范围内（避免改窗口大小后跑到屏幕外）。
             const w = btn.offsetWidth || 96, h = btn.offsetHeight || 34;
             const lPct = Math.max(0, Math.min(100 - (w / window.innerWidth) * 100, raw.l));
             const tPct = Math.max(0, Math.min(100 - (h / window.innerHeight) * 100, raw.t));
@@ -5871,27 +5930,67 @@
             btn.style.transform = 'none';
             btn.classList.add('pos-free');
         }
-        // 拖动：位移超过阈值即算「移动」（松手后不触发进入），松手钉住位置；点一下（未移动）才回到「选择页面」。
-        function attachPageShortcutDrag() {
-            const btn = document.getElementById('page-shortcut');
-            if (!btn || btn.dataset.dragReady === '1') return;
-            btn.dataset.dragReady = '1';
-            let dragging = false, moved = false, sx = 0, sy = 0, sl = 0, st = 0;
+        // 两个漂浮入口的位置还原（「选择页面」入口保留旧调用名以兼容）。
+        function loadPageShortcutPos() { loadShortcutPos(document.getElementById('page-shortcut'), 'page-shortcut'); }
+        function loadAllShortcutPos() {
+            loadPageShortcutPos();
+            loadShortcutPos(document.getElementById('page-customize'), 'page-customize');
+        }
+        // 入口是否已钉在自定义位置。
+        function shortcutPinned(btn) { return !!btn && btn.classList.contains('pos-free'); }
+        // 把入口钉在当前所在位置（记忆到本机）。
+        function pinShortcut(btn, name) {
+            if (!btn) return;
+            const r = btn.getBoundingClientRect();
+            const w = btn.offsetWidth || 96, h = btn.offsetHeight || 34;
+            const lPct = Math.max(0, Math.min(100 - (w / window.innerWidth) * 100, (r.left / window.innerWidth) * 100));
+            const tPct = Math.max(0, Math.min(100 - (h / window.innerHeight) * 100, (r.top / window.innerHeight) * 100));
+            saveShortcutPos(name, lPct, tPct);
+            btn.style.left = lPct + '%';
+            btn.style.top = tPct + '%';
+            btn.style.right = 'auto';
+            btn.style.transform = 'none';
+            btn.classList.add('pos-free');
+        }
+        // 取消固定：回到默认贴边位置。
+        function unpinShortcut(btn, name) {
+            if (!btn) return;
+            try { localStorage.removeItem(shortcutPosKey(name)); } catch (e) {}
+            btn.classList.remove('pos-free');
+            btn.style.left = '';
+            btn.style.top = '';
+            btn.style.right = '';
+            btn.style.transform = '';
+        }
+        // 给漂浮入口绑定：拖动（位移超阈值）松手即钉位；点一下触发 onTap；长按（不动）触发 onHold（如弹出菜单）。
+        function attachShortcutFloat(btn, name, opts) {
+            if (!btn || btn.dataset.floatReady === '1') return;
+            btn.dataset.floatReady = '1';
+            opts = opts || {};
+            let dragging = false, moved = false, held = false, holdTimer = null;
+            let sx = 0, sy = 0, sl = 0, st = 0;
             const clamp = (v, max) => Math.max(0, Math.min(max, v));
+            const clearHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
             btn.addEventListener('pointerdown', (e) => {
                 if (e.button != null && e.button !== 0) return;
-                dragging = true; moved = false;
+                dragging = true; moved = false; held = false;
                 sx = e.clientX; sy = e.clientY;
                 const rect = btn.getBoundingClientRect();
                 sl = rect.left; st = rect.top;
                 try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+                if (typeof opts.onHold === 'function') {
+                    clearHold();
+                    holdTimer = setTimeout(() => { if (dragging && !moved) { held = true; opts.onHold(); } }, 450);
+                }
             });
             btn.addEventListener('pointermove', (e) => {
                 if (!dragging) return;
                 const dx = e.clientX - sx, dy = e.clientY - sy;
                 if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
                     moved = true;
+                    clearHold();
                     btn.classList.add('is-dragging');
+                    hideFloatMenu();
                 }
                 if (!moved) return;
                 const w = btn.offsetWidth || 96, h = btn.offsetHeight || 34;
@@ -5908,17 +6007,112 @@
             const finish = (e) => {
                 if (!dragging) return;
                 dragging = false;
+                clearHold();
                 btn.classList.remove('is-dragging');
                 try { btn.releasePointerCapture(e.pointerId); } catch (err) {}
-                if (moved && btn.dataset.dragL != null) savePageShortcutPos(Number(btn.dataset.dragL), Number(btn.dataset.dragT));
+                if (moved && btn.dataset.dragL != null) saveShortcutPos(name, Number(btn.dataset.dragL), Number(btn.dataset.dragT));
             };
             btn.addEventListener('pointerup', finish);
-            btn.addEventListener('pointercancel', finish);
-            // 点一下（未拖动）才进入「选择页面」；拖动过就只钉位置、不跳转。
+            btn.addEventListener('pointercancel', (e) => { clearHold(); finish(e); });
+            // 点一下（未拖动）才触发 onTap；拖动过只钉位置、不触发；长按过也交给 onHold 处理。
             btn.addEventListener('click', (e) => {
                 if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; return; }
-                switchView('portal');
+                if (held) { e.preventDefault(); e.stopPropagation(); held = false; return; }
+                if (typeof opts.onTap === 'function') opts.onTap();
             });
+        }
+        // 「选择页面」入口：点一下回到引导选择页；长按弹出「固定 / 取消固定位置」菜单。
+        function attachPageShortcutDrag() {
+            const btn = document.getElementById('page-shortcut');
+            attachShortcutFloat(btn, 'page-shortcut', {
+                onTap: () => switchView('portal'),
+                onHold: () => showShortcutPinMenu(btn, 'page-shortcut')
+            });
+        }
+        // 「本页自定义」入口：点一下（或长按）展开本页自定义菜单。
+        function attachPageCustomizeShortcut() {
+            const btn = document.getElementById('page-customize');
+            attachShortcutFloat(btn, 'page-customize', {
+                onTap: () => openPageCustomizeMenu(btn),
+                onHold: () => openPageCustomizeMenu(btn)
+            });
+        }
+
+        // ===== 漂浮入口点开的小菜单（跟气泡那样，点一下弹出）=====
+        let _floatMenuAnchor = null;
+        function ensureFloatMenu() {
+            let m = document.getElementById('float-menu');
+            if (m) return m;
+            m = document.createElement('div');
+            m.id = 'float-menu';
+            document.body.appendChild(m);
+            return m;
+        }
+        function hideFloatMenu() {
+            const m = document.getElementById('float-menu');
+            if (m) m.classList.remove('open');
+            _floatMenuAnchor = null;
+        }
+        function showFloatMenu(anchor, items) {
+            const m = ensureFloatMenu();
+            _floatMenuAnchor = anchor;
+            m.innerHTML = items.map((it, i) => `<button type="button" data-idx="${i}" class="w-full text-left px-3 py-2 rounded-lg text-xs flex items-center gap-2 ${it.active ? 'text-amber-300' : 'text-slate-200'} hover:bg-slate-700/70 transition"><i class="fa-solid ${it.icon} w-4 text-center"></i><span>${escapeHtml(it.label)}</span></button>`).join('');
+            m.querySelectorAll('button[data-idx]').forEach(b => {
+                b.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const it = items[Number(b.dataset.idx)];
+                    hideFloatMenu();
+                    if (it && typeof it.onClick === 'function') it.onClick();
+                });
+            });
+            m.classList.add('open');
+            // 定位：优先出现在入口上方，空间不足则落到下方；水平方向夹在视口内。
+            const r = anchor.getBoundingClientRect();
+            const mw = m.offsetWidth, mh = m.offsetHeight;
+            let left = r.left + r.width / 2 - mw / 2;
+            let top = r.top - mh - 8;
+            if (top < 8) top = r.bottom + 8;
+            left = Math.max(8, Math.min(window.innerWidth - mw - 8, left));
+            top = Math.max(8, Math.min(window.innerHeight - mh - 8, top));
+            m.style.left = left + 'px';
+            m.style.top = top + 'px';
+        }
+        // 点空白处收起小菜单（捕获阶段，避免被其它点击逻辑挡住）。
+        document.addEventListener('pointerdown', (e) => {
+            const m = document.getElementById('float-menu');
+            if (!m || !m.classList.contains('open')) return;
+            if (m.contains(e.target)) return;
+            if (_floatMenuAnchor && _floatMenuAnchor.contains(e.target)) return;
+            hideFloatMenu();
+        }, true);
+        // 固定 / 取消固定位置的小菜单（「选择页面」与「本页自定义」共用，跟气泡的「固定这颗泡泡」一致）。
+        function showShortcutPinMenu(btn, name) {
+            if (!btn) return;
+            const pinned = shortcutPinned(btn);
+            showFloatMenu(btn, [
+                { icon: 'fa-thumbtack', label: pinned ? '已固定这个位置（点此取消）' : '固定这个位置', active: pinned,
+                  onClick: () => (pinned ? unpinShortcut(btn, name) : pinShortcut(btn, name)) }
+            ]);
+        }
+        // 「本页自定义」菜单：菜单自定义（选模块 / 排顺序）+ 提醒自定义 + 固定这个位置。
+        function openPageCustomizeMenu(btn) {
+            const page = currentPage();
+            if (!page) return;
+            const pinned = shortcutPinned(btn);
+            showFloatMenu(btn, [
+                { icon: 'fa-table-columns', label: '菜单自定义（选模块 / 排顺序）', onClick: () => openPageCustomize('modules') },
+                { icon: 'fa-list-ul', label: '提醒自定义（加 / 改 / 排提醒）', onClick: () => openPageCustomize('reminders') },
+                { icon: 'fa-thumbtack', label: pinned ? '已固定这个位置（点此取消）' : '固定这个位置', active: pinned,
+                  onClick: () => (pinned ? unpinShortcut(btn, 'page-customize') : pinShortcut(btn, 'page-customize')) }
+            ]);
+        }
+        // 打开本页自定义：复用页面编辑弹窗，并滚动 / 定位到对应编辑区（菜单自定义 = 工作模块区，提醒自定义 = 提醒区）。
+        function openPageCustomize(which) {
+            const page = currentPage();
+            if (!page) return;
+            openPageEditModal(page.id);
+            const target = document.getElementById(which === 'reminders' ? 'page-edit-work-reminders' : 'page-edit-work-modules-wrap');
+            if (target) setTimeout(() => { try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { target.scrollIntoView(); } }, 80);
         }
 
         // 进入引导：列出可进入的页面，供访客自行选择要报名联赛的页面并进入。
@@ -8887,8 +9081,9 @@
             initTheme();
             loadBubblePref();   // 先按本地已存令牌恢复泡泡固定 / 自动漂偏好
             syncMenuDock();     // 立即应用入口形态（默认右侧固定「菜单」标签）
-            attachPageShortcutDrag();  // 「选择页面」入口：绑定拖动 + 点按
-            loadPageShortcutPos();     // 恢复其上次拖到的位置
+            attachPageShortcutDrag();      // 「选择页面」入口：绑定拖动 + 点按
+            attachPageCustomizeShortcut(); // 「本页自定义」入口：绑定拖动 + 点按
+            loadAllShortcutPos();          // 恢复两个入口上次拖到的位置
             renderSystemMeta();
             renderClock();
             renderManagerPanel();
@@ -8909,7 +9104,7 @@
             // 拿到（或更新）设备令牌后，按「令牌主人」重新载入泡泡偏好与「选择页面」入口位置并重绘。
             loadBubblePref();
             syncMenuDock();
-            loadPageShortcutPos();
+            loadAllShortcutPos();
             renderManagerPanel();
 
             // 2. 校验已保存的管理端会话（管理员或管理者）
