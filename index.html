@@ -6520,7 +6520,7 @@
             </details>`;
         }
 
-        // 工作记录页主体：汇总卡 + 目标冲刺 + 录入表单 + 储蓄 + 开销 + 大件目标 + 健康/睡眠 + 记录明细 + 每日建议。
+        // 工作记录页主体：顶部提醒专区 + 汇总卡 + 目标冲刺 + 工作提醒 + 录入表单 + 储蓄 + 开销 + 大件目标 + 健康/睡眠 + 健康提醒 + 记录明细 + 其它注意事项。
         function renderWorklogPage(page) {
             const items = page.items || [];
             const canSubmit = !!page.canSubmit;
@@ -6546,7 +6546,7 @@
             const month = worklogMonth || worklogCurrentMonthKey();
             const listItems = month === 'all' ? items.slice() : items.filter(it => String((it.data || {}).date || '').startsWith(month));
             listItems.sort((a, b) => String((b.data || {}).date || '').localeCompare(String((a.data || {}).date || '')));
-            return `${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogDailyAdvice(items)}`;
+            return `${renderWorklogAlertsTop(items)}${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${renderWorklogWorkTips(items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogHealthTips(items)}${renderWorklogAidMatch(page, items)}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogMiscTips()}`;
         }
 
         // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。
