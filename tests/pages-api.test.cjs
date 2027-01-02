@@ -3299,3 +3299,50 @@ test("page blocks: guest cannot write; mainBlocks via settings round-trip", asyn
   assert.deepEqual(again.meta.mainBlocks, mb);
 });
 
+test("page blocks: progress/gallery/stats/rich sanitized", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "blocks-admin-3" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "新模块页", access: "public" })
+  }));
+
+  const saved = await runApi(onRequest, env, `/api/pages/${page.id}`, {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ blocks: [
+      { id: "p1", type: "progress", title: "目标", config: {
+        items: Array.from({ length: 35 }, (_, i) => ({ id: `p${i}`, label: "L".repeat(80), value: i, max: 10 }))
+      } },
+      { id: "g1", type: "gallery", title: "图集", config: {
+        items: [{ id: "g", url: "https://x/y.png", caption: "c".repeat(120) }]
+      } },
+      { id: "s1", type: "stats", title: "看板", config: {
+        items: [{ id: "s", label: "a".repeat(60), value: "v".repeat(90) }]
+      } },
+      { id: "r1", type: "rich", title: "图文", config: { text: "t".repeat(5000) } }
+    ] })
+  });
+  assert.equal(saved.status, 200, "管理员应能保存新增类型的模块");
+
+  const view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
+  const blocks = view.pages.find(p => p.id === page.id).blocks;
+  assert.equal(blocks.length, 4, "四种新类型均保留");
+
+  const progress = blocks.find(b => b.type === "progress");
+  assert.equal(progress.config.items.length, 30, "progress items 截断到 30");
+  assert.equal(progress.config.items[0].label.length, 60, "progress label 截断到 60");
+
+  const gallery = blocks.find(b => b.type === "gallery");
+  assert.equal(gallery.config.items[0].url, "https://x/y.png");
+  assert.equal(gallery.config.items[0].caption.length, 80, "gallery caption 截断到 80");
+
+  const stats = blocks.find(b => b.type === "stats");
+  assert.equal(stats.config.items[0].label.length, 40, "stats label 截断到 40");
+  assert.equal(stats.config.items[0].value.length, 60, "stats value 截断到 60");
+
+  const rich = blocks.find(b => b.type === "rich");
+  assert.equal(rich.config.text.length, 4000, "rich text 截断到 4000");
+});
+

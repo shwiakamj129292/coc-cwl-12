@@ -2405,7 +2405,7 @@ function parseWorkLayout(value) { return sanitizeWorkLayout(value); }
 // 归一化入参（可为 JSON 字符串或数组）→ 模块数组：[{ id, type, title, config }]（最多 40 项）。
 // 每种 type 有各自的 config 清洗规则；未知 type 整块丢弃；未知 config 字段忽略。
 const PAGE_BLOCK_MAX = 40;
-const PAGE_BLOCK_TYPES = new Set(["todo", "counter", "form", "notes", "links", "table"]);
+const PAGE_BLOCK_TYPES = new Set(["todo", "counter", "form", "notes", "links", "table", "progress", "gallery", "stats", "rich"]);
 const PAGE_BLOCK_FIELD_TYPES = new Set(["text", "number", "date", "select"]);
 // 模块 / 子条目的 id：合法（^[A-Za-z0-9_-]{1,40}$）则保留，否则重新生成 "b_" + randomHex(4)。
 function blockItemId(rawId) {
@@ -2517,6 +2517,42 @@ function sanitizeBlockConfig(type, rawConfig) {
       rows.push({ id: blockItemId(r.id), cells });
     }
     return { columns, rows };
+  }
+  if (type === "progress") {
+    // 进度条（最多 30 项）：每项 label + value / max。
+    const items = [];
+    const src = Array.isArray(cfg.items) ? cfg.items : [];
+    for (const it of src) {
+      if (items.length >= 30) break;
+      if (!it || typeof it !== "object") continue;
+      items.push({ id: blockItemId(it.id), label: blockStr(it.label, 60), value: num(it.value), max: num(it.max) });
+    }
+    return { items };
+  }
+  if (type === "gallery") {
+    // 图集（最多 60 张）：url + caption。url 仅截断长度，安全性在前端渲染时校验。
+    const items = [];
+    const src = Array.isArray(cfg.items) ? cfg.items : [];
+    for (const it of src) {
+      if (items.length >= 60) break;
+      if (!it || typeof it !== "object") continue;
+      items.push({ id: blockItemId(it.id), url: blockStr(it.url, 500), caption: blockStr(it.caption, 80) });
+    }
+    return { items };
+  }
+  if (type === "stats") {
+    // 数据看板（最多 30 项）：label + value（纯展示，手动维护）。
+    const items = [];
+    const src = Array.isArray(cfg.items) ? cfg.items : [];
+    for (const it of src) {
+      if (items.length >= 30) break;
+      if (!it || typeof it !== "object") continue;
+      items.push({ id: blockItemId(it.id), label: blockStr(it.label, 40), value: blockStr(it.value, 60) });
+    }
+    return { items };
+  }
+  if (type === "rich") {
+    return { text: blockStr(cfg.text, 4000) };
   }
   return {};
 }
