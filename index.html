@@ -217,17 +217,22 @@
         #page-shortcut.pos-free:hover { transform: translateX(-3px); }
         #page-shortcut.pos-free:active { transform: none; }
         #page-shortcut.is-dragging { cursor: grabbing; }
-        /* 「本页自定义」快捷入口：与「选择页面」同一套漂浮 + 长按拖动钉位机制，默认贴在它下方。
-           点一下展开本页自定义菜单（菜单自定义 / 提醒自定义 / 固定这个位置）。 */
-        #page-customize {
-            position: fixed; right: 1rem; top: calc(50% + 3.25rem); z-index: 35; transform: none;
+        /* 本页工具漂浮入口（调整模块顺序 / 调整提醒条目 / 调整页面位置）：
+           与「选择页面」同一套漂浮 + 长按拖动钉位机制——点一下打开对应调整弹窗，长按可「固定这个位置」。
+           默认按槽位贴在「选择页面」上下方；拖动后改由 left/top 定位（位置记在本机）。 */
+        .page-tool {
+            position: fixed; right: 1rem; top: calc(50% - 3.25rem); z-index: 34; transform: none;
             padding: .55rem 1.1rem; font-size: .8rem; cursor: grab; touch-action: none;
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 22px var(--shadow);
         }
-        #page-customize:hover { transform: translateX(-3px); }
-        #page-customize:active { transform: none; }
-        #page-customize.is-dragging { cursor: grabbing; }
-        /* 漂浮入口点开的小菜单（本页自定义 / 固定位置）：跟随按钮定位，深色玻璃面板质感。 */
+        .page-tool.tool-slot-1 { top: calc(50% + 3.25rem); }
+        .page-tool:hover { transform: translateX(-3px); }
+        .page-tool:active { transform: none; }
+        .page-tool.pos-free { transform: none; }
+        .page-tool.pos-free:hover { transform: translateX(-3px); }
+        .page-tool.pos-free:active { transform: none; }
+        .page-tool.is-dragging { cursor: grabbing; }
+        /* 漂浮入口点开的小菜单（固定位置）：跟随按钮定位，深色玻璃面板质感。 */
         #float-menu {
             position: fixed; z-index: 60; min-width: 180px; padding: .3rem; display: none;
             flex-direction: column; gap: .12rem; border-radius: 14px;
@@ -684,12 +689,6 @@
         <!-- 「选择页面」快捷入口：默认固定在屏幕右侧中部，可长按拖到任意位置钉住；点一下即回到引导选择页，重新挑选要进入的页面 -->
         <button id="page-shortcut" type="button" class="bub-btn hidden" title="点一下回到「选择页面」入口；也可以长按拖动到任意位置钉住">
             <i class="fa-solid fa-house"></i><span>选择页面</span>
-        </button>
-
-        <!-- 「本页自定义」快捷入口：与「选择页面」同为漂浮入口，可长按拖动钉住任意位置。
-             点一下展开本页自定义菜单（菜单自定义 / 提醒自定义 / 固定这个位置），仅在可管理当前页面时露出。 -->
-        <button id="page-customize" type="button" class="bub-btn hidden" title="点一下展开本页自定义（选模块 / 写提醒 / 固定位置）；长按拖动可钉到任意位置">
-            <i class="fa-solid fa-sliders"></i><span>本页自定义</span>
         </button>
     </main>
 
@@ -5873,31 +5872,34 @@
         const VIEW_HASH_PREFIX = '#coc-view-';
         let _historyNav = false;   // 由返回键触发的切换，避免再次压栈造成死循环
         function viewHash(view) { return VIEW_HASH_PREFIX + encodeURIComponent(view); }
-        // 页面加载后调用：把当前这条历史记录标记为「引导选择页」基准记录。
-        // 采用可区分的 URL，避免与随后压入的同 URL 页面记录被浏览器合并。
-        function markPortalBaseline() {
-            try {
-                if (!(history.state && history.state.appView)) {
-                    history.replaceState({ appView: 'portal' }, '', viewHash('portal'));
-                }
-            } catch (e) { /* 隐私模式 / file: 协议下忽略 */ }
+        // 历史写入（带 URL）。个别内嵌浏览器可能不支持带 URL 的 push/replaceState，
+        // 退化为不带 URL 的写法，确保至少能建立一条可返回的历史记录。
+        function histReplace(state, view) {
+            try { history.replaceState(state, '', viewHash(view)); }
+            catch (e) { try { history.replaceState(state, ''); } catch (e2) { /* 忽略 */ } }
         }
+        function histPush(state, view) {
+            try { history.pushState(state, '', viewHash(view)); }
+            catch (e) { try { history.pushState(state, ''); } catch (e2) { /* 忽略 */ } }
+        }
+        // 页面加载后调用：把当前这条历史记录标记为「引导选择页」基准记录。
+        // 不判断是否已有状态——即使浏览器恢复出「带页面状态但没有下层记录」的历史
+        //（表现为返回键直接退出网站），这里也强制把它变成引导页基准，随后再压入页面记录。
+        function markPortalBaseline() { histReplace({ appView: 'portal' }, 'portal'); }
         function syncViewHistory(view) {
             if (_historyNav) return;
-            try {
-                const cur = history.state && history.state.appView;
-                if (view === 'portal') {
-                    // 站在页面记录上点「选择页面」：把这条记录弹掉，省去一次多余的返回。
-                    if (cur && cur !== 'portal') history.back();
-                    else history.replaceState({ appView: 'portal' }, '', viewHash('portal'));
-                } else if (cur && cur !== 'portal') {
-                    // 已经是页面记录（页面之间切换）：替换即可，保证一次返回就回到引导页。
-                    history.replaceState({ appView: view }, '', viewHash(view));
-                } else {
-                    // 从引导页进入页面 / 刷新直接落在某页：压入一条页面记录，返回键才有处可退。
-                    history.pushState({ appView: view }, '', viewHash(view));
-                }
-            } catch (e) { /* 隐私模式 / file: 协议下忽略，功能退回为「返回键直接退出」 */ }
+            const cur = history.state && history.state.appView;
+            if (view === 'portal') {
+                // 站在页面记录上点「选择页面」：把这条记录弹掉，省去一次多余的返回。
+                if (cur && cur !== 'portal') { try { history.back(); } catch (e) { /* 忽略 */ } }
+                else histReplace({ appView: 'portal' }, 'portal');
+            } else if (cur && cur !== 'portal') {
+                // 已经是页面记录（页面之间切换）：替换即可，保证一次返回就回到引导页。
+                histReplace({ appView: view }, view);
+            } else {
+                // 从引导页进入页面 / 刷新直接落在某页：压入一条页面记录，返回键才有处可退。
+                histPush({ appView: view }, view);
+            }
         }
         window.addEventListener('popstate', (e) => {
             const view = (e.state && e.state.appView) || 'portal';
@@ -5905,8 +5907,10 @@
             _historyNav = true;
             try { switchView(view); } finally { _historyNav = false; }
         });
+        // 脚本解析后立即建立引导页基准记录（早于 onload，避免慢网络下 onload 延迟期间返回键无记录可退）。
+        markPortalBaseline();
 
-        // 「选择页面」「本页自定义」两个漂浮入口的显隐。
+        // 「选择页面」漂浮入口的显隐 + 本页工具入口刷新。
         // 「选择页面」：只要存在可进入的页面、且当前不在引导选择页，就露出，点一下即回到选择页。
         function updatePageShortcut() {
             const btn = document.getElementById('page-shortcut');
@@ -5914,16 +5918,70 @@
                 const pages = customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
                 btn.classList.toggle('hidden', !(pages.length > 0 && currentView !== 'portal'));
             }
-            updatePageCustomizeShortcut();
+            updatePageTools();
         }
-        // 「本页自定义」入口：仅在当前页面可被当前身份自定义时露出（管理员全站可改；页面管理者限本页）。
-        function updatePageCustomizeShortcut() {
-            const btn = document.getElementById('page-customize');
-            if (!btn) return;
-            const page = currentPage();
-            const show = currentView !== 'portal' && !!page && (isAdmin || canManagePage(page));
-            btn.classList.toggle('hidden', !show);
-            if (!show) hideFloatMenu();
+
+        // ===== 本页工具漂浮入口（各页面通用）=====
+        // 把本页的「调整」功能做成可拖动的漂浮入口：点一下打开对应调整弹窗，长按可「固定这个位置」。
+        // 与「选择页面」同一套拖动 / 位置记忆机制（位置记在本机）。
+        let _pageToolBtns = {};        // toolId -> button
+        let _pageToolHandlers = {};    // toolId -> onTap
+        // 当前页面的工具清单：工作记录页 = 调整模块顺序 / 调整提醒条目；其它自定义页 = 调整页面位置。
+        function currentPageTools() {
+            if (currentView === 'portal' || currentView === 'main') return [];
+            if (currentView === WORKLOG_PAGE_ID) {
+                return [
+                    { id: 'worklog-modules', label: '调整模块顺序', icon: 'fa-arrows-up-down',
+                      title: '自定义各模块的上下位置（例如把「储蓄」调到「录入表单」上面）；长按可固定这个入口的位置',
+                      onTap: () => openLayoutModal('worklog') },
+                    { id: 'worklog-tips', label: '调整提醒条目', icon: 'fa-list-ul',
+                      title: '调整每条提醒小卡片的上下位置或改挂到别的提醒区；长按可固定这个入口的位置',
+                      onTap: () => openLayoutModal('worklog-tips') }
+                ];
+            }
+            if (!currentPage()) return [];
+            return [
+                { id: 'page-modules', label: '调整页面位置', icon: 'fa-arrows-up-down',
+                  title: '自定义本页各模块的上下位置（把常用的往上放、不重要的往下放）；长按可固定这个入口的位置',
+                  onTap: () => openLayoutModal('page') }
+            ];
+        }
+        // 按需创建 / 复用某个工具入口按钮，并绑定拖动 + 点按 + 长按固定位置。
+        function ensurePageToolButton(tool, index) {
+            let btn = _pageToolBtns[tool.id];
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.type = 'button';
+                btn.id = 'page-tool-' + tool.id;
+                btn.className = 'bub-btn page-tool hidden';
+                btn.dataset.toolId = tool.id;
+                document.body.appendChild(btn);
+                const key = 'page-tool-' + tool.id;
+                attachShortcutFloat(btn, key, {
+                    onTap: () => { const h = _pageToolHandlers[btn.dataset.toolId]; if (typeof h === 'function') h(); },
+                    onHold: () => showShortcutPinMenu(btn, key)
+                });
+                loadShortcutPos(btn, key);
+                _pageToolBtns[tool.id] = btn;
+            }
+            btn.classList.toggle('tool-slot-1', index === 1);
+            btn.innerHTML = `<i class="fa-solid ${tool.icon}"></i><span>${escapeHtml(tool.label)}</span>`;
+            btn.title = tool.title || tool.label;
+            return btn;
+        }
+        // 刷新本页工具入口：显示当前页有、其余隐藏。
+        function updatePageTools() {
+            const tools = currentPageTools();
+            const keep = new Set();
+            tools.forEach((t, i) => {
+                _pageToolHandlers[t.id] = t.onTap;
+                ensurePageToolButton(t, i).classList.remove('hidden');
+                keep.add(t.id);
+            });
+            Object.keys(_pageToolBtns).forEach(id => {
+                if (!keep.has(id)) _pageToolBtns[id].classList.add('hidden');
+            });
+            if (_floatMenuAnchor && _floatMenuAnchor.classList.contains('hidden')) hideFloatMenu();
         }
 
         // ===== 漂浮入口通用：位置记忆 + 拖动钉位 + 点按 / 长按 =====
@@ -5947,11 +6005,11 @@
             btn.style.transform = 'none';
             btn.classList.add('pos-free');
         }
-        // 两个漂浮入口的位置还原（「选择页面」入口保留旧调用名以兼容）。
+        // 漂浮入口的位置还原（「选择页面」入口保留旧调用名以兼容）。
         function loadPageShortcutPos() { loadShortcutPos(document.getElementById('page-shortcut'), 'page-shortcut'); }
         function loadAllShortcutPos() {
             loadPageShortcutPos();
-            loadShortcutPos(document.getElementById('page-customize'), 'page-customize');
+            Object.keys(_pageToolBtns).forEach(id => loadShortcutPos(_pageToolBtns[id], 'page-tool-' + id));
         }
         // 入口是否已钉在自定义位置。
         function shortcutPinned(btn) { return !!btn && btn.classList.contains('pos-free'); }
@@ -6046,14 +6104,6 @@
                 onHold: () => showShortcutPinMenu(btn, 'page-shortcut')
             });
         }
-        // 「本页自定义」入口：点一下（或长按）展开本页自定义菜单。
-        function attachPageCustomizeShortcut() {
-            const btn = document.getElementById('page-customize');
-            attachShortcutFloat(btn, 'page-customize', {
-                onTap: () => openPageCustomizeMenu(btn),
-                onHold: () => openPageCustomizeMenu(btn)
-            });
-        }
 
         // ===== 漂浮入口点开的小菜单（跟气泡那样，点一下弹出）=====
         let _floatMenuAnchor = null;
@@ -6102,7 +6152,7 @@
             if (_floatMenuAnchor && _floatMenuAnchor.contains(e.target)) return;
             hideFloatMenu();
         }, true);
-        // 固定 / 取消固定位置的小菜单（「选择页面」与「本页自定义」共用，跟气泡的「固定这颗泡泡」一致）。
+        // 固定 / 取消固定位置的小菜单（「选择页面」与各本页工具入口共用，跟气泡的「固定这颗泡泡」一致）。
         function showShortcutPinMenu(btn, name) {
             if (!btn) return;
             const pinned = shortcutPinned(btn);
@@ -6110,26 +6160,6 @@
                 { icon: 'fa-thumbtack', label: pinned ? '已固定这个位置（点此取消）' : '固定这个位置', active: pinned,
                   onClick: () => (pinned ? unpinShortcut(btn, name) : pinShortcut(btn, name)) }
             ]);
-        }
-        // 「本页自定义」菜单：菜单自定义（选模块 / 排顺序）+ 提醒自定义 + 固定这个位置。
-        function openPageCustomizeMenu(btn) {
-            const page = currentPage();
-            if (!page) return;
-            const pinned = shortcutPinned(btn);
-            showFloatMenu(btn, [
-                { icon: 'fa-table-columns', label: '菜单自定义（选模块 / 排顺序）', onClick: () => openPageCustomize('modules') },
-                { icon: 'fa-list-ul', label: '提醒自定义（加 / 改 / 排提醒）', onClick: () => openPageCustomize('reminders') },
-                { icon: 'fa-thumbtack', label: pinned ? '已固定这个位置（点此取消）' : '固定这个位置', active: pinned,
-                  onClick: () => (pinned ? unpinShortcut(btn, 'page-customize') : pinShortcut(btn, 'page-customize')) }
-            ]);
-        }
-        // 打开本页自定义：复用页面编辑弹窗，并滚动 / 定位到对应编辑区（菜单自定义 = 工作模块区，提醒自定义 = 提醒区）。
-        function openPageCustomize(which) {
-            const page = currentPage();
-            if (!page) return;
-            openPageEditModal(page.id);
-            const target = document.getElementById(which === 'reminders' ? 'page-edit-work-reminders' : 'page-edit-work-modules-wrap');
-            if (target) setTimeout(() => { try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { target.scrollIntoView(); } }, 80);
         }
 
         // 进入引导：列出可进入的页面，供访客自行选择要报名联赛的页面并进入。
@@ -6317,11 +6347,8 @@
             };
             const pageOrder = layoutOrder(PAGE_MODULE_DEFS.map(m => m.id), layoutLoad('page-modules'));
             const modulesHtml = pageOrder.map(id => (pageModules[id] ? pageModules[id]() : '')).join('');
-            // 顶部「调整页面位置」入口：把常用模块往上放、不重要的往下放。
-            const orderBar = `<div class="flex justify-end">
-                <button onclick="openLayoutModal('page')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="自定义本页各模块的上下位置（把常用的往上放、不重要的往下放）"><i class="fa-solid fa-arrows-up-down"></i> 调整页面位置</button>
-            </div>`;
-            wrap.innerHTML = `${orderBar}${modulesHtml}`;
+            // 「调整页面位置」已改为漂浮入口（.page-tool，由 updatePageTools 在各页面通用展示）。
+            wrap.innerHTML = modulesHtml;
             renderClanList(document.getElementById('page-clans-container'), page.clans || [], {
                 pageId: page.id, manage: !!page.canManageClans, filter: pageFilters[page.id] || 'all'
             });
@@ -7685,13 +7712,8 @@
         function renderWorklogPage(page) {
             const picked = pageWorkModules(page);
             const order = picked.length ? picked : layoutOrder(WORKLOG_MODULE_DEFS.map(m => m.id), layoutLoad('worklog-modules'));
-            const bodyHtml = renderWorklogModules(page, order);
-            // 顶部「调整模块顺序 / 提醒条目」入口：模块可整体调位，提醒小卡片可在区内排序或改挂到别区。
-            const orderBar = `<div class="flex justify-end gap-2">
-                <button onclick="openLayoutModal('worklog')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="自定义各模块的上下位置（例如把「储蓄」调到「录入表单」上面，把「其它注意事项」往下放）"><i class="fa-solid fa-arrows-up-down"></i> 调整模块顺序</button>
-                <button onclick="openLayoutModal('worklog-tips')" class="text-[11px] bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5" title="调整每条提醒小卡片的上下位置，或把它改挂到别的提醒区（例如把「其它注意事项」的内容挪到「今日重点提醒」）"><i class="fa-solid fa-list-ul"></i> 调整提醒条目</button>
-            </div>`;
-            return `${orderBar}${bodyHtml}`;
+            // 「调整模块顺序 / 调整提醒条目」已改为漂浮入口（.page-tool，由 updatePageTools 在各页面通用展示）。
+            return renderWorklogModules(page, order);
         }
 
         // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。
@@ -9095,13 +9117,11 @@
         }
 
         window.onload = async function() {
-            markPortalBaseline();   // 先把当前历史记录标记为引导页基准，保证返回键始终有一次可退
             initTheme();
             loadBubblePref();   // 先按本地已存令牌恢复泡泡固定 / 自动漂偏好
             syncMenuDock();     // 立即应用入口形态（默认右侧固定「菜单」标签）
             attachPageShortcutDrag();      // 「选择页面」入口：绑定拖动 + 点按
-            attachPageCustomizeShortcut(); // 「本页自定义」入口：绑定拖动 + 点按
-            loadAllShortcutPos();          // 恢复两个入口上次拖到的位置
+            loadAllShortcutPos();          // 恢复各漂浮入口上次拖到的位置
             renderSystemMeta();
             renderClock();
             renderManagerPanel();
