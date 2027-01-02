@@ -105,6 +105,29 @@ const WORKLOG_FIELDS = [
   { key: "other", label: "其他花费 (RM)", type: "number" },
   { key: "note", label: "备注", type: "text" }
 ];
+// 工作记录页附带的「财务 / 健康」数据（手动开销、固定开销、储蓄目标、存款债务、大件目标、身体档案、
+// 睡眠、月度目标）。这些数据原先只存在浏览器本机、按设备令牌隔离，换设备 / 清缓存即丢失（例如
+// 「后来补录的油费」）。现改为随页面存在服务端（D1），任何登录同一账号的设备看到同一份，杜绝丢失。
+const WORKLOG_DATA_KINDS = {
+  "expenses": "手动开销",
+  "fixed": "每月固定开销",
+  "savings-goal": "储蓄目标",
+  "finance": "之前存款 / 债务",
+  "purchases": "大件购买目标",
+  "body": "身体档案",
+  "sleep": "睡眠记录",
+  "target": "月度目标"
+};
+// 各数组类数据的条数上限（与前端保持一致），并限制单个 kind 序列化后的体积。
+const WORKLOG_DATA_LIMITS = { expenses: 3000, fixed: 500, purchases: 500, sleep: 1000 };
+function sanitizeWorklogData(kind, value) {
+  let v = value == null ? null : value;
+  if (Array.isArray(v) && WORKLOG_DATA_LIMITS[kind]) v = v.slice(-WORKLOG_DATA_LIMITS[kind]);
+  let serialized;
+  try { serialized = JSON.stringify(v); } catch (error) { return null; }
+  if (serialized == null || serialized.length > 200000) return null;
+  return serialized;
+}
 // 欠钱记录：另一个保留 id 的内置自定义页面，用于记「谁欠我多少钱」与「谁的钱放在我这里」。
 // 复用自定义页面的全部能力（公开 / 隐藏 / 页面密码 / 管理者分配），字段固定，由 /api/debtlog/ensure 一键创建。
 const DEBTLOG_PAGE_ID = "debtlog";
@@ -423,6 +446,8 @@ const SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS custom_pages (id TEXT PRIMARY KEY, sort INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'public', content TEXT NOT NULL DEFAULT '', form_enabled INTEGER NOT NULL DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]', submit_access TEXT NOT NULL DEFAULT 'public', page_password_enabled INTEGER NOT NULL DEFAULT 0, page_password_hash TEXT NOT NULL DEFAULT '', rank_options TEXT NOT NULL DEFAULT '[]', th_options TEXT NOT NULL DEFAULT '[]', font_family TEXT NOT NULL DEFAULT '', font_scale TEXT NOT NULL DEFAULT '', texts TEXT NOT NULL DEFAULT '{}', timezone TEXT NOT NULL DEFAULT '', modules TEXT NOT NULL DEFAULT '{}', worklayout TEXT NOT NULL DEFAULT '{}', takeover INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS page_items (id TEXT PRIMARY KEY, page_id TEXT NOT NULL, data TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_page_items_page ON page_items(page_id, created_at)",
+  // 工作记录附带数据（0022）：手动开销 / 固定开销 / 储蓄目标 / 存款债务等，按页面存服务端，跨设备可见。
+  "CREATE TABLE IF NOT EXISTS worklog_data (page_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(page_id, kind))",
   // 管理者：由管理员创建、可登入，但权限受限于被分配的页面与操作。
   // disabled=1 表示已被管理员封禁：无法登入，已有会话也会立即失效。
   "CREATE TABLE IF NOT EXISTS managers (id TEXT PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL, password_enc TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '[]', page_ids TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
@@ -2139,6 +2164,11 @@ function safeParseObject(raw) {
     return {};
   }
 }
+// 通用安全解析：保留数组 / 数字 / 字符串 / 对象等原始类型（用于工作记录附带数据）。失败回落 null。
+function safeParseJson(raw) {
+  try { return JSON.parse(raw == null ? "null" : raw); }
+  catch { return null; }
+}
 
 // 读取已存字段定义（含内部 key），异常一律回落为空数组。
 function parsePageFields(raw) {
@@ -2761,6 +2791,20 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
     if (!byPage.has(row.page_id)) byPage.set(row.page_id, []);
     byPage.get(row.page_id).push(row);
   }
+  // 工作记录附带数据（手动开销 / 固定开销 / 储蓄目标 / 存款债务等）：按页面返回，跨设备共用同一份。
+  let worklogRows = [];
+  if (visible.length) {
+    try {
+      worklogRows = await all(db, "SELECT * FROM worklog_data");
+    } catch (error) {
+      worklogRows = []; // 迁移未执行时优雅降级（前端回落本机旧数据）
+    }
+  }
+  const worklogByPage = new Map();
+  for (const row of worklogRows) {
+    if (!worklogByPage.has(row.page_id)) worklogByPage.set(row.page_id, {});
+    worklogByPage.get(row.page_id)[row.kind] = safeParseJson(row.data);
+  }
   // 每个自定义页面各自一份部落与报名（主页面部落 page_id = 'main'，不在此返回）。
   let clanRows = [];
   let entryRows = [];
@@ -2873,6 +2917,8 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       canManageClans: canManageItems,
       canViewOwners,
       items,
+      // 工作记录附带数据（财务 / 健康）：锁定页不返回，避免泄露。
+      worklogData: locked ? {} : (worklogByPage.get(page.id) || {}),
       clans: pageClans
     };
   });
@@ -3847,6 +3893,55 @@ async function handle(request, env) {
     return json({ ok: true, items, updatedAt: Date.now() });
   }
 
+  // 工作记录附带数据（手动开销 / 固定开销 / 储蓄目标 / 存款债务 / 大件目标 / 身体档案 / 睡眠 / 月度目标）。
+  // 数据按页面存服务端，跨设备共用同一份（解决「后来补录的数据只在本机、换设备就丢」的问题）。
+  // 每次写入都会写入审计日志（谁、何时、增 / 改 / 删了什么），满足「全部改动都要留痕」。
+  const pageWorklogMatch = /^\/api\/pages\/([^/]+)\/worklog$/.exec(path);
+  if (pageWorklogMatch) {
+    if (method !== "PUT") return json({ error: "method" }, 405);
+    const pageId = decodePathPart(pageWorklogMatch[1]);
+    const page = await first(db, "SELECT * FROM custom_pages WHERE id = ?", pageId);
+    if (!page) return json({ error: "页面不存在" }, 404);
+    const admin = !!(await adminToken(request, db));
+    const manager = admin ? null : await managerSession(request, db);
+    const assigned = !!manager && managerHasPage(manager, pageId);
+    const device = await validDeviceToken(db, request);
+    if (!admin && !assigned && !(page.access === "public" && device)) {
+      return json({ error: "没有操作权限" }, 403);
+    }
+    const actor = admin
+      ? { name: "管理员", token: ADMIN_LOG_TOKEN }
+      : assigned
+        ? { name: manager.tag || "管理者", token: manager.tag || manager.id }
+        : { name: "访客", token: device || "未知签名" };
+    const body = await readJson(request);
+    const kind = String(body.kind || "");
+    if (!Object.prototype.hasOwnProperty.call(WORKLOG_DATA_KINDS, kind)) {
+      return json({ error: "未知的数据类型" }, 400);
+    }
+    const serialized = sanitizeWorklogData(kind, body.value);
+    if (serialized == null) return json({ error: "数据过大或格式不正确" }, 400);
+    const actionLabels = { add: "新增", remove: "删除", update: "修改", migrate: "迁移本机旧数据", set: "保存" };
+    const actionLabel = actionLabels[String(body.action)] || "保存";
+    const note = String(body.note || "").slice(0, 80);
+    const detail = `${actionLabel}${WORKLOG_DATA_KINDS[kind]}${note ? `：${note}` : ""}`;
+    await batch(db, [
+      stmt(
+        db,
+        "INSERT INTO worklog_data(page_id, kind, data, updated_at) VALUES(?, ?, ?, ?) " +
+          "ON CONFLICT(page_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        pageId, kind, serialized, Date.now()
+      ),
+      stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'WORKLOG', ?, ?, ?, ?)",
+        Date.now(), `页面：${page.title}`, detail, actor.name, actor.token
+      ),
+      revStatement(db)
+    ]);
+    return json({ ok: true });
+  }
+
   // 页面内数据填报（报名 / 填报表 / 记录游玩状态等）。
   const pageItemsMatch = /^\/api\/pages\/([^/]+)\/items(?:\/([^/]+))?$/.exec(path);
   if (pageItemsMatch) {
@@ -3860,6 +3955,17 @@ async function handle(request, env) {
     const assigned = !!manager && managerHasPage(manager, pageId);
     const managerCanSubmit = assigned && managerPerms.includes("submit");
     const managerCanManage = assigned && managerPerms.includes("manage_items");
+    // 操作者身份（用于审计留痕）：管理员 > 该页管理者 > 持有效设备令牌的访客。
+    const itemDevice = await validDeviceToken(db, request);
+    const itemActor = admin
+      ? { name: "管理员", token: ADMIN_LOG_TOKEN }
+      : assigned
+        ? { name: manager.tag || "管理者", token: manager.tag || manager.id }
+        : { name: "访客", token: itemDevice || "未知签名" };
+    // 从记录内容里取前几个非空字段做摘要，便于审计日志看得懂「改了哪条」。
+    const summarizeItem = (obj) => Object.values(obj || {})
+      .map(v => String(v == null ? "" : v).trim())
+      .filter(Boolean).slice(0, 3).join(' / ').slice(0, 60);
 
     if (method === "POST" && !itemId) {
       if (page.access === "admin" && !admin && !assigned) return json({ error: "没有操作权限" }, 403);
@@ -3888,6 +3994,7 @@ async function handle(request, env) {
       const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks, thOptions);
       if (!hasAnyFieldValue(data)) return json({ error: "请至少填写一项内容" }, 400);
       const id = `pi_${randomHex(8)}`;
+      const summary = summarizeItem(data);
       const statements = [
         stmt(
           db,
@@ -3896,13 +4003,14 @@ async function handle(request, env) {
         ),
         revStatement(db)
       ];
-      if (managerCanSubmit) {
-        statements.splice(1, 0, stmt(
-          db,
-          "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'ADD', ?, ?, '管理者', ?)",
-          Date.now(), `页面：${page.title}`, `代他人报名新增一条记录`, manager.tag || manager.id
-        ));
-      }
+      // 全部来源（管理员 / 管理者 / 访客）的新增都写入审计日志，做到「全部改动都留痕」。
+      statements.splice(1, 0, stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'ADD', ?, ?, ?, ?)",
+        Date.now(), `页面：${page.title}`,
+        `${managerCanSubmit ? "代他人报名新增记录" : "新增填报记录"}${summary ? "：" + summary : ""}`,
+        itemActor.name, itemActor.token
+      ));
       await batch(db, statements);
       return json({ ok: true, id });
     }
@@ -3913,17 +4021,19 @@ async function handle(request, env) {
       const candidate = deviceToken(request);
       const mine = !!candidate && item.owner_token === candidate && !!(await validDeviceToken(db, request));
       if (!admin && !managerCanManage && !mine) return json({ error: "无权删除该数据" }, 403);
+      const removedSummary = summarizeItem(safeParseObject(item.data));
       const statements = [
         stmt(db, "DELETE FROM page_items WHERE id = ? AND page_id = ?", itemId, pageId),
         revStatement(db)
       ];
-      if (managerCanManage) {
-        statements.splice(1, 0, stmt(
-          db,
-          "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'REMOVE', ?, ?, '管理者', ?)",
-          Date.now(), `页面：${page.title}`, `删除了一条填报记录`, manager.tag || manager.id
-        ));
-      }
+      // 全部来源的删除都写入审计日志（含被删记录的内容摘要），删除痕迹永久保留。
+      statements.splice(1, 0, stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'REMOVE', ?, ?, ?, ?)",
+        Date.now(), `页面：${page.title}`,
+        `删除填报记录${removedSummary ? "：" + removedSummary : ""}`,
+        itemActor.name, itemActor.token
+      ));
       await batch(db, statements);
       return json({ ok: true });
     }
@@ -3939,17 +4049,19 @@ async function handle(request, env) {
       const thOptions = parseThOptions(page.th_options);
       const data = sanitizePageItemData(fields, body.data != null ? body.data : body, ranks, thOptions);
       if (!hasAnyFieldValue(data)) return json({ error: "请至少填写一项内容" }, 400);
+      const editedSummary = summarizeItem(data);
       const statements = [
         stmt(db, "UPDATE page_items SET data = ? WHERE id = ? AND page_id = ?", JSON.stringify(data), itemId, pageId),
         revStatement(db)
       ];
-      if (managerCanManage) {
-        statements.splice(1, 0, stmt(
-          db,
-          "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, '管理者', ?)",
-          Date.now(), `页面：${page.title}`, `修改了一条填报记录`, manager.tag || manager.id
-        ));
-      }
+      // 全部来源的修改都写入审计日志（含修改后的内容摘要）。
+      statements.splice(1, 0, stmt(
+        db,
+        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
+        Date.now(), `页面：${page.title}`,
+        `修改填报记录${editedSummary ? "：" + editedSummary : ""}`,
+        itemActor.name, itemActor.token
+      ));
       await batch(db, statements);
       return json({ ok: true });
     }

@@ -2106,6 +2106,8 @@
                     if (!(pdata && pdata.unchanged)) {
                         customPages = Array.isArray(pdata.pages) ? pdata.pages : [];
                         pagesRev = pdata.rev;
+                        // 工作记录页的财务 / 健康数据随页面同来：注入本地缓存并尝试一次旧数据迁移上云。
+                        applyWorklogData(customPages);
                         changed = true;
                     }
                 } catch (pageErr) {
@@ -2739,8 +2741,9 @@
                     u.historyNames.add(s.text);
                 });
             });
-            // 从审计日志补充历史曾用名
+            // 从审计日志补充历史曾用名（工作记录数据类日志不含报名姓名，跳过）。
             logsData.forEach(log => {
+                if (log.type === 'WORKLOG') return;
                 if (log.token && map[log.token]) {
                     const m = /：(.+)$/.exec(log.details || '');
                     if (m) map[log.token].historyNames.add(m[1]);
@@ -5864,6 +5867,7 @@
         function computeLegacyRecords() {
             const map = {};
             logsData.forEach(log => {
+                if (log.type === 'WORKLOG') return; // 工作记录数据类日志不参与「迁移前设备码」统计
                 const tok = log.token;
                 if (!tok || !/^#U-/i.test(tok)) return; // 只统计真实设备码，跳过管理员会话令牌
                 if (!map[tok]) map[tok] = { token: tok, names: new Set(), count: 0, lastTime: '' };
@@ -6018,6 +6022,7 @@
                     let badgeText = '添加报名';
                     if (log.type === 'REMOVE') { badgeClass = 'bg-rose-500/20 text-rose-300 border-rose-500/40'; badgeText = '移除/退赛'; }
                     else if (log.type === 'EDIT') { badgeClass = 'bg-amber-500/20 text-amber-300 border-amber-500/40'; badgeText = '修改信息'; }
+                    else if (log.type === 'WORKLOG') { badgeClass = 'bg-sky-500/20 text-sky-300 border-sky-500/40'; badgeText = '工作记录数据'; }
                     return `
                         <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 text-xs space-y-1">
                             <div class="flex justify-between items-center text-slate-400">
@@ -6875,32 +6880,86 @@
             const hh = Math.floor(total / 60), mm = total % 60;
             return hh + ' 小时' + (mm ? ' ' + mm + ' 分' : '');
         }
-        // 月度目标（本机记忆，默认 RM1,700）。
-        function worklogTargetKey() { return 'coc-worklog-target:' + (deviceToken || 'guest'); }
+        // 月度目标（默认 RM1,700）。与下方财务 / 健康数据一样，改为存服务端、跨设备同步。
         function loadWorklogTarget() {
-            try {
-                const v = parseFloat(localStorage.getItem(worklogTargetKey()));
-                return isFinite(v) && v > 0 ? v : 1700;
-            } catch (e) { return 1700; }
+            const v = worklogNum(worklogLoadJson('target', 1700));
+            return v > 0 ? v : 1700;
         }
-        function saveWorklogTarget(v) { try { localStorage.setItem(worklogTargetKey(), String(v)); } catch (e) { /* 隐私模式忽略 */ } }
         function worklogSetMonth(v) { worklogMonth = v || ''; renderCustomPage(); }
-        function worklogSetTarget(v) { const n = worklogNum(v); if (n > 0) saveWorklogTarget(n); renderCustomPage(); }
+        function worklogSetTarget(v) { const n = worklogNum(v); if (n > 0) worklogCommit('target', n, 'set', 'RM' + n); renderCustomPage(); }
 
-        // ===== 工作记录 · 储蓄 / 开销 / 睡眠 / 健康档案（本机记忆，按设备令牌隔离；与「月度目标」同策略）=====
+        // ===== 工作记录 · 储蓄 / 开销 / 睡眠 / 健康档案 =====
         // 收入与油费等由「工作记录」自动派生归类，这些手动模块只补工作记录里没有的部分。
+        // 这些数据原先只存本机、按设备令牌隔离，换设备 / 清缓存即丢失（例如「后来补录的油费」）。
+        // 现改为**存服务端**（随「工作记录」页），任何设备看到同一份，且每次改动都写入审计日志。
         const WORKLOG_EXPENSE_CATS = ['餐饮', '房租 / 水电', '通讯 / 网络', '交通', '日常购物', '医疗', '娱乐', '还款', '家用 / 孝敬', '其他'];
+        // 数据类型标签（与后端 WORKLOG_DATA_KINDS 对应，用于审计摘要显示）。
+        const WORKLOG_DATA_KINDS = {
+            'expenses': '手动开销', 'fixed': '每月固定开销', 'savings-goal': '储蓄目标',
+            'finance': '之前存款 / 债务', 'purchases': '大件购买目标', 'body': '身体档案',
+            'sleep': '睡眠记录', 'target': '月度目标'
+        };
+        // 本机旧数据的键（仅用于一次性把历史数据迁移上云；迁移完成后即以服务端为准）。
         function worklogStoreKey(kind) { return 'coc-worklog-' + kind + ':' + (deviceToken || 'guest'); }
-        function worklogLoadJson(kind, fallback) {
+        // 服务端数据的内存缓存 { kind: value }，由 fetchState 从 /api/pages 的 worklogData 注入。
+        const worklogDataCache = {};
+        // 本会话内本地改过 / 迁移过的 kind：此后以本地为准，避免重绘时被尚未刷新的服务端旧值回退。
+        const worklogPushed = new Set();
+        function worklogReadLocal(kind) {
             try {
                 const raw = localStorage.getItem(worklogStoreKey(kind));
-                if (raw == null) return fallback;
-                const v = JSON.parse(raw);
-                return v == null ? fallback : v;
-            } catch (e) { return fallback; }
+                if (raw == null) return undefined;
+                return JSON.parse(raw);
+            } catch (e) { return undefined; }
         }
-        function worklogSaveJson(kind, value) {
+        // 读取：优先内存缓存（= 服务端最新值或本地尚未回传的改动），其次本机旧数据，最后回退默认值。
+        function worklogLoadJson(kind, fallback) {
+            if (worklogDataCache && worklogDataCache[kind] !== undefined) return worklogDataCache[kind];
+            const local = worklogReadLocal(kind);
+            if (local !== undefined) return local;
+            return fallback;
+        }
+        // 写入：更新内存缓存 + 本机镜像 + 异步推送到服务端（携带操作动作与摘要，供审计留痕）。
+        function worklogCommit(kind, value, action, note) {
+            worklogDataCache[kind] = value;
+            worklogPushed.add(kind);
             try { localStorage.setItem(worklogStoreKey(kind), JSON.stringify(value)); } catch (e) { /* 隐私模式忽略 */ }
+            worklogPush(kind, value, action || 'set', note || '');
+        }
+        function worklogSaveJson(kind, value) { worklogCommit(kind, value, 'set', ''); }
+        async function worklogPush(kind, value, action, note) {
+            try {
+                await api('/api/pages/' + encodeURIComponent(WORKLOG_PAGE_ID) + '/worklog', {
+                    method: 'PUT', auth: true, device: true,
+                    body: { kind, value, action: action || 'set', note: note || '' }
+                });
+            } catch (e) {
+                console.warn('工作记录数据同步失败（已保留在本机，稍后会重试）:', e && e.message);
+            }
+        }
+        // 迁移：服务端还没有该 kind、但本机有旧数据时，自动补传一次（一次性，避免历史数据丢失）。
+        function worklogMigrateOnce(server) {
+            Object.keys(WORKLOG_DATA_KINDS).forEach(kind => {
+                if (server && server[kind] !== undefined) return;
+                if (worklogPushed.has(kind)) return;
+                if (worklogDataCache[kind] !== undefined) return;
+                const local = worklogReadLocal(kind);
+                if (local === undefined) return;
+                worklogDataCache[kind] = local;
+                worklogPushed.add(kind);
+                worklogPush(kind, local, 'migrate', '本机历史数据迁移上云');
+            });
+        }
+        // fetchState 拿到最新页面数据后调用：把服务端工作记录数据合并进缓存，并尝试一次旧数据迁移。
+        function applyWorklogData(pages) {
+            const wp = (pages || []).find(p => p && p.id === WORKLOG_PAGE_ID);
+            if (!wp) return;
+            const server = wp.worklogData || {};
+            Object.keys(server).forEach(kind => {
+                if (worklogPushed.has(kind)) return; // 本会话本地改过，以本地为准
+                worklogDataCache[kind] = server[kind];
+            });
+            worklogMigrateOnce(server);
         }
         // 今天的日期键（按显示时区），形如 2027-01-02；以及往前推 N 天。
         function worklogTodayKey() {
@@ -6922,7 +6981,6 @@
             const arr = worklogLoadJson('expenses', []);
             return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
         }
-        function worklogSaveExpenses(arr) { worklogSaveJson('expenses', (arr || []).slice(-3000)); }
         function worklogAddExpense() {
             const amtEl = document.getElementById('wl-exp-amount');
             const amount = worklogNum(amtEl && amtEl.value);
@@ -6931,18 +6989,22 @@
             const catEl = document.getElementById('wl-exp-cat');
             const noteEl = document.getElementById('wl-exp-note');
             const list = worklogLoadExpenses();
-            list.push({
+            const item = {
                 id: 'wx_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
                 date: (dateEl && dateEl.value) || worklogTodayKey(),
                 category: (catEl && catEl.value) || '其他',
                 amount,
                 note: String((noteEl && noteEl.value) || '').slice(0, 100)
-            });
-            worklogSaveExpenses(list);
+            };
+            list.push(item);
+            worklogCommit('expenses', list, 'add', `${item.category} RM${item.amount.toFixed(2)}（${item.date}）`);
             renderCustomPage();
         }
         function worklogDeleteExpense(id) {
-            worklogSaveExpenses(worklogLoadExpenses().filter(e => e.id !== id));
+            const list = worklogLoadExpenses();
+            const target = list.find(e => e.id === id);
+            worklogCommit('expenses', list.filter(e => e.id !== id), 'remove',
+                target ? `${target.category} RM${worklogNum(target.amount).toFixed(2)}` : '');
             renderCustomPage();
         }
         // 工作记录自动派生出的花费条目（油费 / 保养维修 / 其他），无需手动重复录入。
@@ -6985,7 +7047,6 @@
             const arr = worklogLoadJson('fixed', []);
             return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
         }
-        function worklogSaveFixed(arr) { worklogSaveJson('fixed', (arr || []).slice(0, 500)); }
         function worklogAddFixed() {
             const nameEl = document.getElementById('wl-fix-name');
             const amount = worklogNum((document.getElementById('wl-fix-amount') || {}).value);
@@ -6993,12 +7054,16 @@
             if (!name) { alert('请填写固定开销名称（如：保险）'); if (nameEl) nameEl.focus(); return; }
             if (!(amount > 0)) { alert('请输入大于 0 的金额'); return; }
             const list = worklogLoadFixed();
-            list.push({ id: 'fx_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name.slice(0, 30), amount });
-            worklogSaveFixed(list);
+            const item = { id: 'fx_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name.slice(0, 30), amount };
+            list.push(item);
+            worklogCommit('fixed', list, 'add', `${item.name} RM${item.amount.toFixed(2)}/月`);
             renderCustomPage();
         }
         function worklogDeleteFixed(id) {
-            worklogSaveFixed(worklogLoadFixed().filter(e => e.id !== id));
+            const list = worklogLoadFixed();
+            const target = list.find(e => e.id === id);
+            worklogCommit('fixed', list.filter(e => e.id !== id), 'remove',
+                target ? `${target.name} RM${worklogNum(target.amount).toFixed(2)}/月` : '');
             renderCustomPage();
         }
         // 统计记录里出现过的月份数（用于把「每月固定开销」累计到「全部」区间）。
@@ -7015,11 +7080,11 @@
         }
         function worklogSetSavingsGoal(v) {
             const n = worklogNum(v);
-            if (n > 0) worklogSaveJson('savings-goal', n);
+            if (n > 0) worklogCommit('savings-goal', n, 'set', 'RM' + n);
             renderCustomPage();
         }
 
-        // ---- 之前的储蓄 / 债务（本机记忆）----
+        // ---- 之前的储蓄 / 债务 ----
         function worklogLoadFinance() {
             const f = worklogLoadJson('finance', {});
             return (f && typeof f === 'object') ? f : {};
@@ -7027,7 +7092,8 @@
         function worklogSetFinance() {
             const prior = worklogNum((document.getElementById('wl-fin-prior') || {}).value);
             const debt = worklogNum((document.getElementById('wl-fin-debt') || {}).value);
-            worklogSaveJson('finance', { prior, debt, updatedAt: Date.now() });
+            worklogCommit('finance', { prior, debt, updatedAt: Date.now() }, 'set',
+                `存款 RM${prior.toFixed(2)} / 债务 RM${debt.toFixed(2)}`);
             renderCustomPage();
         }
 
@@ -7036,7 +7102,6 @@
             const arr = worklogLoadJson('purchases', []);
             return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
         }
-        function worklogSavePurchases(arr) { worklogSaveJson('purchases', (arr || []).slice(-500)); }
         function worklogAddPurchase() {
             const nameEl = document.getElementById('wl-buy-name');
             const targetEl = document.getElementById('wl-buy-target');
@@ -7047,24 +7112,27 @@
             if (!name) { alert('请输入要买的东西（例如：电脑 / 摩托车）'); if (nameEl) nameEl.focus(); return; }
             if (!(target > 0)) { alert('请输入大于 0 的目标金额'); if (targetEl) targetEl.focus(); return; }
             const list = worklogLoadPurchases();
-            list.push({
+            const item = {
                 id: 'wp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
                 name: name.slice(0, 30),
                 target,
                 saved: Math.max(0, worklogNum(savedEl && savedEl.value)),
                 note: String((noteEl && noteEl.value) || '').slice(0, 100)
-            });
-            worklogSavePurchases(list);
+            };
+            list.push(item);
+            worklogCommit('purchases', list, 'add', `${item.name} 目标 RM${item.target.toFixed(2)}`);
             renderCustomPage();
         }
         function worklogDeletePurchase(id) {
-            worklogSavePurchases(worklogLoadPurchases().filter(e => e.id !== id));
+            const list = worklogLoadPurchases();
+            const target = list.find(e => e.id === id);
+            worklogCommit('purchases', list.filter(e => e.id !== id), 'remove', target ? target.name : '');
             renderCustomPage();
         }
         function worklogSetPurchaseSaved(id, value) {
             const list = worklogLoadPurchases();
             const it = list.find(e => e.id === id);
-            if (it) { it.saved = Math.max(0, worklogNum(value)); worklogSavePurchases(list); }
+            if (it) { it.saved = Math.max(0, worklogNum(value)); worklogCommit('purchases', list, 'update', `${it.name} 已存 RM${it.saved.toFixed(2)}`); }
             renderCustomPage();
         }
         // 近 90 天日均净储蓄 → 月均净储蓄（收入 − 工作花费 − 手动开销），用于估算大件目标达成时间。
@@ -7090,7 +7158,7 @@
         function worklogSetBody() {
             const h = worklogNum((document.getElementById('wl-body-h') || {}).value);
             const w = worklogNum((document.getElementById('wl-body-w') || {}).value);
-            worklogSaveJson('body', { height: h, weight: w, updatedAt: Date.now() });
+            worklogCommit('body', { height: h, weight: w, updatedAt: Date.now() }, 'set', `身高 ${h}cm / 体重 ${w}kg`);
             renderCustomPage();
         }
         function worklogBmi(heightCm, weightKg) {
@@ -7110,7 +7178,6 @@
             const arr = worklogLoadJson('sleep', []);
             return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
         }
-        function worklogSaveSleep(arr) { worklogSaveJson('sleep', (arr || []).slice(-1000)); }
         // 入睡 → 起床 时长（小时）；跨零点自动 +24h。
         function worklogSleepHours(entry) {
             const s = worklogToMin(entry.sleep), w = worklogToMin(entry.wake);
@@ -7128,18 +7195,21 @@
                 alert('请填写入睡与起床时间（HH:MM）'); return;
             }
             const list = worklogLoadSleep();
-            list.push({
+            const item = {
                 id: 'ws_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
                 date: (dateEl && dateEl.value) || worklogTodayKey(),
                 sleep: sleepEl.value,
                 wake: wakeEl.value,
                 note: String((noteEl && noteEl.value) || '').slice(0, 100)
-            });
-            worklogSaveSleep(list);
+            };
+            list.push(item);
+            worklogCommit('sleep', list, 'add', `${item.date} ${item.sleep}→${item.wake}`);
             renderCustomPage();
         }
         function worklogDeleteSleep(id) {
-            worklogSaveSleep(worklogLoadSleep().filter(e => e.id !== id));
+            const list = worklogLoadSleep();
+            const target = list.find(e => e.id === id);
+            worklogCommit('sleep', list.filter(e => e.id !== id), 'remove', target ? String(target.date || '') : '');
             renderCustomPage();
         }
         function worklogSleepStats() {
@@ -8600,39 +8670,55 @@
         // ===== 通用自定义模块（Custom Blocks）引擎 =====
         // 每页可挂若干「功能模块」：清单 / 计数器 / 表单 / 文本 / 链接 / 表格。
         // 数据按后端契约存于 page.blocks（自定义页）或 systemMeta.mainBlocks（主界面）。
+        // 空白模块类型：group 用于「添加模块」里按用途归类展示（见 groupBlockItems）。
         const PAGE_BLOCK_TYPES = [
-            { id: 'todo',    label: '清单 / 待办',       icon: 'fa-list-check' },
-            { id: 'counter', label: '计数器 / 累计金额', icon: 'fa-calculator' },
-            { id: 'form',    label: '自定义表单',        icon: 'fa-rectangle-list' },
-            { id: 'notes',   label: '文本 / 说明',       icon: 'fa-note-sticky' },
-            { id: 'rich',    label: '富文本 / 图文',     icon: 'fa-align-left' },
-            { id: 'links',   label: '链接 / 按钮',       icon: 'fa-link' },
-            { id: 'table',   label: '数据表格',          icon: 'fa-table' },
-            { id: 'progress',label: '进度条 / 目标',     icon: 'fa-bars-progress' },
-            { id: 'gallery', label: '图集 / 相册',       icon: 'fa-images' },
-            { id: 'stats',   label: '数据看板',          icon: 'fa-chart-simple' }
+            { id: 'todo',    label: '清单 / 待办',       icon: 'fa-list-check',       group: 'record' },
+            { id: 'counter', label: '计数器 / 累计金额', icon: 'fa-calculator',       group: 'record' },
+            { id: 'table',   label: '数据表格',          icon: 'fa-table',            group: 'record' },
+            { id: 'form',    label: '自定义表单',        icon: 'fa-rectangle-list',   group: 'collect' },
+            { id: 'notes',   label: '文本 / 说明',       icon: 'fa-note-sticky',      group: 'content' },
+            { id: 'rich',    label: '富文本 / 图文',     icon: 'fa-align-left',       group: 'content' },
+            { id: 'links',   label: '链接 / 按钮',       icon: 'fa-link',             group: 'content' },
+            { id: 'gallery', label: '图集 / 相册',       icon: 'fa-images',           group: 'content' },
+            { id: 'progress',label: '进度条 / 目标',     icon: 'fa-bars-progress',    group: 'data' },
+            { id: 'stats',   label: '数据看板',          icon: 'fa-chart-simple',     group: 'data' }
         ];
         const PAGE_BLOCK_MAX = 40;
-        // 模块模板库：一键插入常用的成品模块（点一下即加入本页）。
+        // 模块模板库：一键插入常用的成品模块（点一下即加入本页）。group 用于在模板库里按用途归类展示。
         const BLOCK_TEMPLATES = [
-            { id: 'todo-basic', label: '待办清单', icon: 'fa-list-check', build: () => ({ type: 'todo', title: '待办清单', config: { items: [] } }) },
-            { id: 'checkin', label: '每日打卡', icon: 'fa-calendar-check', build: () => ({ type: 'todo', title: '每日打卡', config: { items: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map(t => ({ id: newRowId(), text: t, done: false })) } }) },
-            { id: 'ledger', label: '记账本', icon: 'fa-calculator', build: () => ({ type: 'counter', title: '记账本', config: { unit: '元', value: 0, note: '' } }) },
-            { id: 'goal', label: '目标进度', icon: 'fa-bars-progress', build: () => ({ type: 'progress', title: '目标进度', config: { items: [{ id: newRowId(), label: '目标', value: 0, max: 100 }] } }) },
-            { id: 'linklist', label: '链接合集', icon: 'fa-link', build: () => ({ type: 'links', title: '常用链接', config: { items: [] } }) },
-            { id: 'contact', label: '信息登记表', icon: 'fa-rectangle-list', build: () => ({ type: 'form', title: '信息登记表', config: { fields: [{ key: 'name', label: '姓名', type: 'text' }, { key: 'contact', label: '联系方式', type: 'text' }, { key: 'note', label: '备注', type: 'text' }], records: [] } }) },
-            { id: 'inventory', label: '库存表', icon: 'fa-table', build: () => ({ type: 'table', title: '库存表', config: { columns: [{ key: 'name', label: '名称' }, { key: 'qty', label: '数量' }], rows: [] } }) },
-            { id: 'stats-board', label: '数据看板', icon: 'fa-chart-simple', build: () => ({ type: 'stats', title: '数据看板', config: { items: [{ id: newRowId(), label: '指标一', value: '0' }, { id: newRowId(), label: '指标二', value: '0' }] } }) },
-            { id: 'album', label: '图集', icon: 'fa-images', build: () => ({ type: 'gallery', title: '图集', config: { items: [] } }) },
-            { id: 'guide', label: '图文说明', icon: 'fa-align-left', build: () => ({ type: 'rich', title: '图文说明', config: { text: '# 标题\n- 要点一\n- 要点二\n\n正文，可放链接：https://' } }) },
-            { id: 'shopping', label: '购物清单', icon: 'fa-cart-shopping', build: () => ({ type: 'todo', title: '购物清单', config: { items: [{ id: newRowId(), text: '牛奶', done: false }, { id: newRowId(), text: '鸡蛋', done: false }] } }) },
-            { id: 'weekly', label: '每周计划', icon: 'fa-calendar-week', build: () => ({ type: 'todo', title: '每周计划', config: { items: ['周一', '周二', '周三', '周四', '周五', '周末'].map(t => ({ id: newRowId(), text: t, done: false })) } }) },
-            { id: 'budget', label: '收支流水', icon: 'fa-file-invoice-dollar', build: () => ({ type: 'table', title: '收支流水', config: { columns: [{ key: 'date', label: '日期' }, { key: 'item', label: '项目' }, { key: 'amount', label: '金额' }], rows: [] } }) },
-            { id: 'contacts', label: '通讯录', icon: 'fa-address-book', build: () => ({ type: 'table', title: '通讯录', config: { columns: [{ key: 'name', label: '姓名' }, { key: 'phone', label: '电话' }, { key: 'note', label: '备注' }], rows: [] } }) },
-            { id: 'signup', label: '报名登记', icon: 'fa-clipboard-user', build: () => ({ type: 'form', title: '报名登记', config: { fields: [{ key: 'name', label: '姓名', type: 'text' }, { key: 'contact', label: '联系方式', type: 'text' }, { key: 'count', label: '人数', type: 'number' }, { key: 'note', label: '备注', type: 'text' }], records: [] } }) },
-            { id: 'study', label: '学习计划', icon: 'fa-book-open-reader', build: () => ({ type: 'progress', title: '学习计划', config: { items: [{ id: newRowId(), label: '第一章', value: 0, max: 100 }, { id: newRowId(), label: '第二章', value: 0, max: 100 }] } }) },
-            { id: 'metrics2', label: '数据对比', icon: 'fa-chart-column', build: () => ({ type: 'stats', title: '数据对比', config: { items: [{ id: newRowId(), label: '本月', value: '0' }, { id: newRowId(), label: '上月', value: '0' }, { id: newRowId(), label: '同比', value: '0' }] } }) }
+            { id: 'todo-basic', label: '待办清单', icon: 'fa-list-check', group: 'record', build: () => ({ type: 'todo', title: '待办清单', config: { items: [] } }) },
+            { id: 'checkin', label: '每日打卡', icon: 'fa-calendar-check', group: 'record', build: () => ({ type: 'todo', title: '每日打卡', config: { items: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map(t => ({ id: newRowId(), text: t, done: false })) } }) },
+            { id: 'shopping', label: '购物清单', icon: 'fa-cart-shopping', group: 'record', build: () => ({ type: 'todo', title: '购物清单', config: { items: [{ id: newRowId(), text: '牛奶', done: false }, { id: newRowId(), text: '鸡蛋', done: false }] } }) },
+            { id: 'weekly', label: '每周计划', icon: 'fa-calendar-week', group: 'record', build: () => ({ type: 'todo', title: '每周计划', config: { items: ['周一', '周二', '周三', '周四', '周五', '周末'].map(t => ({ id: newRowId(), text: t, done: false })) } }) },
+            { id: 'ledger', label: '记账本', icon: 'fa-calculator', group: 'finance', build: () => ({ type: 'counter', title: '记账本', config: { unit: '元', value: 0, note: '' } }) },
+            { id: 'budget', label: '收支流水', icon: 'fa-file-invoice-dollar', group: 'finance', build: () => ({ type: 'table', title: '收支流水', config: { columns: [{ key: 'date', label: '日期' }, { key: 'item', label: '项目' }, { key: 'amount', label: '金额' }], rows: [] } }) },
+            { id: 'contact', label: '信息登记表', icon: 'fa-rectangle-list', group: 'collect', build: () => ({ type: 'form', title: '信息登记表', config: { fields: [{ key: 'name', label: '姓名', type: 'text' }, { key: 'contact', label: '联系方式', type: 'text' }, { key: 'note', label: '备注', type: 'text' }], records: [] } }) },
+            { id: 'signup', label: '报名登记', icon: 'fa-clipboard-user', group: 'collect', build: () => ({ type: 'form', title: '报名登记', config: { fields: [{ key: 'name', label: '姓名', type: 'text' }, { key: 'contact', label: '联系方式', type: 'text' }, { key: 'count', label: '人数', type: 'number' }, { key: 'note', label: '备注', type: 'text' }], records: [] } }) },
+            { id: 'contacts', label: '通讯录', icon: 'fa-address-book', group: 'collect', build: () => ({ type: 'table', title: '通讯录', config: { columns: [{ key: 'name', label: '姓名' }, { key: 'phone', label: '电话' }, { key: 'note', label: '备注' }], rows: [] } }) },
+            { id: 'goal', label: '目标进度', icon: 'fa-bars-progress', group: 'data', build: () => ({ type: 'progress', title: '目标进度', config: { items: [{ id: newRowId(), label: '目标', value: 0, max: 100 }] } }) },
+            { id: 'study', label: '学习计划', icon: 'fa-book-open-reader', group: 'data', build: () => ({ type: 'progress', title: '学习计划', config: { items: [{ id: newRowId(), label: '第一章', value: 0, max: 100 }, { id: newRowId(), label: '第二章', value: 0, max: 100 }] } }) },
+            { id: 'inventory', label: '库存表', icon: 'fa-table', group: 'data', build: () => ({ type: 'table', title: '库存表', config: { columns: [{ key: 'name', label: '名称' }, { key: 'qty', label: '数量' }], rows: [] } }) },
+            { id: 'stats-board', label: '数据看板', icon: 'fa-chart-simple', group: 'data', build: () => ({ type: 'stats', title: '数据看板', config: { items: [{ id: newRowId(), label: '指标一', value: '0' }, { id: newRowId(), label: '指标二', value: '0' }] } }) },
+            { id: 'metrics2', label: '数据对比', icon: 'fa-chart-column', group: 'data', build: () => ({ type: 'stats', title: '数据对比', config: { items: [{ id: newRowId(), label: '本月', value: '0' }, { id: newRowId(), label: '上月', value: '0' }, { id: newRowId(), label: '同比', value: '0' }] } }) },
+            { id: 'linklist', label: '链接合集', icon: 'fa-link', group: 'content', build: () => ({ type: 'links', title: '常用链接', config: { items: [] } }) },
+            { id: 'album', label: '图集', icon: 'fa-images', group: 'content', build: () => ({ type: 'gallery', title: '图集', config: { items: [] } }) },
+            { id: 'guide', label: '图文说明', icon: 'fa-align-left', group: 'content', build: () => ({ type: 'rich', title: '图文说明', config: { text: '# 标题\n- 要点一\n- 要点二\n\n正文，可放链接：https://' } }) }
         ];
+        // 模块 / 模板分组：把「空白模块」与「模板库」按用途归类，找起来更快、层次更清晰。
+        const BLOCK_GROUP_LABELS = { record: '清单与记录', collect: '表单与收集', finance: '记账与财务', data: '进度与数据', content: '图文与链接', other: '其他' };
+        const BLOCK_GROUP_ORDER = ['record', 'collect', 'finance', 'data', 'content'];
+        // 按 group 归类渲染：返回 [{ group, label, html }]（保持 BLOCK_GROUP_ORDER 顺序，未分组项归「其他」）。
+        function groupBlockItems(items, renderOne) {
+            const buckets = new Map();
+            items.forEach(it => {
+                const g = BLOCK_GROUP_LABELS[it.group] ? it.group : 'other';
+                if (!buckets.has(g)) buckets.set(g, []);
+                buckets.get(g).push(it);
+            });
+            const ordered = BLOCK_GROUP_ORDER.filter(g => buckets.has(g));
+            if (buckets.has('other')) ordered.push('other');
+            return ordered.map(g => ({ group: g, label: BLOCK_GROUP_LABELS[g] || '其他', html: buckets.get(g).map(renderOne).join('') }));
+        }
         const BLOCK_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
         let _mainBlocks = [];         // 主界面模块的本地缓存（与 systemMeta.mainBlocks 同步）
         let blockEditPageId = null;   // 当前编辑弹窗归属的页面 id（'main' 或自定义页 id）
@@ -9184,17 +9270,19 @@
                 </div>`;
             }).join('');
             const empty = blockDraft.length ? '' : '<p class="text-xs text-slate-500">还没有模块，点下方「添加模块」开始。</p>';
-            const typeBtns = PAGE_BLOCK_TYPES.map(t => `<button onclick="blockModalAdd('${t.id}')" class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 px-3 py-2 rounded-lg text-xs"><i class="fa-solid ${t.icon} text-amber-400"></i>${escapeHtml(t.label)}</button>`).join('');
-            const tplBtns = BLOCK_TEMPLATES.map(t => `<button onclick="blockTemplateApply('${t.id}')" class="flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-200 px-3 py-2 rounded-lg text-xs"><i class="fa-solid ${t.icon}"></i>${escapeHtml(t.label)}</button>`).join('');
+            const typeGroups = groupBlockItems(PAGE_BLOCK_TYPES, t => `<button onclick="blockModalAdd('${t.id}')" class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 px-3 py-2 rounded-lg text-xs"><i class="fa-solid ${t.icon} text-amber-400"></i>${escapeHtml(t.label)}</button>`)
+                .map(g => `<div class="mb-2"><div class="text-[10px] font-semibold text-slate-500 mb-1">${escapeHtml(g.label)}</div><div class="flex flex-wrap gap-2">${g.html}</div></div>`).join('');
+            const tplGroups = groupBlockItems(BLOCK_TEMPLATES, t => `<button onclick="blockTemplateApply('${t.id}')" class="flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-200 px-3 py-2 rounded-lg text-xs"><i class="fa-solid ${t.icon}"></i>${escapeHtml(t.label)}</button>`)
+                .map(g => `<div class="mb-2"><div class="text-[10px] font-semibold text-amber-500/70 mb-1">${escapeHtml(g.label)}</div><div class="flex flex-wrap gap-2">${g.html}</div></div>`).join('');
             return `<div class="text-xs text-slate-400">当前共 <strong class="text-amber-400">${blockDraft.length}</strong> / ${PAGE_BLOCK_MAX} 个模块。</div>
                 <div class="space-y-2 mt-2">${rows}${empty}</div>
                 <div class="mt-4 pt-3 border-t border-slate-800">
                     <div class="text-xs font-semibold text-slate-300 mb-2"><i class="fa-solid fa-plus mr-1 text-amber-400"></i>添加模块（空白）</div>
-                    <div class="flex flex-wrap gap-2">${typeBtns}</div>
+                    ${typeGroups}
                 </div>
                 <div class="mt-4 pt-3 border-t border-slate-800">
                     <div class="text-xs font-semibold text-slate-300 mb-2"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-amber-400"></i>模块模板库（一键套用成品）</div>
-                    <div class="flex flex-wrap gap-2">${tplBtns}</div>
+                    ${tplGroups}
                 </div>`;
         }
         // 一键套用模板：把模板生成的模块加入草稿（留在列表视图，可继续调整）。
@@ -9508,8 +9596,10 @@
         function renderPageBuilder() {
             const body = document.getElementById('page-builder-body');
             if (!body) return;
-            const tplBox = BLOCK_TEMPLATES.map(t => `<label class="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 text-amber-200 px-3 py-2 rounded-lg text-xs cursor-pointer"><input type="checkbox" data-tpl value="${t.id}" class="accent-amber-500"><i class="fa-solid ${t.icon}"></i>${escapeHtml(t.label)}</label>`).join('');
-            const typeBox = PAGE_BLOCK_TYPES.map(t => `<label class="flex items-center gap-2 bg-slate-800 border border-slate-600 text-slate-200 px-3 py-2 rounded-lg text-xs cursor-pointer"><input type="checkbox" data-type value="${t.id}" class="accent-amber-500"><i class="fa-solid ${t.icon} text-amber-400"></i>${escapeHtml(t.label)}</label>`).join('');
+            const tplBox = groupBlockItems(BLOCK_TEMPLATES, t => `<label class="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 text-amber-200 px-3 py-2 rounded-lg text-xs cursor-pointer"><input type="checkbox" data-tpl value="${t.id}" class="accent-amber-500"><i class="fa-solid ${t.icon}"></i>${escapeHtml(t.label)}</label>`)
+                .map(g => `<div class="mb-2"><div class="text-[10px] font-semibold text-amber-500/70 mb-1">${escapeHtml(g.label)}</div><div class="flex flex-wrap gap-2">${g.html}</div></div>`).join('');
+            const typeBox = groupBlockItems(PAGE_BLOCK_TYPES, t => `<label class="flex items-center gap-2 bg-slate-800 border border-slate-600 text-slate-200 px-3 py-2 rounded-lg text-xs cursor-pointer"><input type="checkbox" data-type value="${t.id}" class="accent-amber-500"><i class="fa-solid ${t.icon} text-amber-400"></i>${escapeHtml(t.label)}</label>`)
+                .map(g => `<div class="mb-2"><div class="text-[10px] font-semibold text-slate-500 mb-1">${escapeHtml(g.label)}</div><div class="flex flex-wrap gap-2">${g.html}</div></div>`).join('');
             body.innerHTML = `
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <label class="block"><span class="block text-[11px] text-slate-400 mb-1">页面标题</span><input id="pb-title" type="text" maxlength="60" placeholder="例如：我的记账本" class="${PAGE_FORM_INPUT}"></label>

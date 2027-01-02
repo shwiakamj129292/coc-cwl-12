@@ -174,6 +174,16 @@
 
 数据与普通页面一样存云端（`page_items`），跨设备同步；该页默认「仅管理员」，与「工作记录」页一致。
 
+## 工作记录：工时收入 · 每月汇总 · 财务健康
+
+内置一个「工作记录」页（保留 id = `worklog`），用气泡菜单里的「工作记录」一键创建 / 打开，用来记录每天的出发 / 回家时间、当日收入与油费保养等花费，并自动汇总：
+
+- **每日记录**：早班 / 晚班出发与回家时间、当日收入、油费、保养维修、其他花费、备注；每一条都是普通页面记录，存云端 `page_items`，跨设备同步。
+- **每月汇总**：按月（或全部）统计工时、收入、油费保养等工作花费、手动开销、每月固定开销，自动算出**当月储蓄**（收入 − 全部开销）与净额；「油费 / 保养 / 其他」直接从每日记录自动归类，不必重复录入。
+- **财务 / 健康档案**：手动开销、每月固定开销（保险 / 房租 / 供车等）、储蓄目标、之前存款与债务、大件购买目标（含已存金额）、身体档案（身高体重 / BMI）、睡眠记录、月度目标。
+- **数据不丢**：以上财务 / 健康数据**全部存云端** [`worklog_data`](migrations/0022_worklog_data.sql)（按「页面 + 数据类型」各一行，写入即 upsert），登录同一账号的任何设备看到的是**同一份**。以前这些数据只存在浏览器本机、按设备令牌隔离，换设备 / 清缓存 / 令牌刷新就会丢失（例如「后来想起来补录的 1 号油费」再也找不回）；升级后旧的本机数据会在首次打开时**一次性迁移上云**，之后无论在哪台设备补录都会出现在每月汇总里。
+- **全部改动留痕**：管理员、该页管理者、访客对页面记录的新增 / 修改 / 删除，以及工作记录财务 / 健康数据的每一次变更，都会写入**审计日志**（谁、何时、增改删了什么），在「操作日志」里可回看。
+
 ## 你可能这样搜到它（关键词）
 
 如果你想找「多端记录 / 自助建站 / 在线报名」的工具，很可能用的就是下面这些词——本站都能对上：
@@ -216,7 +226,7 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 同时会检测异常的大数据使用（如短时间内大量报名 / 日志）并提醒部署者。
 每次清理还会顺带删除**已过期的部署者会话**与过期限流记录，避免这些临时表长期无界增长（过期即失效、即删，不影响正常登录与报名）。
 
-首次部署新数据库时，按 `0001` ~ `0021` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
+首次部署新数据库时，按 `0001` ~ `0022` 顺序各执行一次。已有数据库只执行尚未运行的迁移：
 
 1. [migrations/0002_storage_and_limits.sql](migrations/0002_storage_and_limits.sql)：创建 `device_tokens`（设备令牌签发登记）与 `rate_limits`（报名 / 取令牌的 IP 限速）并回填旧报名已绑定令牌。
 2. [migrations/0003_redact_admin_session_logs.sql](migrations/0003_redact_admin_session_logs.sql)：清除历史操作日志中可能保存的部署者会话令牌。
@@ -236,8 +246,9 @@ Cloudflare 免费 D1 单库上限为 500 MB，足够当前名单规模；免费�
 16. [migrations/0019_report_game_cover_auto.sql](migrations/0019_report_game_cover_auto.sql)：为游戏增加「网站自动补的封面」字段（`cover_auto`），优先级最低、只填空位。
 17. [migrations/0020_page_worklayout.sql](migrations/0020_page_worklayout.sql)：为 `custom_pages` 增加本页「工作布局」字段（`worklayout`），把工作记录页的模块 / 自定义提醒分散到自建子页面。
 18. [migrations/0021_page_blocks.sql](migrations/0021_page_blocks.sql)：为 `custom_pages` 增加通用自定义模块字段（`blocks`），供每个页面自由拼装「自定义模块」（见上文）。
+19. [migrations/0022_worklog_data.sql](migrations/0022_worklog_data.sql)：创建 `worklog_data`（工作记录页的财务 / 健康附带数据：手动开销、每月固定开销、储蓄目标、存款债务、大件目标、身体档案、睡眠、月度目标），按「页面 + 数据类型」各存一行、写入即 upsert，跨设备共用同一份，杜绝以前只存浏览器本机导致的丢失（见下文「工作记录」）。
 
-> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0021` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
+> 从本版本起 Worker 会在首次请求时**自动补建缺失的表与列**（仅结构、不含种子数据），因此 `0004`~`0022` 即使漏跑也不会导致相应功能失效；但 `0001` 的种子数据（7 个部落 + 旧报名）仍必须手动执行。
 
 可在 D1 控制台 **Console** 粘贴 SQL 执行，或在首次部署时运行：
 
@@ -261,6 +272,9 @@ npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0016_report_ga
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0017_report_game_cover.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0018_report_game_tags.sql
 npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0019_report_game_cover_auto.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0020_page_worklayout.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0021_page_blocks.sql
+npx wrangler d1 execute coc-cwl-signup --remote --file=migrations/0022_worklog_data.sql
 ```
 
 每项迁移都只需对目标远程数据库执行一次；执行前建议先备份 D1。升级现有数据库时不要重跑 `0001`。**漏跑 `0002` 不会再导致限流 / 令牌校验降级**：Worker 每个请求都会先执行 `ensureSchema()`，自动补建 `device_tokens`、`rate_limits` 等表（**成功后才标记为已完成，失败会在下次请求自动重试**）。仍建议执行 `0002`，以便回填老版本已签发、尚未登记的设备令牌。

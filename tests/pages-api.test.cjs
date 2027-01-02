@@ -2601,6 +2601,97 @@ test("debtlog: operator creates the built-in debt page and records sync with fix
   assert.equal(view3.items.length, 2);
 });
 
+test("worklog data: 财务/健康数据服务端同步、按页隔离、全角色审计", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "worklog-data-admin" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+  const guestToken = (await readJson(await runApi(onRequest, env, "/api/device", { method: "POST" }))).deviceToken;
+  const guestHeaders = { "content-type": "application/json", "x-device-token": guestToken };
+
+  // 访客（非站点级操作者）不能创建内置工作记录页。
+  assert.equal((await runApi(onRequest, env, "/api/worklog/ensure", {
+    method: "POST", headers: guestHeaders
+  })).status, 403);
+
+  // 管理员一键创建：id 固定为 worklog。
+  const created = await readJson(await runApi(onRequest, env, "/api/worklog/ensure", { method: "POST", headers: adminHeaders }));
+  assert.equal(created.id, "worklog");
+  assert.equal(created.created, true);
+
+  // 初始没有任何附带数据（老库升级后即为默认空对象）。
+  const page0 = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "worklog");
+  assert.ok(page0, "管理员应能看到工作记录页");
+  assert.deepEqual(page0.worklogData, {});
+
+  // 访客不能往仅管理员的工作记录页写数据。
+  assert.equal((await runApi(onRequest, env, "/api/pages/worklog/worklog", {
+    method: "PUT", headers: guestHeaders,
+    body: JSON.stringify({ kind: "expenses", value: [], action: "add" })
+  })).status, 403);
+
+  // 未知数据类型被拒绝。
+  assert.equal((await runApi(onRequest, env, "/api/pages/worklog/worklog", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ kind: "hack", value: 1 })
+  })).status, 400);
+
+  // 管理员补录「1 号油费 RM5」——正是之前在浏览器本机丢失的那条。
+  assert.equal((await runApi(onRequest, env, "/api/pages/worklog/worklog", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ kind: "expenses", value: [{ id: "e1", date: "2027-01-01", category: "油费", amount: 5, note: "" }], action: "add", note: "油费 RM5.00（2027-01-01）" })
+  })).status, 200);
+
+  // 写入后服务端即可读到（换设备 / 换管理员都能看到同一份，杜绝丢失）。
+  const page1 = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "worklog");
+  assert.equal(page1.worklogData.expenses.length, 1);
+  assert.equal(page1.worklogData.expenses[0].category, "油费");
+  assert.equal(page1.worklogData.expenses[0].amount, 5);
+
+  // upsert：同一页面同一 kind 只保留一行，重复写入不会堆积。
+  await runApi(onRequest, env, "/api/pages/worklog/worklog", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ kind: "expenses", value: [
+      { id: "e1", date: "2027-01-01", category: "油费", amount: 5, note: "" },
+      { id: "e2", date: "2027-01-02", category: "餐费", amount: 12, note: "" }
+    ], action: "add" })
+  });
+  const rowCount = env.DB.prepare("SELECT COUNT(*) AS n FROM worklog_data WHERE page_id = 'worklog'").first();
+  assert.equal(rowCount.n, 1, "同一页面同一 kind 只保留一行（upsert）");
+  const page2 = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "worklog");
+  assert.equal(page2.worklogData.expenses.length, 2);
+
+  // 各 kind 互不影响：储蓄目标 / 存款债务各存一份。
+  await runApi(onRequest, env, "/api/pages/worklog/worklog", {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ kind: "savings-goal", value: 500 })
+  });
+  await runApi(onRequest, env, "/api/pages/worklog/worklog", {
+    method: "PUT", headers: adminHeaders, body: JSON.stringify({ kind: "finance", value: { prior: 12000, debt: 3000 } })
+  });
+  const page3 = (await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders })))
+    .pages.find(p => p.id === "worklog");
+  assert.equal(page3.worklogData["savings-goal"], 500);
+  assert.equal(page3.worklogData.finance.prior, 12000);
+  assert.equal(page3.worklogData.finance.debt, 3000);
+
+  // 审计留痕：每次写入都记一条 WORKLOG 日志，含操作者与动作摘要。
+  const logs = (await readJson(await runApi(onRequest, env, "/api/logs", { headers: adminHeaders }))).logs;
+  const worklogLogs = logs.filter(l => l.type === "WORKLOG");
+  assert.ok(worklogLogs.length >= 3, "每次写入都应留下 WORKLOG 审计日志");
+  assert.ok(worklogLogs.some(l => String(l.details).includes("油费") && String(l.details).includes("新增")));
+  assert.ok(worklogLogs.every(l => l.operator === "管理员"));
+
+  // 页面填报记录（含油费字段）同样全角色审计：管理员新增一条记录也留痕。
+  assert.equal((await runApi(onRequest, env, "/api/pages/worklog/items", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ data: { date: "2027-01-01", income: "73.96", fuel: "5", other: "4" } })
+  })).status, 200);
+  const logs2 = (await readJson(await runApi(onRequest, env, "/api/logs", { headers: adminHeaders }))).logs;
+  assert.ok(logs2.some(l => l.type === "ADD" && String(l.details).includes("填报记录")), "管理员新增填报记录也应记审计日志");
+});
+
 test("设备上报：令牌创建、整库同步、安装/卸载事件与权限控制", async () => {
   const { onRequest } = await import(workerUrl);
   const env = { DB: new TestD1(), ADMIN_PASSWORD: "report-admin-password" };
