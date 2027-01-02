@@ -1,5 +1,5 @@
 /**
- * 部落冲突 联赛统一报名系统 —— 后端服务（零第三方依赖）
+ * 多端记录 · 自助建站 · 报名收集 —— 后端服务（零第三方依赖）
  *
  * 运行环境：Node.js >= 22.5（使用内置 node:sqlite）
  * 启动：node server.js   或   npm start
@@ -1073,7 +1073,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`部落冲突 联赛报名系统已启动： http://localhost:${PORT}`);
+  console.log(`多端记录 · 自助建站 · 报名收集 已启动： http://localhost:${PORT}`);
   console.log(`数据库文件： ${DB_FILE}`);
 });
 

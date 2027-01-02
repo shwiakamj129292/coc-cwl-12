@@ -3,22 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>游戏记录 · 多端同步 · 报名系统｜CWL 报名、游戏记录同步、在线填表</title>
+    <title>多端记录 · 自助建站 · 报名收集｜多端同步、自助建页、在线报名填表</title>
     <!-- SEO 与分享卡片。部署到你自己的域名时，请把下面所有绝对地址换成你的域名。 -->
-    <meta name="description" content="免费开源的「游戏记录 · 多端同步 · 报名系统」：把多台手机 / 平板的游戏记录多端同步到网页集中标注（标签 / 评分 / 备注 / 封面），也能一键给部落开报名页，队员自己填表、自动汇总名单、段位、本数与部落归属。不止联赛报名，任何「记录 / 收集 / 报名」都能用。基于 Cloudflare Workers + D1，任何人可免费自助建页，可自部署。">
-    <meta name="keywords" content="游戏记录,多端同步,多设备同步,游戏库,游戏清单,在线报名,报名系统,报名表,CWL,CWL报名,部落冲突,部落冲突报名,联赛报名,接龙报名,填报表,统计表,Cloudflare Workers">
+    <meta name="description" content="免费开源的「多端记录 · 自助建站 · 报名收集」平台：把多台手机 / 平板的记录（如游戏库）多端同步到网页集中标注（多标签 / 评分 / 备注 / 封面）；人人可自助建页，用 10 种通用模块（待办 / 打卡 / 记账 / 表格 / 看板 / 图集…）自由拼装；支持在线报名、填表、接龙、收集并自动汇总名单；还能给每个页面分配独立管理者与三档可见权限。基于 Cloudflare Workers + D1，可自部署。">
+    <meta name="keywords" content="多端记录,多端同步,多设备同步,自助建站,自定义页面,在线收集,在线报名,报名系统,报名表,填报表,接龙报名,通用模块,待办清单,记账,打卡,游戏库,游戏记录,清单汇总,CWL,CWL报名,部落冲突,Cloudflare Workers">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="https://coccwlarn09.de5.net/">
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="游戏记录 · 多端同步 · 报名系统">
-    <meta property="og:title" content="游戏记录 · 多端同步 · 报名系统｜CWL 报名、游戏记录同步、在线填表">
-    <meta property="og:description" content="把多台设备的游戏记录多端同步到网页集中标注，也能一键开报名页、队员自己填、自动汇总名单。免费开源，任何人可自助建页。">
+    <meta property="og:site_name" content="多端记录 · 自助建站 · 报名收集">
+    <meta property="og:title" content="多端记录 · 自助建站 · 报名收集｜多端同步、自助建页、在线报名填表">
+    <meta property="og:description" content="把多台设备的记录多端同步到网页集中标注；人人可自助建页、用 10 种通用模块自由拼装；也能在线报名 / 填表 / 接龙并自动汇总名单。免费开源，可自部署。">
     <meta property="og:url" content="https://coccwlarn09.de5.net/">
     <meta property="og:image" content="https://coccwlarn09.de5.net/scenes/scene-summer-day.jpg">
     <meta property="og:locale" content="zh_CN">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="游戏记录 · 多端同步 · 报名系统">
-    <meta name="twitter:description" content="把多台设备的游戏记录多端同步到网页集中标注，也能一键开报名页、队员自己填、自动汇总名单。免费开源，任何人可自助建页。">
+    <meta name="twitter:title" content="多端记录 · 自助建站 · 报名收集">
+    <meta name="twitter:description" content="把多台设备的记录多端同步到网页集中标注；人人可自助建页、用 10 种通用模块自由拼装；也能在线报名 / 填表 / 接龙并自动汇总名单。免费开源，可自部署。">
     <meta name="twitter:image" content="https://coccwlarn09.de5.net/scenes/scene-summer-day.jpg">
     <link href="/assets/app.css" rel="stylesheet">
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet">
@@ -1995,7 +1995,7 @@
                 throw new Error('无法连接服务。请稍后刷新页面重试。');
             }
             if (!(res.headers.get('content-type') || '').includes('application/json')) {
-                throw new Error('当前网址未连接报名 API。请使用 Cloudflare Pages 提供的报名链接。');
+                throw new Error('当前网址未连接云端 API。请使用 Cloudflare Workers 部署后生成的访问链接。');
             }
             let data = {};
             try { data = await res.json(); } catch(e) {}
@@ -2767,7 +2767,7 @@
             const title = String((page ? page.title : systemMeta.mainTitle) || '').trim();
             titleEl.textContent = title;
             titleEl.classList.toggle('hidden', !title);
-            document.title = title || '游戏记录 · 多端同步 · 报名系统';
+            document.title = title || '多端记录 · 自助建站 · 报名收集';
             // 顶部小字说明：各页独立。主界面用系统副标题；自定义页面用该页自己的副标题（留空则隐藏）。
             const subEl = document.getElementById('system-sub-title');
             if (subEl) {
@@ -6651,7 +6651,7 @@
                 switchView('main');
                 return;
             }
-            const title = String((systemMeta && systemMeta.mainTitle) || '').trim() || '游戏记录 · 多端同步 · 报名系统';
+            const title = String((systemMeta && systemMeta.mainTitle) || '').trim() || '多端记录 · 自助建站 · 报名收集';
             // 主界面入口：把主界面也当作「一般页面」列进引导页，样式与普通页面卡片一致，
             // 任何人（含管理员）都能从这里进入主页面。
             const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';

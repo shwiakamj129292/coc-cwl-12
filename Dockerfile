@@ -1,4 +1,4 @@
-# 部落冲突联赛报名系统：构建时编译本站 CSS 并复制图标资源。
+# 多端记录 · 自助建站 · 报名收集：构建时编译本站 CSS 并复制图标资源。
 FROM node:24-slim AS build
 
 WORKDIR /app

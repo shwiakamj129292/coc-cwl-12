@@ -1,7 +1,7 @@
 {
   "name": "coc-cwl-signup",
   "version": "2.0.0",
-  "description": "部落冲突联赛报名系统（Cloudflare Workers + D1）",
+  "description": "多端记录 · 自助建站 · 报名收集（Cloudflare Workers + D1）",
   "private": true,
   "main": "server.js",
   "scripts": {
