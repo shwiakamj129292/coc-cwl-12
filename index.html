@@ -1490,6 +1490,9 @@
                 <button id="tab-btn-legacy" onclick="switchAuditTab('legacy')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
                     <i class="fa-solid fa-clock-rotate-left mr-1"></i> <span data-t="history.tab.legacy">历史设备码</span>
                 </button>
+                <button id="tab-btn-health" onclick="switchAuditTab('health')" class="bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition">
+                    <i class="fa-solid fa-stethoscope mr-1"></i> <span data-t="history.tab.health">数据体检</span>
+                </button>
             </div>
 
             <!-- Binding View -->
@@ -1506,6 +1509,9 @@
 
             <!-- Login Records View (admin logins + visitor access) -->
             <div id="audit-logins-view" class="hidden overflow-y-auto space-y-2 pr-1 flex-1 min-h-0"></div>
+
+            <!-- Data Health View (missing-data self-check) -->
+            <div id="audit-health-view" class="hidden overflow-y-auto space-y-2 pr-1 flex-1 min-h-0"></div>
 
             <div class="flex justify-between items-center pt-2 border-t border-slate-800">
                 <button onclick="closeHistoryModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-5 py-2.5 rounded-xl transition font-medium w-full" data-t="common.close">关闭</button>
@@ -1910,6 +1916,9 @@
         let auditLogType = 'all';
         let auditLogCategory = 'all';
         let auditLogGroupByPage = false;
+        // 日期 / 时间范围筛选：'' 表示不限；形如 'YYYY-MM-DD'（按显示时区）。
+        let auditLogFromDate = '';
+        let auditLogToDate = '';
         // 一次渲染的条数上限：记录可能上千条，先显示最近的一批，按需「显示更多」，保证打开不卡。
         const AUDIT_LOG_PAGE = 120;
         let auditLogLimit = AUDIT_LOG_PAGE;
@@ -5864,7 +5873,8 @@
                 legacy: { btn: 'tab-btn-legacy', view: 'audit-legacy-view' },
                 removed: { btn: 'tab-btn-removed', view: 'audit-removed-view' },
                 logs: { btn: 'tab-btn-logs', view: 'audit-logs-view' },
-                logins: { btn: 'tab-btn-logins', view: 'audit-logins-view' }
+                logins: { btn: 'tab-btn-logins', view: 'audit-logins-view' },
+                health: { btn: 'tab-btn-health', view: 'audit-health-view' }
             };
             Object.keys(tabs).forEach(key => {
                 const btn = document.getElementById(tabs[key].btn);
@@ -5876,6 +5886,8 @@
                     : 'bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs px-3 py-1.5 rounded-lg transition';
                 view.classList.toggle('hidden', !active);
             });
+            // 数据体检按下时再实时计算，保证用的是最新数据。
+            if (tab === 'health') renderAuditHealth();
         }
 
         // 从系统操作日志聚合「迁移前/历史」设备码：每个设备码对应哪几个号（操作人）。
@@ -6182,6 +6194,10 @@
             const filtered = auditFilteredLogs();
             const shown = filtered.slice(0, auditLogLimit);
             const groupBtn = `<button onclick="toggleAuditLogGroupByPage()" class="${auditLogGroupByPage ? 'bg-emerald-500 text-slate-900 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-[10px] px-2 py-1 rounded border border-slate-700 transition"><i class="fa-solid fa-layer-group mr-1"></i>按页面分组</button>`;
+            const dateQuickBtns = [['today', '今天'], ['week', '近7天'], ['month', '本月'], ['all', '全部']].map(([k, label]) => {
+                const active = k === 'all' && !auditLogFromDate && !auditLogToDate;
+                return `<button onclick="setAuditLogRange('${k}')" class="${active ? 'bg-amber-500 text-slate-900 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} px-2 py-1 rounded border border-slate-700 transition">${label}</button>`;
+            }).join('');
             const toolbar = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 space-y-2">
                 <div class="flex items-center gap-2">
                     <i class="fa-solid fa-magnifying-glass text-slate-500 text-xs"></i>
@@ -6192,6 +6208,13 @@
                 <div class="flex flex-wrap gap-1.5 items-center">
                     <span class="text-[10px] text-slate-500 mr-1">类型</span>${typeBtns}
                     <span class="ml-auto">${groupBtn}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                    <span class="mr-1"><i class="fa-regular fa-calendar mr-1"></i>日期</span>
+                    <input type="date" value="${escapeHtml(auditLogFromDate)}" onchange="setAuditLogDate('from', this.value)" class="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-200 text-[10px]">
+                    <span>至</span>
+                    <input type="date" value="${escapeHtml(auditLogToDate)}" onchange="setAuditLogDate('to', this.value)" class="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-200 text-[10px]">
+                    ${dateQuickBtns}
                 </div>
                 <div class="text-[10px] text-slate-500">共 <strong class="text-amber-400">${logsData.length}</strong> 条记录，符合筛选 <strong class="text-emerald-400">${filtered.length}</strong> 条${filtered.length > shown.length ? `（已显示最近 ${shown.length} 条）` : ''}。点「查看完整数据」展开该次操作的全部字段，用于核对 / 找回。</div>
             </div>`;
@@ -6209,12 +6232,46 @@
         function setAuditLogCategory(c) { auditLogCategory = c; auditLogLimit = AUDIT_LOG_PAGE; renderAuditLogsView(); }
         function showMoreAuditLogs() { auditLogLimit += AUDIT_LOG_PAGE; renderAuditLogsView(); }
         function toggleAuditLogGroupByPage() { auditLogGroupByPage = !auditLogGroupByPage; renderAuditLogsView(); }
+        // 日期筛选：手动选择起止日期，或用快捷区间（今天 / 近7天 / 本月 / 全部）。
+        function setAuditLogDate(which, v) {
+            if (which === 'from') auditLogFromDate = String(v || ''); else auditLogToDate = String(v || '');
+            auditLogLimit = AUDIT_LOG_PAGE;
+            renderAuditLogsView();
+        }
+        function setAuditLogRange(kind) {
+            if (kind === 'all') { auditLogFromDate = ''; auditLogToDate = ''; }
+            else {
+                const today = worklogTodayKey();
+                auditLogToDate = today;
+                auditLogFromDate = kind === 'today' ? today
+                    : kind === 'week' ? worklogKeyMinusDays(today, 6)
+                    : today.slice(0, 7) + '-01';
+            }
+            auditLogLimit = AUDIT_LOG_PAGE;
+            renderAuditLogsView();
+        }
+        // 一条日志所属的日期键（YYYY-MM-DD，按显示时区）：优先用后端给的原始时间戳，其次从展示串解析兜底。
+        function auditLogDateKey(log) {
+            if (!log) return '';
+            if (Number.isFinite(log.ts)) {
+                const p = zonedParts(displayTz(), new Date(log.ts));
+                return p.year + '-' + String(p.month).padStart(2, '0') + '-' + String(p.day).padStart(2, '0');
+            }
+            const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(String(log.time || ''));
+            return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
+        }
         // 把当前筛选结果导出为 JSON 备份文件：既方便留档，也方便「数据找不回」时拿文件恢复 / 核对。
         function auditFilteredLogs() {
             const kw = auditLogKeyword.trim().toLowerCase();
             return logsData.filter(log => {
                 if (auditLogCategory !== 'all' && classifyLog(log) !== auditLogCategory) return false;
                 if (auditLogType !== 'all' && log.type !== auditLogType) return false;
+                if (auditLogFromDate || auditLogToDate) {
+                    const dk = auditLogDateKey(log);
+                    if (!dk) return false;
+                    if (auditLogFromDate && dk < auditLogFromDate) return false;
+                    if (auditLogToDate && dk > auditLogToDate) return false;
+                }
                 if (!kw) return true;
                 return [log.details, log.clan, log.operator, log.token, log.payload, classifyLogLabel(log)]
                     .some(v => String(v == null ? '' : v).toLowerCase().includes(kw));
@@ -6225,7 +6282,7 @@
             if (!list.length) { alert('当前没有符合筛选条件的记录可导出。'); return; }
             const payload = {
                 exportedAt: new Date().toISOString(),
-                filter: { category: auditLogCategory, type: auditLogType, keyword: auditLogKeyword },
+                filter: { category: auditLogCategory, type: auditLogType, keyword: auditLogKeyword, from: auditLogFromDate, to: auditLogToDate },
                 total: logsData.length,
                 count: list.length,
                 logs: list.map(l => ({
@@ -6404,6 +6461,103 @@
                 <button onclick="expandAllAuditLoginGroups(false)" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded border border-slate-700 transition shrink-0">全部收起</button>
             </div>`;
             container.innerHTML = summaryHtml + toolbar + '<div class="space-y-2 pt-1">' + groupsHtml + '</div>';
+        }
+
+        // 「数据体检」：对比不同来源的记录，自动找出疑似漏记 / 不完整的数据，让你在「数据找不回」之前先发现问题。
+        // 规则：1) 工作日报时段不完整  2) 工作日报日期缺失/异常  3) 有工作日报但当天缺睡眠记录（最近 60 天）
+        //       4) 有睡眠记录但当天缺工作日报（最近 60 天）  5) 报名归属缺失（无设备归属，疑似迁移/误删）
+        function renderAuditHealth() {
+            const container = document.getElementById('audit-health-view');
+            if (!container) return;
+            const workPage = customPages.find(p => p && p.id === WORKLOG_PAGE_ID);
+            const workItems = (workPage && Array.isArray(workPage.items)) ? workPage.items : [];
+            const sleep = worklogLoadSleep();
+            const expenses = worklogLoadExpenses();
+            const today = worklogTodayKey();
+            const winFrom = worklogKeyMinusDays(today, 59); // 最近 60 天窗口（对比类规则限定在此区间，避免噪音）
+
+            const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+            const workByDate = new Map();
+            const incomplete = [], badDate = [];
+            workItems.forEach(it => {
+                const d = it.data || {};
+                const ds = String(d.date || '');
+                if (!dateRe.test(ds)) { badDate.push({ date: ds }); return; }
+                if (!workByDate.has(ds)) workByDate.set(ds, []);
+                workByDate.get(ds).push(it);
+                [[d.start, d.end], [d.start2, d.end2]].forEach(([s, e]) => {
+                    if ((s && !e) || (!s && e)) incomplete.push({ date: ds, seg: `${s || '—'} → ${e || '—'}` });
+                });
+            });
+            const workDates = new Set(workByDate.keys());
+            const sleepDates = new Set();
+            sleep.forEach(e => { const ds = String(e.date || ''); if (dateRe.test(ds)) sleepDates.add(ds); });
+            const workNoSleep = [];
+            workDates.forEach(ds => { if (ds >= winFrom && ds <= today && !sleepDates.has(ds)) workNoSleep.push(ds); });
+            const sleepNoWork = [];
+            sleepDates.forEach(ds => { if (ds >= winFrom && ds <= today && !workDates.has(ds)) sleepNoWork.push(ds); });
+            const unknown = computeBindings().find(u => u.token === '#UNKNOWN');
+            const orphan = unknown ? unknown.activeAccounts : [];
+
+            workNoSleep.sort((a, b) => b.localeCompare(a));
+            sleepNoWork.sort((a, b) => b.localeCompare(a));
+            badDate.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+            incomplete.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+            const total = incomplete.length + badDate.length + workNoSleep.length + sleepNoWork.length + orphan.length;
+            const overview = `<div class="bg-slate-900/60 border border-slate-700 rounded-lg p-2.5 text-[11px] flex flex-wrap gap-x-4 gap-y-1">
+                <span class="text-slate-400">工作日报：<strong class="text-amber-400">${workItems.length}</strong> 条 / 覆盖 <strong class="text-amber-400">${workDates.size}</strong> 天</span>
+                <span class="text-slate-400">睡眠记录：<strong class="text-sky-400">${sleep.length}</strong> 条</span>
+                <span class="text-slate-400">手动开销：<strong class="text-rose-400">${expenses.length}</strong> 条</span>
+                <span class="text-slate-400">报名归属缺失：<strong class="${orphan.length ? 'text-rose-400' : 'text-emerald-400'}">${orphan.length}</strong></span>
+                <span class="ml-auto text-slate-400">疑似问题合计：<strong class="${total ? 'text-rose-400' : 'text-emerald-400'}">${total}</strong></span>
+            </div>`;
+            const headerRow = `<div class="flex items-center gap-2 text-[10px] text-slate-500">
+                <span>对比「工作日报 / 睡眠 / 开销 / 报名」几份记录，自动找出疑似漏记或不完整的条目。对比类规则只看最近 60 天。</span>
+                <button onclick="renderAuditHealth()" class="ml-auto bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded border border-slate-700 transition shrink-0"><i class="fa-solid fa-rotate mr-1"></i>重新体检</button>
+            </div>`;
+
+            const mkSection = (icon, title, hint, count, rows) => {
+                if (!count) return '';
+                const shown = rows.slice(0, 30);
+                const more = rows.length > shown.length ? `<div class="text-[10px] text-slate-500 pt-1">… 还有 ${rows.length - shown.length} 条未显示</div>` : '';
+                return `<div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 space-y-1.5">
+                    <div class="flex justify-between items-center gap-2">
+                        <span class="text-xs font-semibold text-slate-200"><i class="fa-solid ${icon} text-amber-400 mr-1"></i>${title}</span>
+                        <span class="px-2 py-0.5 rounded text-[10px] font-semibold border bg-rose-500/20 text-rose-300 border-rose-500/40 shrink-0">${count} 条</span>
+                    </div>
+                    <div class="text-[10px] text-slate-500">${hint}</div>
+                    <div class="space-y-1 pt-0.5">
+                        ${shown.map(r => `<div class="bg-slate-950/50 border border-slate-700/60 rounded-lg px-2 py-1 text-[11px] text-slate-300">${r}</div>`).join('')}
+                    </div>
+                    ${more}
+                </div>`;
+            };
+
+            const sections = [
+                mkSection('fa-triangle-exclamation', '工作日报 · 时段不完整',
+                    '只填了「出发」没填「回家」（或反之），工时会被少算，建议补全。', incomplete.length,
+                    incomplete.map(r => `<span class="font-mono text-amber-400">${escapeHtml(r.date)}</span>　<span class="text-slate-400">${escapeHtml(r.seg)}</span>`)),
+                mkSection('fa-calendar-xmark', '工作日报 · 日期缺失或异常',
+                    '记录里没填日期或日期格式不对，会影响按日 / 按月统计，建议补上日期。', badDate.length,
+                    badDate.map(r => `<span class="font-mono text-amber-400">${escapeHtml(r.date || '(空)')}</span>`)),
+                mkSection('fa-bed', '有工作日报 · 但缺当天睡眠记录',
+                    '当天有出工记录，却没有对应的睡眠记录，疑似漏记。', workNoSleep.length,
+                    workNoSleep.map(ds => `<span class="font-mono text-amber-400">${escapeHtml(ds)}</span>　<span class="text-slate-400">有工作日报</span>`)),
+                mkSection('fa-motorcycle', '有睡眠记录 · 但缺当天工作日报',
+                    '当天有睡眠记录、说明在用本应用，却没有工作日报，疑似漏记当天工作。', sleepNoWork.length,
+                    sleepNoWork.map(ds => `<span class="font-mono text-amber-400">${escapeHtml(ds)}</span>　<span class="text-slate-400">有睡眠记录</span>`)),
+                mkSection('fa-user-slash', '报名 · 归属缺失',
+                    '这些报名没有设备归属（可能是迁移或误删导致），任何人都无法自行修改，只能由管理员维护。', orphan.length,
+                    orphan.map(a => `<span class="text-amber-300">${escapeHtml(a.name)}</span>　<span class="text-slate-500">${escapeHtml(a.clan)} · ${escapeHtml(a.role)}</span>`))
+            ].filter(Boolean).join('');
+
+            const passCard = `<div class="text-center py-10 text-xs text-slate-400 bg-emerald-950/30 rounded-xl border border-dashed border-emerald-600/40 space-y-1">
+                <i class="fa-solid fa-circle-check text-2xl text-emerald-400"></i>
+                <div>体检通过：未发现疑似漏记或不完整的数据。</div>
+                <div class="text-[10px] text-slate-500">工作日报 ${workItems.length} 条、睡眠记录 ${sleep.length} 条、手动开销 ${expenses.length} 条。</div>
+            </div>`;
+            container.innerHTML = overview + headerRow + (total === 0 ? passCard : sections);
         }
 
         function getRankBadgeStyle(category) {
