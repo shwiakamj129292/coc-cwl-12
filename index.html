@@ -5865,22 +5865,35 @@
 
         // ===== 浏览器返回键：在页面里按返回时先退回引导选择页，而不是直接退出网站 =====
         // 做法：为「引导选择页」保留一条基准历史记录，随后「进入任何非引导页」都压入一条
-        // 带 hash 的历史记录（URL 可区分，避免微信等内嵌浏览器把相邻的同 URL 记录合并而
-        // 导致返回键直接退出网站）。即使是「设置了默认首页」或「刷新直接落在某页」的情况，
-        // 也会先建立引导页基准记录再压入页面记录，返回键因此始终有一次可退回到引导页。
-        // 页面之间切换用 replace 合并，保证一次返回即回到引导页。
+        // 可返回的历史记录，返回键因此始终有一次可退回到引导页（哪怕是「设置了默认首页」或
+        // 「刷新直接落在某页」）。页面之间切换用替换（replace）合并，保证一次返回即回到引导页。
+        //
+        // 兼容性：部分内嵌浏览器 / 系统 WebView 会拦截 pushState（抛异常）或忽略由它建立的
+        // 同文档记录，表现为「返回键直接退出网站」。这里以 URL hash 作为记录标识，并在 pushState
+        // 失败时退化为「真实 hash 导航」——hash 变化在所有浏览器里都会产生一条可返回的历史记录。
+        // 视图切换同时监听 hashchange 与 popstate，两条来源都会把页面切回对应视图。
         const VIEW_HASH_PREFIX = '#coc-view-';
-        let _historyNav = false;   // 由返回键触发的切换，避免再次压栈造成死循环
+        let _historyNav = false;   // 由返回 / 前进触发的切换，避免再次压栈造成死循环
+        // 脚本解析完成前，忽略由 hashchange / popstate 触发的切换（解析期间相关模块尚未初始化）。
+        let _navReady = false;
         function viewHash(view) { return VIEW_HASH_PREFIX + encodeURIComponent(view); }
-        // 历史写入（带 URL）。个别内嵌浏览器可能不支持带 URL 的 push/replaceState，
-        // 退化为不带 URL 的写法，确保至少能建立一条可返回的历史记录。
+        // 从地址栏 hash 解析目标视图（不是本应用写入的 hash 则返回 null）。
+        function viewFromHash() {
+            const h = location.hash || '';
+            if (h.indexOf(VIEW_HASH_PREFIX) !== 0) return null;
+            const raw = h.slice(VIEW_HASH_PREFIX.length);
+            return raw ? decodeURIComponent(raw) : null;
+        }
+        // 改写当前这条历史记录的地址（不新增记录）。优先 pushState，失败则退化为 hash 导航。
         function histReplace(state, view) {
             try { history.replaceState(state, '', viewHash(view)); }
-            catch (e) { try { history.replaceState(state, ''); } catch (e2) { /* 忽略 */ } }
+            catch (e) { try { location.replace(viewHash(view)); } catch (e2) { /* 忽略 */ } }
         }
+        // 压入一条新历史记录（返回键才有处可退）。优先 pushState；一旦内嵌浏览器不支持 / 抛错，
+        // 改用真实 hash 赋值——hash 变化必定产生一条可返回的历史记录。
         function histPush(state, view) {
             try { history.pushState(state, '', viewHash(view)); }
-            catch (e) { try { history.pushState(state, ''); } catch (e2) { /* 忽略 */ } }
+            catch (e) { try { location.hash = viewHash(view); } catch (e2) { /* 忽略 */ } }
         }
         // 页面加载后调用：把当前这条历史记录标记为「引导选择页」基准记录。
         // 不判断是否已有状态——即使浏览器恢复出「带页面状态但没有下层记录」的历史
@@ -5901,11 +5914,22 @@
                 histPush({ appView: view }, view);
             }
         }
-        window.addEventListener('popstate', (e) => {
-            const view = (e.state && e.state.appView) || 'portal';
+        // 由「返回 / 前进」触发的视图切换（popstate 与 hashchange 任一来源都处理）。
+        function handleHistoryNav(target) {
+            if (!_navReady) return;
+            const view = target || 'portal';
             if (view === currentView) return;
             _historyNav = true;
             try { switchView(view); } finally { _historyNav = false; }
+        }
+        window.addEventListener('popstate', (e) => {
+            handleHistoryNav((e.state && e.state.appView) || viewFromHash());
+        });
+        // 真实 hash 导航（pushState 失败时的退路）由 hashchange 驱动。
+        window.addEventListener('hashchange', () => { handleHistoryNav(viewFromHash()); });
+        // 页面从往返缓存（BFCache）恢复时，若基准记录丢失则补建，避免返回键直接退出网站。
+        window.addEventListener('pageshow', (e) => {
+            if (e.persisted && !(history.state && history.state.appView)) markPortalBaseline();
         });
         // 脚本解析后立即建立引导页基准记录（早于 onload，避免慢网络下 onload 延迟期间返回键无记录可退）。
         markPortalBaseline();
@@ -9163,6 +9187,8 @@
                 if (document.visibilityState === 'visible') fetchState(false);
             }, 10000);
         };
+        // 解析完成，开始响应浏览器返回 / 前进（此时上述模块均已初始化）。
+        _navReady = true;
     </script>
 </body>
 </html>
