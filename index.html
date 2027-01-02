@@ -5667,6 +5667,378 @@
         function worklogSetMonth(v) { worklogMonth = v || ''; renderCustomPage(); }
         function worklogSetTarget(v) { const n = worklogNum(v); if (n > 0) saveWorklogTarget(n); renderCustomPage(); }
 
+        // ===== 工作记录 · 储蓄 / 开销 / 睡眠 / 健康档案（本机记忆，按设备令牌隔离；与「月度目标」同策略）=====
+        // 收入与油费等由「工作记录」自动派生归类，这些手动模块只补工作记录里没有的部分。
+        const WORKLOG_EXPENSE_CATS = ['餐饮', '房租 / 水电', '通讯 / 网络', '交通', '日常购物', '医疗', '娱乐', '还款', '家用 / 孝敬', '其他'];
+        function worklogStoreKey(kind) { return 'coc-worklog-' + kind + ':' + (deviceToken || 'guest'); }
+        function worklogLoadJson(kind, fallback) {
+            try {
+                const raw = localStorage.getItem(worklogStoreKey(kind));
+                if (raw == null) return fallback;
+                const v = JSON.parse(raw);
+                return v == null ? fallback : v;
+            } catch (e) { return fallback; }
+        }
+        function worklogSaveJson(kind, value) {
+            try { localStorage.setItem(worklogStoreKey(kind), JSON.stringify(value)); } catch (e) { /* 隐私模式忽略 */ }
+        }
+        // 今天的日期键（按显示时区），形如 2027-01-02；以及往前推 N 天。
+        function worklogTodayKey() {
+            const p = zonedParts(displayTz(), new Date());
+            return p.year + '-' + String(p.month).padStart(2, '0') + '-' + String(p.day).padStart(2, '0');
+        }
+        function worklogKeyMinusDays(key, days) {
+            const parts = String(key).split('-').map(Number);
+            const t = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]) - days * 86400000);
+            return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0');
+        }
+        function worklogDayOfYear(key) {
+            const parts = String(key).split('-').map(Number);
+            return Math.floor((Date.UTC(parts[0], parts[1] - 1, parts[2]) - Date.UTC(parts[0], 0, 1)) / 86400000);
+        }
+
+        // ---- 手动开销 ----
+        function worklogLoadExpenses() {
+            const arr = worklogLoadJson('expenses', []);
+            return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
+        }
+        function worklogSaveExpenses(arr) { worklogSaveJson('expenses', (arr || []).slice(-3000)); }
+        function worklogAddExpense() {
+            const amtEl = document.getElementById('wl-exp-amount');
+            const amount = worklogNum(amtEl && amtEl.value);
+            if (!(amount > 0)) { alert('请输入大于 0 的金额'); if (amtEl) amtEl.focus(); return; }
+            const dateEl = document.getElementById('wl-exp-date');
+            const catEl = document.getElementById('wl-exp-cat');
+            const noteEl = document.getElementById('wl-exp-note');
+            const list = worklogLoadExpenses();
+            list.push({
+                id: 'wx_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                date: (dateEl && dateEl.value) || worklogTodayKey(),
+                category: (catEl && catEl.value) || '其他',
+                amount,
+                note: String((noteEl && noteEl.value) || '').slice(0, 100)
+            });
+            worklogSaveExpenses(list);
+            renderCustomPage();
+        }
+        function worklogDeleteExpense(id) {
+            worklogSaveExpenses(worklogLoadExpenses().filter(e => e.id !== id));
+            renderCustomPage();
+        }
+        // 工作记录自动派生出的花费条目（油费 / 保养维修 / 其他），无需手动重复录入。
+        function worklogAutoExpenses(items, month) {
+            const out = [];
+            (items || []).forEach(it => {
+                const d = it.data || {};
+                const date = String(d.date || '');
+                if (month && month !== 'all' && !date.startsWith(month)) return;
+                const push = (cat, amt) => {
+                    const n = worklogNum(amt);
+                    if (n > 0) out.push({ id: 'auto:' + it.id + ':' + cat, date, category: cat, amount: n, auto: true });
+                };
+                push('油费（工作）', d.fuel);
+                push('保养 / 维修（工作）', d.upkeep);
+                push('其他（工作）', d.other);
+            });
+            return out;
+        }
+        // 某区间的收入 / 工作花费 / 手动花费 / 净额（储蓄 = 收入 − 全部开销）。
+        function worklogMoneyTotals(items, month) {
+            const inMonth = (ds) => month === 'all' || String(ds || '').startsWith(month);
+            let income = 0, workExp = 0;
+            (items || []).forEach(it => {
+                const d = it.data || {};
+                if (!inMonth(d.date)) return;
+                income += worklogNum(d.income);
+                workExp += worklogNum(d.fuel) + worklogNum(d.upkeep) + worklogNum(d.other);
+            });
+            let manualExp = 0;
+            worklogLoadExpenses().forEach(e => { if (inMonth(e.date)) manualExp += worklogNum(e.amount); });
+            const expense = workExp + manualExp;
+            return { income, workExp, manualExp, expense, net: income - expense };
+        }
+
+        // ---- 储蓄目标 ----
+        function worklogLoadSavingsGoal() {
+            const v = parseFloat(worklogLoadJson('savings-goal', 500));
+            return isFinite(v) && v > 0 ? v : 500;
+        }
+        function worklogSetSavingsGoal(v) {
+            const n = worklogNum(v);
+            if (n > 0) worklogSaveJson('savings-goal', n);
+            renderCustomPage();
+        }
+
+        // ---- 健康档案（身高 / 体重 → BMI）----
+        function worklogLoadBody() {
+            const b = worklogLoadJson('body', {});
+            return (b && typeof b === 'object') ? b : {};
+        }
+        function worklogSetBody() {
+            const h = worklogNum((document.getElementById('wl-body-h') || {}).value);
+            const w = worklogNum((document.getElementById('wl-body-w') || {}).value);
+            worklogSaveJson('body', { height: h, weight: w, updatedAt: Date.now() });
+            renderCustomPage();
+        }
+        function worklogBmi(heightCm, weightKg) {
+            return (heightCm > 0 && weightKg > 0) ? weightKg / Math.pow(heightCm / 100, 2) : 0;
+        }
+        // BMI 分类采用 WHO 常用区间。
+        function worklogBmiInfo(bmi) {
+            if (!(bmi > 0)) return { label: '待填写', cls: 'text-slate-400' };
+            if (bmi < 18.5) return { label: '偏瘦', cls: 'text-sky-300' };
+            if (bmi < 25) return { label: '正常', cls: 'text-emerald-300' };
+            if (bmi < 30) return { label: '超重', cls: 'text-amber-300' };
+            return { label: '肥胖', cls: 'text-rose-300' };
+        }
+
+        // ---- 睡眠记录（几时睡 / 几时醒，自动算时长）----
+        function worklogLoadSleep() {
+            const arr = worklogLoadJson('sleep', []);
+            return Array.isArray(arr) ? arr.filter(e => e && typeof e === 'object') : [];
+        }
+        function worklogSaveSleep(arr) { worklogSaveJson('sleep', (arr || []).slice(-1000)); }
+        // 入睡 → 起床 时长（小时）；跨零点自动 +24h。
+        function worklogSleepHours(entry) {
+            const s = worklogToMin(entry.sleep), w = worklogToMin(entry.wake);
+            if (s == null || w == null) return 0;
+            let d = w - s;
+            if (d <= 0) d += 1440;
+            return d / 60;
+        }
+        function worklogAddSleep() {
+            const dateEl = document.getElementById('wl-sleep-date');
+            const sleepEl = document.getElementById('wl-sleep-at');
+            const wakeEl = document.getElementById('wl-sleep-wake');
+            const noteEl = document.getElementById('wl-sleep-note');
+            if (worklogToMin(sleepEl && sleepEl.value) == null || worklogToMin(wakeEl && wakeEl.value) == null) {
+                alert('请填写入睡与起床时间（HH:MM）'); return;
+            }
+            const list = worklogLoadSleep();
+            list.push({
+                id: 'ws_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                date: (dateEl && dateEl.value) || worklogTodayKey(),
+                sleep: sleepEl.value,
+                wake: wakeEl.value,
+                note: String((noteEl && noteEl.value) || '').slice(0, 100)
+            });
+            worklogSaveSleep(list);
+            renderCustomPage();
+        }
+        function worklogDeleteSleep(id) {
+            worklogSaveSleep(worklogLoadSleep().filter(e => e.id !== id));
+            renderCustomPage();
+        }
+        function worklogSleepStats() {
+            const list = worklogLoadSleep().slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+            const recent = list.slice(0, 7);
+            const avg = recent.length ? recent.reduce((s, e) => s + worklogSleepHours(e), 0) / recent.length : 0;
+            return { list, last: list[0] || null, recent, avgHours: avg };
+        }
+
+        // 当月储蓄：工作收入 − 全部开销（工作花费 + 手动花费）；含累计储蓄与储蓄目标。
+        function renderWorklogSavings(page, items) {
+            const month = worklogMonth || worklogCurrentMonthKey();
+            const cur = worklogMoneyTotals(items, month);
+            const all = worklogMoneyTotals(items, 'all');
+            const goal = worklogLoadSavingsGoal();
+            const pct = goal > 0 ? Math.max(0, Math.min(100, (cur.net / goal) * 100)) : 0;
+            const reached = cur.net >= goal;
+            const rate = cur.income > 0 ? (cur.net / cur.income) * 100 : 0;
+            const monthLabel = month === 'all' ? '全部记录' : month;
+            const stat = (label, value, cls) => `<div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5">
+                    <div class="text-[11px] text-slate-400">${label}</div>
+                    <div class="text-base font-bold ${cls || 'text-slate-100'} font-mono">${value}</div>
+                </div>`;
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <h3 class="text-sm font-bold text-emerald-400 flex items-center gap-2"><i class="fa-solid fa-piggy-bank"></i> 当月储蓄</h3>
+                    <div class="text-[11px] text-slate-400">统计区间：<strong class="text-slate-200">${escapeHtml(monthLabel)}</strong> · 储蓄 = 收入 − 全部开销（工作收入 / 花费自动归类，无需重复录入）。</div>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        ${stat('本月储蓄', 'RM ' + cur.net.toFixed(2), cur.net >= 0 ? 'text-emerald-300' : 'text-rose-300')}
+                        ${stat('本月储蓄率', rate.toFixed(0) + '%', 'text-sky-300')}
+                        ${stat('累计储蓄（全部）', 'RM ' + all.net.toFixed(2), all.net >= 0 ? 'text-emerald-300' : 'text-rose-300')}
+                    </div>
+                    <div class="space-y-1.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span class="text-slate-300">储蓄目标（每月）：RM
+                                <input type="number" min="0" step="50" value="${goal}" onchange="worklogSetSavingsGoal(this.value)" class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-500">
+                            </span>
+                            <span class="${reached ? 'text-emerald-300' : 'text-amber-300'} font-bold">${pct.toFixed(0)}%（${reached ? '已达成' : '还差 RM ' + (goal - cur.net).toFixed(2)}）</span>
+                        </div>
+                        <div class="h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                            <div class="h-full ${reached ? 'bg-emerald-500' : 'bg-amber-500'}" style="width:${pct.toFixed(1)}%"></div>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        // 每月全部开销：工作记录自动派生的花费 + 自己手动添加的花费，按类别汇总与明细。
+        function renderWorklogExpenses(page, items) {
+            const month = worklogMonth || worklogCurrentMonthKey();
+            const auto = worklogAutoExpenses(items, month);
+            const manual = worklogLoadExpenses().filter(e => month === 'all' || String(e.date || '').startsWith(month));
+            const all = auto.concat(manual);
+            const total = all.reduce((s, e) => s + worklogNum(e.amount), 0);
+            const workTotal = auto.reduce((s, e) => s + e.amount, 0);
+            const manualTotal = total - workTotal;
+            const monthLabel = month === 'all' ? '全部记录' : month;
+            const byCat = new Map();
+            all.forEach(e => byCat.set(e.category, (byCat.get(e.category) || 0) + worklogNum(e.amount)));
+            const cats = Array.from(byCat.entries()).sort((a, b) => b[1] - a[1]);
+            const catMax = cats.length ? cats[0][1] : 0;
+            const catRows = cats.length ? cats.map(([c, v]) => `
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between text-xs"><span class="text-slate-300">${escapeHtml(c)}</span><span class="text-slate-100 font-mono">RM ${v.toFixed(2)} <span class="text-slate-500">(${total > 0 ? (v / total * 100).toFixed(0) : 0}%)</span></span></div>
+                    <div class="h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-700"><div class="h-full bg-rose-500/70" style="width:${catMax > 0 ? (v / catMax * 100).toFixed(1) : 0}%"></div></div>
+                </div>`).join('') : '<div class="text-[11px] text-slate-500">本月暂无开销记录。</div>';
+            const detail = all.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map(e => {
+                const tag = e.auto
+                    ? '<span class="text-[10px] bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded">自动 · 工作</span>'
+                    : `<button onclick="worklogDeleteExpense('${escapeQuotes(e.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition shrink-0" title="删除"><i class="fa-solid fa-trash-can"></i></button>`;
+                return `<div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-xl px-3 py-2">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                                <span class="text-slate-300">${escapeHtml(e.date || '未填日期')}</span>
+                                <span class="font-semibold text-slate-100">${escapeHtml(e.category)}</span>
+                                ${tag}
+                            </div>
+                            ${e.note ? `<div class="text-[11px] text-slate-400 break-all mt-0.5">${escapeHtml(e.note)}</div>` : ''}
+                        </div>
+                        <span class="text-rose-300 font-mono text-sm shrink-0">- RM ${worklogNum(e.amount).toFixed(2)}</span>
+                    </div>`;
+            }).join('');
+            const catOptions = WORKLOG_EXPENSE_CATS.map(c => `<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`).join('');
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-rose-300 flex items-center gap-2"><i class="fa-solid fa-receipt"></i> 每月全部开销 <span class="text-[11px] text-slate-400 font-normal">（${escapeHtml(monthLabel)}）</span></h3>
+                        <span class="text-sm font-bold text-rose-300 font-mono">合计 RM ${total.toFixed(2)}</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5"><div class="text-[11px] text-slate-400">工作相关（自动归类）</div><div class="text-base font-bold text-slate-100 font-mono">RM ${workTotal.toFixed(2)}</div></div>
+                        <div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5"><div class="text-[11px] text-slate-400">自己添加</div><div class="text-base font-bold text-slate-100 font-mono">RM ${manualTotal.toFixed(2)}</div></div>
+                    </div>
+                    <div class="space-y-2">${catRows}</div>
+                    <div class="border-t border-slate-700/70 pt-3 space-y-2">
+                        <div class="text-xs font-semibold text-slate-200">添加一笔开销（花在什么上）</div>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            <input id="wl-exp-date" type="date" value="${worklogTodayKey()}" class="${PAGE_FORM_INPUT}">
+                            <select id="wl-exp-cat" class="${PAGE_FORM_INPUT}">${catOptions}</select>
+                            <input id="wl-exp-amount" type="number" min="0" step="0.01" placeholder="金额 (RM)" class="${PAGE_FORM_INPUT}">
+                            <input id="wl-exp-note" type="text" maxlength="100" placeholder="备注（可选）" class="${PAGE_FORM_INPUT}">
+                        </div>
+                        <button onclick="worklogAddExpense()" class="bg-rose-500 hover:bg-rose-400 text-white font-bold px-4 py-2 rounded-xl text-sm shadow transition"><i class="fa-solid fa-plus mr-1"></i>添加开销</button>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="text-xs font-semibold text-slate-200">开销明细 <span class="text-[10px] text-slate-500">（工作记录的油费 / 保养 / 其他已自动归类，修改该条记录即可同步）</span></div>
+                        <div class="space-y-1.5">${detail || '<div class="text-[11px] text-slate-500">暂无明细。</div>'}</div>
+                    </div>
+                </div>`;
+        }
+
+        // 近 90 天工作数据 + 按你的真实效率预估「还需工作多少小时达成月度目标」。
+        function renderWorklogGoalProjection(page, items) {
+            const today = worklogTodayKey();
+            const cutoff = worklogKeyMinusDays(today, 89); // 含今天在内共 90 天
+            let hours = 0, income = 0, net = 0;
+            const days = new Set();
+            (items || []).forEach(it => {
+                const d = it.data || {};
+                const ds = String(d.date || '');
+                if (!ds || ds < cutoff || ds > today) return;
+                hours += worklogRecordHours(d);
+                income += worklogNum(d.income);
+                net += worklogNum(d.income) - worklogNum(d.fuel) - worklogNum(d.upkeep) - worklogNum(d.other);
+                days.add(ds);
+            });
+            const avgHourly = hours > 0 ? income / hours : 0;
+            const netHourly = hours > 0 ? net / hours : 0;
+            const avgPerDay = days.size > 0 ? hours / days.size : 0;
+            const month = worklogCurrentMonthKey();
+            const monthIncome = (items || []).filter(it => String((it.data || {}).date || '').startsWith(month))
+                .reduce((s, it) => s + worklogNum((it.data || {}).income), 0);
+            const target = loadWorklogTarget();
+            const remain = Math.max(0, target - monthIncome);
+            const hoursNeeded = avgHourly > 0 ? remain / avgHourly : 0;
+            const daysNeeded = avgPerDay > 0 ? hoursNeeded / avgPerDay : 0;
+            const have = hours > 0;
+            const stat = (label, value, cls) => `<div class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-3 py-2.5">
+                    <div class="text-[11px] text-slate-400">${label}</div>
+                    <div class="text-base font-bold ${cls || 'text-slate-100'} font-mono">${value}</div>
+                </div>`;
+            const conclusion = !have
+                ? '<span class="text-slate-400">近 90 天数据不足，先多记录几天，就能按你的真实效率预估「还需工作多少小时」。</span>'
+                : (remain <= 0
+                    ? '<span class="text-emerald-300 font-bold">本月目标已达成，继续保持！</span>'
+                    : `按近 90 天平均毛时薪 <strong class="text-amber-300">RM ${avgHourly.toFixed(2)}/时</strong> 估算：还需约 <strong class="text-amber-300">${worklogFmtHours(hoursNeeded)}</strong>（约 <strong class="text-amber-300">${daysNeeded.toFixed(1)} 个工作日</strong>）可达成本月目标。`);
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <h3 class="text-sm font-bold text-sky-300 flex items-center gap-2"><i class="fa-solid fa-bullseye"></i> 近 90 天工作数据 · 目标冲刺</h3>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        ${stat('近 90 天工时', worklogFmtHours(hours), 'text-sky-300')}
+                        ${stat('出勤天数', days.size + ' 天')}
+                        ${stat('平均毛时薪', 'RM ' + avgHourly.toFixed(2) + ' / 时', 'text-amber-300')}
+                        ${stat('平均净时薪', 'RM ' + netHourly.toFixed(2) + ' / 时', 'text-emerald-300')}
+                        ${stat('日均工时', avgPerDay.toFixed(1) + ' 小时')}
+                        ${stat('90 天毛收入', 'RM ' + income.toFixed(2), 'text-amber-300')}
+                    </div>
+                    <div class="text-xs text-slate-300 leading-relaxed bg-slate-900/60 border border-slate-700/70 rounded-xl px-3 py-2.5">
+                        本月已赚 <strong class="text-amber-300">RM ${monthIncome.toFixed(2)}</strong> / 目标 RM ${target.toFixed(2)}（还差 RM ${remain.toFixed(2)}）。${conclusion}
+                    </div>
+                </div>`;
+        }
+
+        // 健康档案（身高 / 体重 / BMI）与睡眠记录（几时睡 / 几时醒，自动算时长）。
+        function renderWorklogHealth() {
+            const body = worklogLoadBody();
+            const height = worklogNum(body.height), weight = worklogNum(body.weight);
+            const bmi = worklogBmi(height, weight);
+            const info = worklogBmiInfo(bmi);
+            const sleep = worklogSleepStats();
+            const rows = sleep.recent.map(e => {
+                const h = worklogSleepHours(e);
+                const warn = h > 0 && h < 7;
+                return `<div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-xl px-3 py-2">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                                <span class="text-slate-300">${escapeHtml(e.date || '')}</span>
+                                <span class="text-slate-100">${escapeHtml(e.sleep)} 睡 → ${escapeHtml(e.wake)} 醒</span>
+                                <span class="${warn ? 'text-rose-300' : 'text-sky-300'}">${worklogFmtHours(h)}</span>
+                            </div>
+                            ${e.note ? `<div class="text-[11px] text-slate-400 break-all mt-0.5">${escapeHtml(e.note)}</div>` : ''}
+                        </div>
+                        <button onclick="worklogDeleteSleep('${escapeQuotes(e.id)}')" class="text-[11px] bg-slate-700 hover:bg-rose-600 text-slate-200 px-2 py-1 rounded transition shrink-0" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>`;
+            }).join('') || '<div class="text-[11px] text-slate-500">暂无睡眠记录，先添加一条吧。</div>';
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <h3 class="text-sm font-bold text-emerald-400 flex items-center gap-2"><i class="fa-solid fa-notes-medical"></i> 健康档案与睡眠记录</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-3">
+                            <div class="text-xs font-semibold text-slate-200">身体数据 <span class="text-[10px] text-slate-500">（自动算 BMI）</span></div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <label class="block"><span class="block text-[11px] text-slate-400 mb-1">身高 (cm)</span><input id="wl-body-h" type="number" min="0" step="0.1" value="${height || ''}" onchange="worklogSetBody()" class="${PAGE_FORM_INPUT}"></label>
+                                <label class="block"><span class="block text-[11px] text-slate-400 mb-1">体重 (kg)</span><input id="wl-body-w" type="number" min="0" step="0.1" value="${weight || ''}" onchange="worklogSetBody()" class="${PAGE_FORM_INPUT}"></label>
+                            </div>
+                            <div class="text-xs text-slate-300">BMI：<strong class="${info.cls} font-mono">${bmi > 0 ? bmi.toFixed(1) : '—'}</strong> <span class="${info.cls}">（${info.label}）</span><span class="text-slate-500"> · 正常区间 18.5～24.9（WHO）</span></div>
+                        </div>
+                        <div class="space-y-3">
+                            <div class="text-xs font-semibold text-slate-200">睡眠记录 <span class="text-[10px] text-slate-500">（几时睡 / 几时醒，自动算时长）</span></div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <input id="wl-sleep-date" type="date" value="${worklogTodayKey()}" class="${PAGE_FORM_INPUT}">
+                                <input id="wl-sleep-note" type="text" maxlength="100" placeholder="备注（可选）" class="${PAGE_FORM_INPUT}">
+                                <label class="block"><span class="block text-[11px] text-slate-400 mb-1">几点睡</span><input id="wl-sleep-at" type="time" value="23:00" class="${PAGE_FORM_INPUT}"></label>
+                                <label class="block"><span class="block text-[11px] text-slate-400 mb-1">几点醒</span><input id="wl-sleep-wake" type="time" value="07:00" class="${PAGE_FORM_INPUT}"></label>
+                            </div>
+                            <button onclick="worklogAddSleep()" class="bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-4 py-2 rounded-xl text-sm shadow transition"><i class="fa-solid fa-plus mr-1"></i>添加睡眠</button>
+                        </div>
+                    </div>
+                    ${sleep.recent.length ? `<div class="text-[11px] text-slate-400">近 7 次平均睡眠：<strong class="text-sky-300">${sleep.avgHours.toFixed(1)} 小时</strong>（成年人建议每晚 ≥7 小时）。</div>` : ''}
+                    <div class="space-y-1.5">${rows}</div>
+                </div>`;
+        }
+
         // 汇总卡：所选月份的出勤天数 / 工时 / 收入 / 花费 / 净收入 / 时薪 + 目标进度。
         function renderWorklogSummary(page, items) {
             const month = worklogMonth || worklogCurrentMonthKey();
@@ -5769,23 +6141,139 @@
                 </div>`;
         }
 
-        // 骑行防疲劳与恢复提示（可折叠）。
+        // 每天轮换的一条通用注意事项（按当天在一年中的序号取模）。
+        const WORKLOG_ROTATING_TIPS = [
+            { title: '久骑拉伸', text: '收工后花 5 分钟做猫牛式、靠墙扩胸、转腰，缓解颈肩与下背僵硬；久骑最容易累积腰背劳损。', src: '' },
+            { title: '护眼 20-20-20', text: '每用眼 20 分钟，抬头看 20 英尺（约 6 米）外的地方 20 秒，减轻长时间盯路面与手机的视疲劳。', src: '' },
+            { title: '别空腹上工', text: '出门前吃点有蛋白质的主食，随身带坚果 / 香蕉；少喝高糖能量饮料，避免血糖骤升骤降带来的犯困。', src: '' },
+            { title: '防晒与袖套', text: '户外紫外线强，戴袖套、涂防晒、戴好头盔内衬，保护皮肤与头皮。', src: '' },
+            { title: '车况检查', text: '出发前快速检查刹车、胎压、灯光与头盔扣带，装备可靠是最实在的安全保障。', src: '' },
+            { title: '压力调节', text: '压力大时做几次 4-7-8 呼吸（吸 4 秒、憋 7 秒、呼 8 秒），收工后找家人或朋友聊聊，别把情绪憋着。', src: '' },
+            { title: '腕部放松', text: '长时间握把易手腕麻木，等餐时做腕部环绕与屈伸拉伸，预防腕管不适。', src: '' },
+            { title: '及时排解', text: '骑车多喝水但别长时间憋尿，及时排解可降低泌尿系统感染风险。', src: '' }
+        ];
+
+        // 今日骑行与恢复建议：按「今天的工时 / 近 7 天 / 连续出勤 / 睡眠 / 体重 / 时段」自动生成每日建议。
+        // 阈值与结论参照 WHO / ILO / AASM / CDC-NIOSH 的公开建议，来源见下方折叠区。
+        function renderWorklogDailyAdvice(items) {
+            const today = worklogTodayKey();
+            const list = items || [];
+            const recsOf = (ds) => list.filter(it => String((it.data || {}).date || '') === ds);
+            const todayRecs = recsOf(today);
+            let todayHours = 0, latestEndMin = -1;
+            todayRecs.forEach(it => {
+                const d = it.data || {};
+                todayHours += worklogRecordHours(d);
+                [d.end, d.end2].forEach(t => { const m = worklogToMin(t); if (m != null && m > latestEndMin) latestEndMin = m; });
+            });
+            const cutoff7 = worklogKeyMinusDays(today, 6);
+            let weekHours = 0;
+            list.forEach(it => {
+                const d = it.data || {};
+                const ds = String(d.date || '');
+                if (ds >= cutoff7 && ds <= today) weekHours += worklogRecordHours(d);
+            });
+            let streak = 0;
+            for (let i = 0; i < 30; i++) { const k = worklogKeyMinusDays(today, i); if (recsOf(k).length) streak++; else if (i > 0) break; }
+            const p = zonedParts(displayTz(), new Date());
+            const sleep = worklogSleepStats();
+            const body = worklogLoadBody();
+            const bmi = worklogBmi(worklogNum(body.height), worklogNum(body.weight));
+
+            const tips = [];
+            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
+            const hhmm = (min) => String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+
+            if (!todayRecs.length) push('info', 'fa-circle-info', '今天还没记录', '录入今天的出发 / 回家时间后，这里会自动给出当天的防疲劳、睡眠与恢复建议。', '');
+
+            // —— 工作与恢复 ——
+            if (todayHours >= 10) push('warn', 'fa-triangle-exclamation', '今日工时偏长', `今天已工作 ${worklogFmtHours(todayHours)}，明显超过常见的每日 8 小时。长期每周工作 ≥55 小时会令中风与缺血性心脏病风险显著上升，收工后务必充分休息。`, 'WHO / ILO');
+            else if (todayHours >= 6) push('info', 'fa-hourglass-half', '注意分段休息', `今天已工作 ${worklogFmtHours(todayHours)}。建议「工作 50～90 分钟 → 下车活动 5～10 分钟」，别一次连轴转。`, 'ILO / OSHA');
+            if (weekHours >= 55) push('warn', 'fa-heart-pulse', '一周工时超标', `近 7 天累计 ${worklogFmtHours(weekHours)}，已到 WHO / ILO 提示的高风险区间（每周 ≥55 小时）。请尽快安排一天完全不接单的休息日。`, 'WHO / ILO');
+            else if (weekHours >= 45) push('info', 'fa-heart-pulse', '一周工时偏高', `近 7 天累计 ${worklogFmtHours(weekHours)}。注意保留休息日，别让疲劳累积。`, 'WHO / ILO');
+            if (streak >= 7) push('warn', 'fa-bed', '建议安排休息日', `你已连续出勤 ${streak} 天没有休息。恢复不足会放大疲劳与事故风险，这周至少安排 1 天彻底休息。`, 'CDC / NIOSH');
+            else if (streak >= 5) push('info', 'fa-bed', '该安排休息了', `已连续出勤 ${streak} 天，建议这一两天安排半天到一天的休息。`, 'CDC / NIOSH');
+            if (latestEndMin >= 22 * 60 + 30) push('warn', 'fa-moon', '晚归影响睡眠', `今天最晚 ${hhmm(latestEndMin)} 才收工。回家还要洗澡、吃饭、放松，很容易拖到凌晨才睡。建议到家先洗澡，睡前 1 小时放下手机、别喝咖啡 / 浓茶，固定入睡时间。`, 'AASM / SRS');
+
+            // —— 睡眠 ——
+            if (!sleep.last) {
+                push('info', 'fa-bed', '记录你的睡眠', '填一条「几点睡 / 几点醒」，这里会自动算出睡了多久，并按 7 小时底线给出提醒。', '');
+            } else {
+                const lh = worklogSleepHours(sleep.last);
+                if (lh > 0 && lh < 7) push('warn', 'fa-bed', '昨晚睡眠不足', `昨晚约睡 ${worklogFmtHours(lh)}，低于成年人建议的每晚 7 小时以上。长期睡眠不足会削弱免疫、增加心血管与代谢问题风险，而且人会误以为自己状态还行。`, 'AASM / SRS / CDC');
+                else if (lh >= 7) push('good', 'fa-bed', '睡眠达标', `昨晚约睡 ${worklogFmtHours(lh)}，达到成年人 7 小时以上的建议，继续保持规律作息。`, 'AASM / SRS');
+                const sleepMin = worklogToMin(sleep.last.sleep);
+                if (sleepMin != null && (sleepMin >= 23 * 60 + 30 || sleepMin < 3 * 60)) push('warn', 'fa-moon', '入睡偏晚', `最近一次约 ${escapeHtml(sleep.last.sleep)} 才睡。夜间强光（手机、车灯）会抑制褪黑素、推迟入睡，长期颠倒作息会打乱皮质醇等激素节律。尽量固定入睡时间、睡前调暗灯光。`, 'CDC / NIOSH');
+                if (sleep.avgHours > 0 && sleep.avgHours < 7) push('info', 'fa-chart-simple', '睡眠欠账', `近 7 次记录平均睡 ${sleep.avgHours.toFixed(1)} 小时，低于 7 小时建议值。可以早点结束晚班、把洗澡与放松前移，给自己留够睡眠时间。`, 'AASM / SRS');
+            }
+
+            // —— 运动 ——
+            push('info', 'fa-person-biking', '本周运动建议', '成人每周建议累计 150～300 分钟中等强度运动（WHO）。骑行本身就有活动量，但久骑造成的颈肩、腰背紧张要靠拉伸与核心训练补回来，收工后各做 5～10 分钟即可。', 'WHO');
+
+            // —— 荷尔蒙 / 作息节律 ——
+            if (latestEndMin >= 21 * 60 || todayHours >= 9) push('info', 'fa-wave-square', '荷尔蒙与作息节律', '长时间高强度工作与晚归会让身体持续处于应激状态（皮质醇、肾上腺素偏高），又抑制夜间褪黑素分泌；白天皮质醇该高却低、夜里该低却高，久了就容易白天犯困、夜里难睡。规律作息 + 睡前远离强光是最有效的调节。', 'CDC / NIOSH');
+
+            // —— 补水 / 高温 ——
+            if (p.hour >= 11 && p.hour <= 15) push('warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
+            push('info', 'fa-droplet', '补水与电解质', '高温下每小时约补 750ml 水、每 15～20 分钟喝几口；大量出汗持续数小时时，补充含电解质的饮品，少喝高糖 / 高咖啡因饮料，别等口渴才喝。', 'ILO / CDC-NIOSH');
+
+            // —— 健康档案 / BMI ——
+            if (!(worklogNum(body.height) > 0 && worklogNum(body.weight) > 0)) {
+                push('info', 'fa-weight-scale', '补全健康档案', '填写身高体重后，这里会显示你的 BMI，并按体重状况给出饮食与运动提醒。', '');
+            } else {
+                const info = worklogBmiInfo(bmi);
+                if (bmi >= 25) push('warn', 'fa-weight-scale', '体重管理提醒', `你的 BMI 约 ${bmi.toFixed(1)}（${info.label}）。结合规律运动与少糖少油的饮食，循序渐进地减重对心血管与关节负担都有好处。`, 'WHO');
+                else if (bmi < 18.5) push('warn', 'fa-weight-scale', '偏瘦提醒', `你的 BMI 约 ${bmi.toFixed(1)}（偏瘦）。注意规律三餐与蛋白质摄入，别用能量饮料代替正餐。`, 'WHO');
+                else push('good', 'fa-weight-scale', '体重正常', `你的 BMI 约 ${bmi.toFixed(1)}，处于正常区间，继续保持规律作息与运动。`, 'WHO');
+            }
+
+            // —— 每日轮换注意事项 ——
+            const rot = WORKLOG_ROTATING_TIPS[worklogDayOfYear(today) % WORKLOG_ROTATING_TIPS.length];
+            push('info', 'fa-lightbulb', '今日注意事项 · ' + rot.title, rot.text, rot.src);
+
+            const clsOf = (l) => l === 'warn' ? 'border-rose-500/40 bg-rose-900/20' : l === 'good' ? 'border-emerald-500/40 bg-emerald-900/20' : 'border-slate-600/60 bg-slate-900/50';
+            const colorOf = (l) => l === 'warn' ? 'text-rose-300' : l === 'good' ? 'text-emerald-300' : 'text-sky-300';
+            const cards = tips.map(t => `
+                <div class="border ${clsOf(t.level)} rounded-xl px-3 py-2.5 space-y-1">
+                    <div class="flex items-center gap-2 text-xs font-bold ${colorOf(t.level)}"><i class="fa-solid ${t.icon}"></i> ${escapeHtml(t.title)}</div>
+                    <div class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(t.text)}</div>
+                    ${t.src ? `<div class="text-[10px] text-slate-500">依据：${escapeHtml(t.src)}</div>` : ''}
+                </div>`).join('');
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-heart-pulse"></i> 今日骑行与恢复建议 <span class="text-[11px] text-slate-400 font-normal">（按你的工时 / 睡眠 / 体重自动生成）</span></h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${cards}</div>
+                    ${renderWorklogTips()}
+                </div>`;
+        }
+
+        // 通用防疲劳建议与机构依据（可折叠）。
         function renderWorklogTips() {
-            return `<details class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-xs text-slate-300">
-                <summary class="cursor-pointer text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-heart-pulse"></i> 骑行防疲劳与恢复提示（点开查看）</summary>
+            return `<details class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-4 shadow text-xs text-slate-300">
+                <summary class="cursor-pointer text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-book-medical"></i> 通用防疲劳建议与机构依据（点开查看）</summary>
                 <ul class="mt-3 space-y-2 list-disc pl-5 leading-relaxed">
                     <li><strong>85 分钟法则</strong>：连续骑行约 1 小时 25 分钟后，手臂 / 肩颈 / 下背会进入明显疲劳期。每接单约 90 分钟，趁等餐或停在阴凉处下车、摘头盔站立 5～10 分钟，做扩胸 / 转腰拉伸。</li>
-                    <li><strong>避开高温</strong>：中午体感常达 36～38°C，尽量把主力时段放在清晨与傍晚，中午回家避暑。</li>
-                    <li><strong>补水</strong>：每小时喝几口白开水，别等口渴，也少喝高糖冰饮（血糖骤升骤降更易犯困）。</li>
-                    <li><strong>午睡</strong>：午饭后 13:30–15:00 之间安排 45～60 分钟小睡，能清空上午累积的神经疲劳；午饭七分饱。</li>
+                    <li><strong>睡眠底线</strong>：成年人每晚建议睡满 7 小时以上（AASM / 睡眠研究学会）；长期不足 6 小时，反应速度等同酒驾。收工后先洗澡、睡前 1 小时远离手机与咖啡因。</li>
+                    <li><strong>周工时</strong>：WHO 与 ILO 指出，每周工作 ≥55 小时会令中风风险约增 35%、缺血性心脏病死亡风险约增 17%；每周应至少留 1 天完全休息。</li>
+                    <li><strong>补水</strong>：高温下每小时约 750ml 水、每 15～20 分钟喝几口；大量出汗时补含电解质饮品，少喝高糖 / 高咖啡因饮料（ILO / CDC-NIOSH）。</li>
+                    <li><strong>高温避暑</strong>：中午 11:00～15:00 尽量避暑，把主力时段放在清晨与傍晚；户外作业应增加休息频率与时长（ILO / OSHA）。</li>
+                    <li><strong>运动与恢复</strong>：成年人每周建议 150～300 分钟中等强度活动（WHO）；骑行之外做点拉伸与核心训练，能减轻久骑的腰背劳损。</li>
                     <li><strong>危险信号</strong>：频繁打哈欠、转弯路线变宽、换挡生硬、盯着前车尾灯发呆 —— 说明接近「微睡眠」，立即下线回家。</li>
-                    <li><strong>睡眠底线</strong>：夜间保证 7.5～8 小时连续睡眠；长期不足 6 小时，反应速度等同酒驾。</li>
                     <li><strong>保障</strong>：留意 PERKESO 自雇人士社险（SESSS）是否在有效期内，每天在路上跑几小时，有保障更安心。</li>
                 </ul>
+                <div class="mt-3 pt-3 border-t border-slate-700/70 text-[10px] text-slate-500 leading-relaxed space-y-1">
+                    <div>参考来源（点击查看）：</div>
+                    <div><a href="https://www.who.int/news/item/17-05-2021-long-working-hours-increasing-deaths-from-heart-disease-and-stroke-who-ilo" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">WHO / ILO：长工时与心血管疾病、中风风险</a></div>
+                    <div><a href="https://www.who.int/initiatives/behealthy/physical-activity" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">WHO：成人身体活动建议（每周 150–300 分钟）</a></div>
+                    <div><a href="https://aasm.org/advocacy/position-statements/adult-sleep-duration-health-advisory/" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">AASM / 睡眠研究学会：成人每晚睡眠时长建议</a></div>
+                    <div><a href="https://www.ilo.org/resource/news/recommendations-health-and-safety-amidst-heatwaves" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">ILO：高温作业的健康与安全建议</a></div>
+                    <div><a href="https://www.cdc.gov/niosh/heat-stress/recommendations/index.html" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">CDC / NIOSH：高温作业补水与休息建议</a></div>
+                    <div><a href="https://www.cdc.gov/niosh/bulletin/2016/shift-work.html" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">CDC / NIOSH：轮班 / 长工时对睡眠与昼夜节律的影响</a></div>
+                </div>
             </details>`;
         }
 
-        // 工作记录页主体：汇总卡 + 录入表单 + 记录明细 + 防疲劳提示。
+        // 工作记录页主体：汇总卡 + 目标冲刺 + 录入表单 + 储蓄 + 开销 + 健康/睡眠 + 记录明细 + 每日建议。
         function renderWorklogPage(page) {
             const items = page.items || [];
             const canSubmit = !!page.canSubmit;
@@ -5811,7 +6299,7 @@
             const month = worklogMonth || worklogCurrentMonthKey();
             const listItems = month === 'all' ? items.slice() : items.filter(it => String((it.data || {}).date || '').startsWith(month));
             listItems.sort((a, b) => String((b.data || {}).date || '').localeCompare(String((a.data || {}).date || '')));
-            return `${renderWorklogSummary(page, items)}${formCard}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogTips()}`;
+            return `${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogHealth()}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogDailyAdvice(items)}`;
         }
 
         // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。
