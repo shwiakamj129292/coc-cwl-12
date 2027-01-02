@@ -434,7 +434,7 @@ const SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS clans (id TEXT PRIMARY KEY, page_id TEXT NOT NULL DEFAULT 'main', sort INTEGER NOT NULL, name TEXT NOT NULL, tag TEXT NOT NULL, rank TEXT NOT NULL, category TEXT NOT NULL, capacity INTEGER NOT NULL, time TEXT NOT NULL, requirement TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, clan_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, owner_token TEXT NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_entries_clan ON entries(clan_id, role, created_at)",
-  "CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, type TEXT NOT NULL, clan TEXT NOT NULL, details TEXT NOT NULL, operator TEXT NOT NULL, token TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, type TEXT NOT NULL, clan TEXT NOT NULL, details TEXT NOT NULL, operator TEXT NOT NULL, token TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '')",
   "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS device_tokens (token TEXT PRIMARY KEY, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS archives (id INTEGER PRIMARY KEY AUTOINCREMENT, period TEXT NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL)",
@@ -521,7 +521,9 @@ async function ensureSchema(db) {
     "ALTER TABLE report_games ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
     // 手动指定的封面（0017）：网页上挑的封面写在这里，上报同步只改 cover_url、不碰这一列，
     // 因此「已有封面不会被同步覆盖，除非手动改」。置空即恢复用上报的封面。
-    "ALTER TABLE report_games ADD COLUMN cover_override TEXT NOT NULL DEFAULT ''"
+    "ALTER TABLE report_games ADD COLUMN cover_override TEXT NOT NULL DEFAULT ''",
+    // 审计日志完整数据（0023）：每条操作同时记录「完整数据 JSON」，日后可据此找回 / 核对数据。
+    "ALTER TABLE logs ADD COLUMN payload TEXT NOT NULL DEFAULT ''"
   ];
   for (const sql of columnMigrations) {
     try { await stmt(db, sql).run(); } catch (error) { /* 忽略：列已存在 / 表不存在 */ }
@@ -2926,12 +2928,29 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
   return { rev: Number.parseInt((revRow && revRow.value) || "0", 10), pages };
 }
 
-function logStatement(db, type, clan, details, operator, token, time = Date.now()) {
+// 审计日志 payload 上限：完整数据（JSON）超过则截断，避免单条日志过大撑爆 D1。
+// 说明：payload 用于「日后核对 / 找回数据」，是只增不改的历史快照。
+const MAX_LOG_PAYLOAD = 40000;
+// 把任意 payload 规整为可入库的字符串（对象/数组自动 JSON 化），超长截断，异常返回空串。
+function clipLogPayload(payload) {
+  if (payload == null || payload === "") return "";
+  let text;
+  try {
+    text = typeof payload === "string" ? payload : JSON.stringify(payload);
+  } catch (error) {
+    return "";
+  }
+  if (!text) return "";
+  return text.length > MAX_LOG_PAYLOAD ? text.slice(0, MAX_LOG_PAYLOAD) : text;
+}
+// 写一条审计日志。changes()>0 时才真正插入：保证「业务写入失败则不留日志」。
+// payload：该次操作的完整数据（JSON 字符串或对象），供日后核对 / 找回数据。
+function logStatement(db, type, clan, details, operator, token, time = Date.now(), payload = "") {
   return stmt(
     db,
-    "INSERT INTO logs(time, type, clan, details, operator, token) " +
-      "SELECT ?, ?, ?, ?, ?, ? WHERE changes() > 0",
-    time, type, clan, details, operator || "群友", token || "未知签名"
+    "INSERT INTO logs(time, type, clan, details, operator, token, payload) " +
+      "SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0",
+    time, type, clan, details, operator || "群友", token || "未知签名", clipLogPayload(payload)
   );
 }
 
@@ -3932,10 +3951,11 @@ async function handle(request, env) {
           "ON CONFLICT(page_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
         pageId, kind, serialized, Date.now()
       ),
-      stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'WORKLOG', ?, ?, ?, ?)",
-        Date.now(), `页面：${page.title}`, detail, actor.name, actor.token
+      // 审计日志：记录动作 + 该类型的完整数据（供日后核对 / 找回）。
+      logStatement(
+        db, "WORKLOG", `页面：${page.title}`, detail,
+        actor.name, actor.token, Date.now(),
+        JSON.stringify({ kind, action: String(body.action || "set"), value: body.value })
       ),
       revStatement(db)
     ]);
@@ -3962,10 +3982,19 @@ async function handle(request, env) {
       : assigned
         ? { name: manager.tag || "管理者", token: manager.tag || manager.id }
         : { name: "访客", token: itemDevice || "未知签名" };
-    // 从记录内容里取前几个非空字段做摘要，便于审计日志看得懂「改了哪条」。
-    const summarizeItem = (obj) => Object.values(obj || {})
-      .map(v => String(v == null ? "" : v).trim())
-      .filter(Boolean).slice(0, 3).join(' / ').slice(0, 60);
+    // 本页字段定义（用于把记录内容转成「字段名：值」的审计摘要）。
+    const pageFieldDefs = parsePageFields(page.fields);
+    const fieldLabelOf = (key) => {
+      const def = pageFieldDefs.find(f => f && f.key === key);
+      return (def && def.label) || key;
+    };
+    // 把一条记录的全部非空字段转成审计摘要（字段名：值，逗号分隔），尽量完整以便日后核对 / 找回。
+    const summarizeItem = (obj) => Object.entries(obj || {})
+      .map(([key, value]) => [fieldLabelOf(key), String(value == null ? "" : value).trim()])
+      .filter(([, value]) => value)
+      .map(([label, value]) => `${label}：${value}`)
+      .join('，')
+      .slice(0, 300);
 
     if (method === "POST" && !itemId) {
       if (page.access === "admin" && !admin && !assigned) return json({ error: "没有操作权限" }, 403);
@@ -4003,13 +4032,13 @@ async function handle(request, env) {
         ),
         revStatement(db)
       ];
-      // 全部来源（管理员 / 管理者 / 访客）的新增都写入审计日志，做到「全部改动都留痕」。
-      statements.splice(1, 0, stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'ADD', ?, ?, ?, ?)",
-        Date.now(), `页面：${page.title}`,
+      // 全部来源（管理员 / 管理者 / 访客）的新增都写入审计日志（含完整数据），
+      // 做到「全部改动都留痕」，日后可据此核对 / 找回任何一次录入。
+      statements.splice(1, 0, logStatement(
+        db, "ADD", `页面：${page.title}`,
         `${managerCanSubmit ? "代他人报名新增记录" : "新增填报记录"}${summary ? "：" + summary : ""}`,
-        itemActor.name, itemActor.token
+        itemActor.name, itemActor.token, Date.now(),
+        JSON.stringify({ itemId: id, data })
       ));
       await batch(db, statements);
       return json({ ok: true, id });
@@ -4026,13 +4055,12 @@ async function handle(request, env) {
         stmt(db, "DELETE FROM page_items WHERE id = ? AND page_id = ?", itemId, pageId),
         revStatement(db)
       ];
-      // 全部来源的删除都写入审计日志（含被删记录的内容摘要），删除痕迹永久保留。
-      statements.splice(1, 0, stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'REMOVE', ?, ?, ?, ?)",
-        Date.now(), `页面：${page.title}`,
+      // 全部来源的删除都写入审计日志（含被删记录的完整数据），删除痕迹与内容永久保留。
+      statements.splice(1, 0, logStatement(
+        db, "REMOVE", `页面：${page.title}`,
         `删除填报记录${removedSummary ? "：" + removedSummary : ""}`,
-        itemActor.name, itemActor.token
+        itemActor.name, itemActor.token, Date.now(),
+        JSON.stringify({ itemId, data: safeParseObject(item.data) })
       ));
       await batch(db, statements);
       return json({ ok: true });
@@ -4054,13 +4082,12 @@ async function handle(request, env) {
         stmt(db, "UPDATE page_items SET data = ? WHERE id = ? AND page_id = ?", JSON.stringify(data), itemId, pageId),
         revStatement(db)
       ];
-      // 全部来源的修改都写入审计日志（含修改后的内容摘要）。
-      statements.splice(1, 0, stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
-        Date.now(), `页面：${page.title}`,
+      // 全部来源的修改都写入审计日志（同时留存「修改前 → 修改后」的完整数据）。
+      statements.splice(1, 0, logStatement(
+        db, "EDIT", `页面：${page.title}`,
         `修改填报记录${editedSummary ? "：" + editedSummary : ""}`,
-        itemActor.name, itemActor.token
+        itemActor.name, itemActor.token, Date.now(),
+        JSON.stringify({ itemId, before: safeParseObject(item.data), after: data })
       ));
       await batch(db, statements);
       return json({ ok: true });
@@ -4196,6 +4223,19 @@ async function handle(request, env) {
       if (next.takeover) { pw.enabled = false; pw.hash = ""; }
       const operator = isAdmin ? "管理员" : (isSuper ? SUPER_MANAGER_NAME : "管理者");
       const logToken = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
+      // 对比保存前后的自定义模块（blocks），把「新增 / 移除的模块（含模板）及其完整数据」记入审计日志，
+      // 满足「以后不管加入什么新模板都要记录下来，并自动录入那个模板的全部数据」。
+      const prevBlocks = Array.isArray(safeParseJson(page.blocks)) ? safeParseJson(page.blocks) : [];
+      const nextBlocks = Array.isArray(next.blocks) ? next.blocks : [];
+      const prevBlockIds = new Set(prevBlocks.map(b => b && b.id).filter(Boolean));
+      const nextBlockIds = new Set(nextBlocks.map(b => b && b.id).filter(Boolean));
+      const addedBlocks = nextBlocks.filter(b => b && b.id && !prevBlockIds.has(b.id));
+      const removedBlocks = prevBlocks.filter(b => b && b.id && !nextBlockIds.has(b.id));
+      const blockNote = [
+        addedBlocks.length ? `新增模块 ${addedBlocks.length} 个` : "",
+        removedBlocks.length ? `移除模块 ${removedBlocks.length} 个` : ""
+      ].filter(Boolean).join("，");
+      const configNote = `更新本页设置（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`;
       await batch(db, [
         stmt(
           db,
@@ -4205,12 +4245,15 @@ async function handle(request, env) {
           next.fontFamily, next.fontScale, JSON.stringify(next.texts), next.timezone, JSON.stringify(next.modules),
           JSON.stringify(next.worklayout), JSON.stringify(next.blocks), next.takeover ? 1 : 0, pageId
         ),
-        stmt(
-          db,
-          "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
-          Date.now(), `页面：${next.title}`,
-          `更新本页设置（${next.access === "public" ? "公开" : "仅管理员"}${pw.enabled ? "，已开启访问密码" : ""}）`,
-          operator, logToken
+        logStatement(
+          db, "EDIT", `页面：${next.title}`,
+          blockNote ? `${configNote}；${blockNote}` : configNote,
+          operator, logToken, Date.now(),
+          JSON.stringify({
+            title: next.title, access: next.access, formEnabled: next.formEnabled, submitAccess: next.submitAccess,
+            fields: next.fields, texts: next.texts, modules: next.modules, worklayout: next.worklayout,
+            addedBlocks, removedBlocks, blockCount: nextBlocks.length
+          })
         ),
         revStatement(db)
       ]);
@@ -4699,7 +4742,9 @@ async function handle(request, env) {
         clan: row.clan,
         details: row.details,
         operator: row.operator,
-        token: /^[a-f0-9]{48}$/i.test(row.token || "") ? ADMIN_LOG_TOKEN : row.token
+        token: /^[a-f0-9]{48}$/i.test(row.token || "") ? ADMIN_LOG_TOKEN : row.token,
+        // 完整数据快照（JSON 字符串）：用于日后核对 / 找回被改删的数据。
+        payload: row.payload || ""
       }))
     });
   }

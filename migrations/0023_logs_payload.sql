@@ -1,0 +1,15 @@
+-- 审计日志「完整数据」列（payload）。
+--
+-- 「记录全部数据」功能升级为「全能审计」：除了原有的文字摘要（details），
+-- 再为每条操作写入一份**完整数据 JSON**（payload），用于日后核对 / 找回被改删的数据。
+-- 例如：新增 / 修改 / 删除的页面记录含全部字段值；工作记录的每次改动含该类型完整数据；
+-- 页面保存含新增 / 移除的模块（模板）及其全部配置。这样「检查什么数据丢了，看记录就行」。
+--
+-- 形如：
+--   page_items 新增： {"itemId":"pi_xxx","data":{"date":"2027-01-01","income":"73.96","fuel":"5"}}
+--   page_items 修改： {"itemId":"pi_xxx","before":{...},"after":{...}}
+--   工作记录开销：   {"kind":"expenses","action":"add","value":[{"date":"2027-01-01","category":"油费","amount":5}]}
+--   页面保存：       {"addedBlocks":[...],...}
+-- 说明：
+--   payload 为只增不改的历史快照，单条超过上限（约 40KB）时截断；早期日志无 payload 时回退为空串。
+ALTER TABLE logs ADD COLUMN payload TEXT NOT NULL DEFAULT '';
