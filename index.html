@@ -699,6 +699,8 @@
             </div>
         </div>
         </div><!-- /#signup-section -->
+        <!-- 主界面自定义模块（管理员可在气泡「本页模块」中增删 / 编辑） -->
+        <div id="main-blocks-container" class="space-y-4"></div>
         </div><!-- /#main-view -->
 
         <!-- 自定义页面视图（导航切换到具体页面时填充） -->
@@ -1014,6 +1016,22 @@
             <div class="flex space-x-3 pt-2">
                 <button type="button" onclick="closeLandingModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
                 <button type="button" onclick="saveLandingFromModal()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 本页自定义模块编辑弹窗（由 openBlockModal / renderBlockModal 驱动） -->
+    <div id="block-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-xl rounded-2xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[88vh]">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-cubes"></i> 本页模块</h3>
+                <button type="button" onclick="closeBlockModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">给本页添加可自定义的功能模块：清单 / 待办、计数器 / 累计金额、自定义表单、文本 / 说明、链接 / 按钮、数据表格。最多 40 个。</p>
+            <div id="block-modal-body" class="overflow-y-auto pr-1 flex-1 space-y-3"></div>
+            <div class="flex space-x-3 pt-3 border-t border-slate-800">
+                <button type="button" onclick="closeBlockModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
+                <button type="button" onclick="blockModalSave()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
             </div>
         </div>
     </div>
@@ -2999,6 +3017,8 @@
                 if (mainAsPage) {
                     // 主界面同样「按本页」管理：管理员可管理主界面的设置、文案、段位、部落、报名与功能模块。
                     add('look', 'pageSettings', '本页设置', barBtn('openMainPageModal()', 'fa-sliders', '本页设置'));
+                    add('look', 'pageBlocks', '本页模块', barBtn("openBlockModal('main')", 'fa-cubes', '本页模块',
+                        { title: '给本页添加 / 编辑可自定义的功能模块（清单、计数器、表单、文本、链接、表格）' }));
                     add('look', 'pageFont', '字体设置', barBtn('openFontModal()', 'fa-font', '字体设置'));
                     add('look', 'pageText', '本页文案', barBtn('toggleTextEditMode()', 'fa-pen-to-square', '本页文案',
                         { id: 'text-edit-toggle-btn', title: '修改主界面的术语 / 文字（全部页面默认沿用）' }));
@@ -3019,6 +3039,8 @@
                 } else if (page && canManagePage(page)) {
                     // 本页设置：改本页标题 / 图标 / 正文 / 访问密码 / 数据填报表 / 本页字体（管理员与页面管理者均可改）。
                     add('look', 'pageSettings', '本页设置', barBtn(`openPageEditModal('${pid}')`, 'fa-sliders', '本页设置'));
+                    add('look', 'pageBlocks', '本页模块', barBtn("openBlockModal('" + pid + "')", 'fa-cubes', '本页模块',
+                        { title: '给本页添加 / 编辑可自定义的功能模块（清单、计数器、表单、文本、链接、表格）' }));
                     add('look', 'pageFont', '字体设置', barBtn(`openPageFontModal('${pid}')`, 'fa-font', '字体设置'));
                     add('look', 'pageText', '本页文案', barBtn('togglePageTextEditMode()', 'fa-pen-to-square', '本页文案', { id: 'page-text-edit-toggle-btn', title: '修改本页的术语 / 文字（只影响本页，如把「部落」改成你想要的说法）' }));
                     if (page.canManageRanks) add('site', 'pageRanks', '本页段位管理', barBtn(`openPageRankModal('${pid}')`, 'fa-layer-group', '本页段位管理'));
@@ -6088,6 +6110,8 @@
                 libBox.classList.toggle('hidden', !showLib);
                 if (showLib) loadPageLibrary('main', 'main-library-container');
             }
+            // 主界面自定义模块（放在最后渲染，避免被上方的部落列表等覆盖）。
+            renderMainBlocks();
         }
 
         // ===== 自定义页面：主界面之外可无限新增页面，每页可设公开 / 仅管理员 =====
@@ -6592,7 +6616,7 @@
                 const wlContent = page.content
                     ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                     : '';
-                wrap.innerHTML = `${wlContent}${renderWorklogPage(page)}`;
+                wrap.innerHTML = `${wlContent}${renderWorklogPage(page)}${renderPageBlocks(page)}`;
                 paintSyncBadge(document.getElementById('page-sync-badge'));
                 return;
             }
@@ -6602,7 +6626,7 @@
                 const dlContent = page.content
                     ? `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(page.content)}</div>`
                     : '';
-                wrap.innerHTML = `${dlContent}${renderDebtlogPage(page)}`;
+                wrap.innerHTML = `${dlContent}${renderDebtlogPage(page)}${renderPageBlocks(page)}`;
                 paintSyncBadge(document.getElementById('page-sync-badge'));
                 return;
             }
@@ -6621,7 +6645,7 @@
                     </div>`;
                     return;
                 }
-                wrap.innerHTML = `${wlContent}${renderWorklogModules(workPage, pageWorkModules(page))}`;
+                wrap.innerHTML = `${wlContent}${renderWorklogModules(workPage, pageWorkModules(page))}${renderPageBlocks(page)}`;
                 paintSyncBadge(document.getElementById('page-sync-badge'));
                 return;
             }
@@ -6665,7 +6689,7 @@
             const pageOrder = layoutOrder(PAGE_MODULE_DEFS.map(m => m.id), layoutLoad('page-modules'));
             const modulesHtml = pageOrder.map(id => (pageModules[id] ? pageModules[id]() : '')).join('');
             // 「调整页面位置」已改为漂浮入口（.page-tool，由 updatePageTools 在各页面通用展示）。
-            wrap.innerHTML = modulesHtml;
+            wrap.innerHTML = modulesHtml + renderPageBlocks(page);
             renderClanList(document.getElementById('page-clans-container'), page.clans || [], {
                 pageId: page.id, manage: !!page.canManageClans, filter: pageFilters[page.id] || 'all'
             });
@@ -8428,6 +8452,621 @@
                 totalCap += clan.capacity;
             });
             el.innerHTML = `正选：${totalSigned}/${totalCap} | 替补：${totalSubs} 人`;
+        }
+
+        // ===== 通用自定义模块（Custom Blocks）引擎 =====
+        // 每页可挂若干「功能模块」：清单 / 计数器 / 表单 / 文本 / 链接 / 表格。
+        // 数据按后端契约存于 page.blocks（自定义页）或 systemMeta.mainBlocks（主界面）。
+        const PAGE_BLOCK_TYPES = [
+            { id: 'todo',    label: '清单 / 待办',       icon: 'fa-list-check' },
+            { id: 'counter', label: '计数器 / 累计金额', icon: 'fa-calculator' },
+            { id: 'form',    label: '自定义表单',        icon: 'fa-rectangle-list' },
+            { id: 'notes',   label: '文本 / 说明',       icon: 'fa-note-sticky' },
+            { id: 'links',   label: '链接 / 按钮',       icon: 'fa-link' },
+            { id: 'table',   label: '数据表格',          icon: 'fa-table' }
+        ];
+        const PAGE_BLOCK_MAX = 40;
+        const BLOCK_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+        let _mainBlocks = [];         // 主界面模块的本地缓存（与 systemMeta.mainBlocks 同步）
+        let blockEditPageId = null;   // 当前编辑弹窗归属的页面 id（'main' 或自定义页 id）
+        let blockDraft = null;        // 弹窗里的模块草稿（深拷贝，保存前不改线上数据）
+        let blockEditingIndex = -1;   // 正在编辑的草稿下标（-1 = 列表视图）
+
+        function blockTypeDef(type) { return PAGE_BLOCK_TYPES.find(t => t.id === type) || null; }
+        function newBlockId() { return 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+        function newRowId() { return 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+        function defaultBlockTitle(type) { const def = blockTypeDef(type); return def ? def.label : '模块'; }
+        function defaultBlockConfig(type) {
+            switch (type) {
+                case 'todo': return { items: [] };
+                case 'counter': return { unit: '次', value: 0, note: '' };
+                case 'form': return { fields: [{ key: 'f1', label: '内容', type: 'text' }], records: [] };
+                case 'notes': return { text: '' };
+                case 'links': return { items: [] };
+                case 'table': return { columns: [{ key: 'c1', label: '列 1' }], rows: [] };
+                default: return {};
+            }
+        }
+        function cloneBlocks(blocks) {
+            try { return JSON.parse(JSON.stringify(Array.isArray(blocks) ? blocks : [])); }
+            catch (e) { return []; }
+        }
+        // 读取某页当前的模块（自定义页取该页 blocks；主界面取本地缓存 _mainBlocks）。
+        function currentBlocks(pageId) {
+            if (pageId === 'main') return _mainBlocks;
+            const p = customPages.find(x => x.id === pageId);
+            return (p && Array.isArray(p.blocks)) ? p.blocks : [];
+        }
+        // 主界面模块：从 systemMeta.mainBlocks 同步到本地缓存（没有则为空数组）。
+        function syncMainBlocks() {
+            const arr = (systemMeta && Array.isArray(systemMeta.mainBlocks)) ? systemMeta.mainBlocks : [];
+            _mainBlocks = arr;
+            return _mainBlocks;
+        }
+        // 是否有权限编辑某页模块：自定义页为管理员或该页管理者；主界面为管理员。
+        function canEditBlocks(page) {
+            if (!page) return false;
+            if (page.id === 'main') return isSiteOperator();
+            return isSiteOperator() || canManagePage(page);
+        }
+        // 只允许安全协议，避免把 javascript: 之类写进 href。
+        function safeBlockHref(url) {
+            const u = String(url || '').trim();
+            if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
+            return '#';
+        }
+
+        // ---- 保存：自定义页走 PUT /api/pages/:id；主界面走 PUT /api/settings ----
+        async function apiSaveBlocks(pageId, blocks) {
+            if (pageId === 'main') {
+                await api('/api/settings', { method: 'PUT', auth: true, body: { mainBlocks: blocks } });
+                if (systemMeta) systemMeta.mainBlocks = blocks;
+                _mainBlocks = blocks;
+            } else {
+                await api('/api/pages/' + encodeURIComponent(pageId), { method: 'PUT', auth: true, body: { blocks } });
+            }
+        }
+        function redrawBlocksView() {
+            if (currentView === 'main') renderMainBlocks();
+            else if (currentPage()) renderCustomPage();
+        }
+        // 统一的「改数据 → 保存 → 刷新」入口。
+        async function persistBlocks(pageId, blocks) {
+            try {
+                await apiSaveBlocks(pageId, blocks);
+                await fetchState(true);
+                redrawBlocksView();
+            } catch (err) {
+                alert('保存失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
+        }
+
+        // ---- 渲染：某页全部模块（无模块时返回空串）----
+        function renderPageBlocks(page) {
+            if (!page) return '';
+            const blocks = Array.isArray(page.blocks) ? page.blocks : [];
+            if (!blocks.length) return '';
+            const canEdit = canEditBlocks(page);
+            const cards = blocks.map((b, i) => renderBlockCard(page.id, b, i, blocks.length, canEdit)).join('');
+            return `<div class="space-y-4" data-page-blocks="${escapeAttr(page.id)}">${cards}</div>`;
+        }
+        // 主界面模块渲染到固定容器（renderClans 末尾调用，避免被覆盖）。
+        function renderMainBlocks() {
+            const el = document.getElementById('main-blocks-container');
+            if (!el) return;
+            const blocks = syncMainBlocks();
+            el.innerHTML = blocks.length ? renderPageBlocks({ id: 'main', blocks }) : '';
+        }
+
+        function renderBlockRowBtns(pageId, index, total) {
+            const pidQ = escapeQuotes(pageId);
+            const btn = (onclick, icon, title, extra) => `<button onclick="${onclick}" title="${escapeAttr(title)}" class="${extra || 'text-slate-400 hover:text-white'} text-xs px-1.5 py-1 rounded transition"><i class="fa-solid ${icon}"></i></button>`;
+            return `<div class="flex items-center gap-0.5 shrink-0">
+                ${btn(`openBlockModal('${pidQ}', ${index})`, 'fa-pen', '编辑模块')}
+                ${index > 0 ? btn(`pageBlockMove('${pidQ}', ${index}, -1)`, 'fa-arrow-up', '上移') : ''}
+                ${index < total - 1 ? btn(`pageBlockMove('${pidQ}', ${index}, 1)`, 'fa-arrow-down', '下移') : ''}
+                ${btn(`pageBlockDelete('${pidQ}', ${index})`, 'fa-trash', '删除模块', 'text-rose-400 hover:text-rose-300 text-xs px-1.5 py-1 rounded transition')}
+            </div>`;
+        }
+        function renderBlockCard(pageId, block, index, total, canEdit) {
+            const def = blockTypeDef(block.type);
+            const icon = def ? def.icon : 'fa-cube';
+            const title = block.title || (def ? def.label : '模块');
+            const head = `<div class="flex items-start justify-between gap-2 mb-3">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2 min-w-0"><i class="fa-solid ${icon} text-amber-400"></i><span class="truncate">${escapeHtml(title)}</span></h3>
+                ${canEdit ? renderBlockRowBtns(pageId, index, total) : ''}
+            </div>`;
+            return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow" data-block-root="${escapeAttr(block.id)}">${head}${renderBlockBody(pageId, block, canEdit)}</div>`;
+        }
+        function renderBlockBody(pageId, block, canEdit) {
+            switch (block.type) {
+                case 'todo': return renderBlockTodo(pageId, block, canEdit);
+                case 'counter': return renderBlockCounter(pageId, block, canEdit);
+                case 'form': return renderBlockForm(pageId, block, canEdit);
+                case 'notes': return renderBlockNotes(block);
+                case 'links': return renderBlockLinks(block);
+                case 'table': return renderBlockTable(pageId, block, canEdit);
+                default: return '<p class="text-xs text-slate-500">未知模块类型。</p>';
+            }
+        }
+
+        // 清单 / 待办
+        function renderBlockTodo(pageId, block, canEdit) {
+            const cfg = block.config || {};
+            const items = Array.isArray(cfg.items) ? cfg.items : [];
+            const pidQ = escapeQuotes(pageId);
+            const bidQ = escapeQuotes(block.id);
+            const rows = items.map(it => {
+                const done = !!it.done;
+                const text = escapeHtml(String(it.text || ''));
+                if (!canEdit) {
+                    return `<div class="flex items-start gap-2 py-1 text-sm ${done ? 'text-slate-500 line-through' : 'text-slate-200'}"><i class="fa-${done ? 'solid fa-square-check text-emerald-400' : 'regular fa-square text-slate-500'} mt-0.5"></i><span class="break-words">${text}</span></div>`;
+                }
+                return `<div class="flex items-center gap-2 py-1 text-sm">
+                    <input type="checkbox" ${done ? 'checked' : ''} onchange="blockTodoToggle('${pidQ}','${bidQ}','${escapeQuotes(it.id)}')" class="w-4 h-4 accent-amber-500 cursor-pointer">
+                    <span class="flex-1 break-words ${done ? 'text-slate-500 line-through' : 'text-slate-200'}">${text}</span>
+                    <button onclick="blockTodoRemove('${pidQ}','${bidQ}','${escapeQuotes(it.id)}')" class="text-rose-400 hover:text-rose-300 text-xs px-1" title="删除"><i class="fa-solid fa-xmark"></i></button>
+                </div>`;
+            }).join('');
+            const empty = items.length ? '' : '<p class="text-xs text-slate-500">还没有条目。</p>';
+            const addRow = canEdit ? `<div class="flex items-center gap-2 mt-2">
+                    <input id="blk-${block.id}-new" type="text" maxlength="200" placeholder="输入待办内容" class="${PAGE_FORM_INPUT}">
+                    <button onclick="blockTodoAdd('${pidQ}','${bidQ}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap"><i class="fa-solid fa-plus mr-1"></i>添加</button>
+                </div>` : '';
+            return `<div class="space-y-0.5">${rows}${empty}</div>${addRow}`;
+        }
+
+        // 计数器 / 累计金额
+        function renderBlockCounter(pageId, block, canEdit) {
+            const cfg = block.config || {};
+            const value = Number.isFinite(cfg.value) ? cfg.value : (parseFloat(cfg.value) || 0);
+            const unit = cfg.unit != null ? String(cfg.unit) : '';
+            const note = cfg.note != null ? String(cfg.note) : '';
+            const pidQ = escapeQuotes(pageId);
+            const bidQ = escapeQuotes(block.id);
+            const display = `<div class="flex items-baseline gap-2">
+                <span class="text-3xl font-bold text-amber-400">${escapeHtml(String(value))}</span>
+                <span class="text-sm text-slate-400">${escapeHtml(unit)}</span>
+            </div>`;
+            const noteHtml = note ? `<p class="text-xs text-slate-400 mt-1 break-words">${escapeHtml(note)}</p>` : '';
+            if (!canEdit) return `${display}${noteHtml}`;
+            return `${display}${noteHtml}
+                <div class="flex flex-wrap items-center gap-2 mt-3">
+                    <button onclick="blockCounterStep('${pidQ}','${bidQ}',-1)" class="w-8 h-8 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold">−</button>
+                    <button onclick="blockCounterStep('${pidQ}','${bidQ}',1)" class="w-8 h-8 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold">＋</button>
+                    <label class="text-[11px] text-slate-400 flex items-center gap-1">步长<input id="blk-${block.id}-step" type="number" step="any" value="1" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"></label>
+                    <label class="text-[11px] text-slate-400 flex items-center gap-1">设值<input id="blk-${block.id}-value" type="number" step="any" value="${escapeAttr(String(value))}" class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"></label>
+                    <button onclick="blockCounterSet('${pidQ}','${bidQ}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold">设定</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 mt-2">
+                    <label class="text-[11px] text-slate-400 flex items-center gap-1">单位<input id="blk-${block.id}-unit" type="text" maxlength="20" value="${escapeAttr(unit)}" onchange="blockCounterMeta('${pidQ}','${bidQ}')" class="${PAGE_FORM_INPUT} w-24"></label>
+                    <label class="text-[11px] text-slate-400 flex items-center gap-1 flex-1">备注<input id="blk-${block.id}-note" type="text" maxlength="100" value="${escapeAttr(note)}" onchange="blockCounterMeta('${pidQ}','${bidQ}')" class="${PAGE_FORM_INPUT}"></label>
+                </div>`;
+        }
+
+        // 文本 / 说明（只读，保留换行并自动链接）
+        function renderBlockNotes(block) {
+            const cfg = block.config || {};
+            const text = String(cfg.text || '');
+            if (!text.trim()) return '<p class="text-xs text-slate-500">暂无内容。</p>';
+            return `<div class="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${formatContent(text)}</div>`;
+        }
+
+        // 链接 / 按钮
+        function renderBlockLinks(block) {
+            const cfg = block.config || {};
+            const items = Array.isArray(cfg.items) ? cfg.items : [];
+            if (!items.length) return '<p class="text-xs text-slate-500">还没有链接。</p>';
+            const btns = items.map(it => {
+                const href = safeBlockHref(it.url);
+                const label = escapeHtml(String(it.label || it.url || '链接'));
+                const iconCls = String(it.icon || '').trim();
+                const icon = iconCls ? `<i class="${escapeAttr(/^fa[sbr]?\s/.test(iconCls) ? iconCls : 'fa-solid ' + iconCls)} mr-1"></i>` : '';
+                return `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center bg-amber-500 hover:bg-amber-400 text-slate-900 px-4 py-2 rounded-lg text-sm font-bold transition">${icon}${label}</a>`;
+            }).join('');
+            return `<div class="flex flex-wrap gap-2">${btns}</div>`;
+        }
+
+        // 数据表格
+        function renderBlockTable(pageId, block, canEdit) {
+            const cfg = block.config || {};
+            const columns = Array.isArray(cfg.columns) ? cfg.columns : [];
+            const rows = Array.isArray(cfg.rows) ? cfg.rows : [];
+            if (!columns.length) return '<p class="text-xs text-slate-500">还没有列定义。</p>';
+            const pidQ = escapeQuotes(pageId);
+            const bidQ = escapeQuotes(block.id);
+            const thead = `<tr>${columns.map(c => `<th class="text-left text-xs font-semibold text-slate-300 px-2 py-1.5 border-b border-slate-700 whitespace-nowrap">${escapeHtml(String(c.label || c.key || ''))}</th>`).join('')}</tr>`;
+            const tbody = rows.map(row => {
+                const cells = row.cells || {};
+                const tds = columns.map(c => {
+                    const v = String(cells[c.key] == null ? '' : cells[c.key]);
+                    if (!canEdit) return `<td class="text-xs text-slate-200 px-2 py-1.5 border-b border-slate-800 break-words">${escapeHtml(v)}</td>`;
+                    return `<td class="px-1 py-0.5 border-b border-slate-800"><input type="text" maxlength="200" value="${escapeAttr(v)}" onchange="blockTableSetCell('${pidQ}','${bidQ}','${escapeQuotes(row.id)}','${escapeQuotes(c.key)}', this.value)" class="w-full min-w-[6rem] bg-transparent border border-transparent hover:border-slate-700 focus:border-amber-500 rounded px-1.5 py-1 text-xs text-white focus:outline-none"></td>`;
+                }).join('');
+                return `<tr>${tds}</tr>`;
+            }).join('');
+            const empty = rows.length ? '' : `<tr><td colspan="${columns.length}" class="text-xs text-slate-500 px-2 py-2">还没有数据。</td></tr>`;
+            const addRow = canEdit ? `<button onclick="blockTableAddRow('${pidQ}','${bidQ}')" class="mt-2 text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg"><i class="fa-solid fa-plus mr-1"></i>加一行</button>` : '';
+            return `<div class="overflow-x-auto"><table class="w-full border-collapse"><thead>${thead}</thead><tbody>${tbody}${empty}</tbody></table></div>${addRow}`;
+        }
+
+        // 自定义表单
+        function renderBlockForm(pageId, block, canEdit) {
+            const cfg = block.config || {};
+            const fields = Array.isArray(cfg.fields) ? cfg.fields : [];
+            const records = Array.isArray(cfg.records) ? cfg.records : [];
+            const pidQ = escapeQuotes(pageId);
+            const bidQ = escapeQuotes(block.id);
+            if (!canEdit) return renderFormRecords(block, records, false, pidQ, bidQ);
+            if (!fields.length) return '<p class="text-xs text-slate-500">还没有字段定义。（可在「本页模块」里编辑该表单）</p>' + renderFormRecords(block, records, true, pidQ, bidQ);
+            const inputs = fields.map((f, i) => renderFormFieldInput(block.id, f, i)).join('');
+            return `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">${inputs}</div>
+                <button onclick="blockFormAddRecord('${pidQ}','${bidQ}')" class="bg-amber-500 hover:bg-amber-400 text-slate-900 px-4 py-2 rounded-lg text-sm font-bold"><i class="fa-solid fa-plus mr-1"></i>添加记录</button>
+                ${renderFormRecords(block, records, true, pidQ, bidQ)}`;
+        }
+        function renderFormFieldInput(blockId, f, i) {
+            const label = escapeHtml(String(f.label || f.key || ''));
+            const id = 'blk-' + blockId + '-fld-' + i;
+            let control;
+            if (f.type === 'select') {
+                const opts = Array.isArray(f.options) ? f.options : [];
+                const optHtml = ['<option value=""></option>'].concat(opts.map(o => `<option value="${escapeAttr(String(o))}">${escapeHtml(String(o))}</option>`)).join('');
+                control = `<select id="${id}" class="${PAGE_FORM_INPUT}">${optHtml}</select>`;
+            } else if (f.type === 'number') {
+                control = `<input id="${id}" type="number" step="any" class="${PAGE_FORM_INPUT}">`;
+            } else if (f.type === 'date') {
+                control = `<input id="${id}" type="date" class="${PAGE_FORM_INPUT}">`;
+            } else {
+                control = `<input id="${id}" type="text" maxlength="200" class="${PAGE_FORM_INPUT}">`;
+            }
+            return `<label class="block"><span class="block text-[11px] text-slate-400 mb-1">${label}</span>${control}</label>`;
+        }
+        function renderFormRecords(block, records, canEdit, pidQ, bidQ) {
+            if (!records.length) return '<p class="text-xs text-slate-500 mt-2">还没有记录。</p>';
+            const fields = (block.config && Array.isArray(block.config.fields)) ? block.config.fields : [];
+            const rows = records.slice().reverse().map(rec => {
+                const values = rec.values || {};
+                const cells = fields.map(f => {
+                    const v = values[f.key];
+                    if (v == null || v === '') return '';
+                    return `<span class="mr-3"><span class="text-slate-500">${escapeHtml(String(f.label || f.key))}：</span>${escapeHtml(String(v))}</span>`;
+                }).join('');
+                const del = canEdit ? `<button onclick="blockFormDeleteRecord('${pidQ}','${bidQ}','${escapeQuotes(rec.id)}')" class="text-rose-400 hover:text-rose-300 text-xs ml-2" title="删除"><i class="fa-solid fa-trash"></i></button>` : '';
+                return `<div class="flex items-start justify-between gap-2 py-1.5 border-b border-slate-800 text-xs text-slate-200">
+                    <div class="flex-1 flex flex-wrap">${cells || '<span class="text-slate-500">（空）</span>'}</div>
+                    <span class="text-[10px] text-slate-500 whitespace-nowrap">${escapeHtml(fmtTime(rec.at))}${del}</span>
+                </div>`;
+            }).join('');
+            return `<div class="mt-3"><div class="text-[11px] text-slate-400 mb-1">已存档记录（${records.length}）：</div>${rows}</div>`;
+        }
+
+        // ---- 卡片上的数据操作（读写线上数据并保存）----
+        function blockTodoToggle(pageId, blockId, itemId) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            const it = b && (b.config.items || []).find(x => x.id === itemId);
+            if (!it) return;
+            it.done = !it.done;
+            persistBlocks(pageId, blocks);
+        }
+        function blockTodoAdd(pageId, blockId) {
+            const el = document.getElementById('blk-' + blockId + '-new');
+            const text = el ? String(el.value).trim() : '';
+            if (!text) { if (el) el.focus(); return; }
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b) return;
+            if (!Array.isArray(b.config.items)) b.config.items = [];
+            b.config.items.push({ id: newRowId(), text: text.slice(0, 200), done: false });
+            persistBlocks(pageId, blocks);
+        }
+        function blockTodoRemove(pageId, blockId, itemId) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b || !Array.isArray(b.config.items)) return;
+            b.config.items = b.config.items.filter(x => x.id !== itemId);
+            persistBlocks(pageId, blocks);
+        }
+        function blockCounterStep(pageId, blockId, sign) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b) return;
+            const stepEl = document.getElementById('blk-' + blockId + '-step');
+            let step = parseFloat(stepEl && stepEl.value);
+            if (!isFinite(step) || step <= 0) step = 1;
+            const cur = Number.isFinite(b.config.value) ? b.config.value : (parseFloat(b.config.value) || 0);
+            b.config.value = cur + sign * step;
+            persistBlocks(pageId, blocks);
+        }
+        function blockCounterSet(pageId, blockId) {
+            const el = document.getElementById('blk-' + blockId + '-value');
+            const v = parseFloat(el && el.value);
+            if (!isFinite(v)) { alert('请输入数字'); return; }
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b) return;
+            b.config.value = v;
+            persistBlocks(pageId, blocks);
+        }
+        function blockCounterMeta(pageId, blockId) {
+            const unitEl = document.getElementById('blk-' + blockId + '-unit');
+            const noteEl = document.getElementById('blk-' + blockId + '-note');
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b) return;
+            b.config.unit = String((unitEl && unitEl.value) || '').slice(0, 20);
+            b.config.note = String((noteEl && noteEl.value) || '').slice(0, 100);
+            persistBlocks(pageId, blocks);
+        }
+        function blockFormAddRecord(pageId, blockId) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b) return;
+            const fields = Array.isArray(b.config.fields) ? b.config.fields : [];
+            const values = {};
+            fields.forEach((f, i) => {
+                const el = document.getElementById('blk-' + blockId + '-fld-' + i);
+                values[f.key] = el ? String(el.value) : '';
+            });
+            if (!Array.isArray(b.config.records)) b.config.records = [];
+            b.config.records.push({ id: newRowId(), at: Date.now(), values });
+            persistBlocks(pageId, blocks);
+        }
+        function blockFormDeleteRecord(pageId, blockId, recordId) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b || !Array.isArray(b.config.records)) return;
+            b.config.records = b.config.records.filter(r => r.id !== recordId);
+            persistBlocks(pageId, blocks);
+        }
+        function blockTableAddRow(pageId, blockId) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b) return;
+            const columns = Array.isArray(b.config.columns) ? b.config.columns : [];
+            const cells = {};
+            columns.forEach(c => { cells[c.key] = ''; });
+            if (!Array.isArray(b.config.rows)) b.config.rows = [];
+            b.config.rows.push({ id: newRowId(), cells });
+            persistBlocks(pageId, blocks);
+        }
+        function blockTableSetCell(pageId, blockId, rowId, colKey, value) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const b = blocks.find(x => x.id === blockId);
+            if (!b || !Array.isArray(b.config.rows)) return;
+            const row = b.config.rows.find(r => r.id === rowId);
+            if (!row) return;
+            if (!row.cells) row.cells = {};
+            row.cells[colKey] = String(value == null ? '' : value).slice(0, 200);
+            persistBlocks(pageId, blocks);
+        }
+        async function pageBlockMove(pageId, index, dir) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            const j = index + dir;
+            if (index < 0 || j < 0 || index >= blocks.length || j >= blocks.length) return;
+            const t = blocks[index]; blocks[index] = blocks[j]; blocks[j] = t;
+            await persistBlocks(pageId, blocks);
+        }
+        async function pageBlockDelete(pageId, index) {
+            const blocks = cloneBlocks(currentBlocks(pageId));
+            if (index < 0 || index >= blocks.length) return;
+            if (!confirm('确定删除这个模块吗？')) return;
+            blocks.splice(index, 1);
+            await persistBlocks(pageId, blocks);
+        }
+
+        // ---- 模块编辑弹窗 ----
+        function openBlockModal(pageId, editIndex) {
+            const page = pageId === 'main' ? { id: 'main' } : customPages.find(p => p.id === pageId);
+            if (!page) { alert('页面不存在。'); return; }
+            if (!canEditBlocks(page)) { alert('只有管理员可以编辑本页模块。'); return; }
+            blockEditPageId = pageId;
+            if (pageId === 'main') syncMainBlocks();
+            blockDraft = cloneBlocks(currentBlocks(pageId));
+            blockEditingIndex = (typeof editIndex === 'number' && editIndex >= 0 && editIndex < blockDraft.length) ? editIndex : -1;
+            const modal = document.getElementById('block-modal');
+            if (modal) modal.classList.remove('hidden');
+            renderBlockModal();
+        }
+        function closeBlockModal() {
+            const modal = document.getElementById('block-modal');
+            if (modal) modal.classList.add('hidden');
+            blockEditPageId = null;
+            blockDraft = null;
+            blockEditingIndex = -1;
+        }
+        function renderBlockModal() {
+            const body = document.getElementById('block-modal-body');
+            if (!body || !blockDraft) return;
+            body.innerHTML = (blockEditingIndex >= 0 && blockDraft[blockEditingIndex])
+                ? renderBlockEditForm(blockDraft[blockEditingIndex])
+                : renderBlockList();
+        }
+        function renderBlockList() {
+            const rows = blockDraft.map((b, i) => {
+                const def = blockTypeDef(b.type);
+                const icon = def ? def.icon : 'fa-cube';
+                return `<div class="flex items-center gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2">
+                    <i class="fa-solid ${icon} text-amber-400"></i>
+                    <span class="flex-1 text-sm text-white truncate">${escapeHtml(b.title || (def ? def.label : '模块'))}</span>
+                    <span class="text-[10px] text-slate-500 hidden sm:inline">${def ? escapeHtml(def.label) : ''}</span>
+                    <div class="flex items-center gap-0.5">
+                        <button onclick="blockModalMove(${i}, -1)" ${i === 0 ? 'disabled' : ''} title="上移" class="text-slate-400 hover:text-white text-xs px-1.5 py-1 disabled:opacity-30"><i class="fa-solid fa-arrow-up"></i></button>
+                        <button onclick="blockModalMove(${i}, 1)" ${i === blockDraft.length - 1 ? 'disabled' : ''} title="下移" class="text-slate-400 hover:text-white text-xs px-1.5 py-1 disabled:opacity-30"><i class="fa-solid fa-arrow-down"></i></button>
+                        <button onclick="blockModalEdit(${i})" title="编辑" class="text-slate-400 hover:text-white text-xs px-1.5 py-1"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="blockModalDelete(${i})" title="删除" class="text-rose-400 hover:text-rose-300 text-xs px-1.5 py-1"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                </div>`;
+            }).join('');
+            const empty = blockDraft.length ? '' : '<p class="text-xs text-slate-500">还没有模块，点下方「添加模块」开始。</p>';
+            const typeBtns = PAGE_BLOCK_TYPES.map(t => `<button onclick="blockModalAdd('${t.id}')" class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 px-3 py-2 rounded-lg text-xs"><i class="fa-solid ${t.icon} text-amber-400"></i>${escapeHtml(t.label)}</button>`).join('');
+            return `<div class="text-xs text-slate-400">当前共 <strong class="text-amber-400">${blockDraft.length}</strong> / ${PAGE_BLOCK_MAX} 个模块。</div>
+                <div class="space-y-2 mt-2">${rows}${empty}</div>
+                <div class="mt-4 pt-3 border-t border-slate-800">
+                    <div class="text-xs font-semibold text-slate-300 mb-2"><i class="fa-solid fa-plus mr-1 text-amber-400"></i>添加模块</div>
+                    <div class="flex flex-wrap gap-2">${typeBtns}</div>
+                </div>`;
+        }
+        function renderBlockEditForm(b) {
+            const def = blockTypeDef(b.type);
+            return `<div class="flex items-center justify-between mb-3">
+                <span class="text-sm font-bold text-amber-400"><i class="fa-solid ${def ? def.icon : 'fa-cube'} mr-1"></i>编辑模块 · ${def ? escapeHtml(def.label) : ''}</span>
+                <button onclick="blockModalBack()" class="text-xs text-slate-300 hover:text-white"><i class="fa-solid fa-arrow-left mr-1"></i>返回列表</button>
+            </div>
+            <label class="block mb-3"><span class="block text-[11px] text-slate-400 mb-1">模块标题</span><input id="bm-title" type="text" maxlength="60" value="${escapeAttr(b.title || '')}" class="${PAGE_FORM_INPUT}"></label>`
+                + renderBlockEditConfig(b);
+        }
+        function renderBlockEditConfig(b) {
+            const cfg = b.config || {};
+            if (b.type === 'todo') {
+                const items = Array.isArray(cfg.items) ? cfg.items : [];
+                const rows = items.map((it, i) => `<div class="flex items-center gap-2">
+                    <input id="bm-todo-${i}" type="text" maxlength="200" value="${escapeAttr(it.text || '')}" class="${PAGE_FORM_INPUT}">
+                    <button onclick="blockModalTodoRemove(${i})" class="text-rose-400 hover:text-rose-300 px-2"><i class="fa-solid fa-xmark"></i></button>
+                </div>`).join('');
+                return `<div class="space-y-2">${rows || '<p class="text-xs text-slate-500">还没有条目。</p>'}</div>
+                    <button onclick="blockModalTodoAdd()" class="mt-2 text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-slate-200"><i class="fa-solid fa-plus mr-1"></i>添加条目</button>`;
+            }
+            if (b.type === 'counter') {
+                return `<div class="grid grid-cols-2 gap-3">
+                    <label class="block"><span class="block text-[11px] text-slate-400 mb-1">当前数值</span><input id="bm-counter-value" type="number" step="any" value="${escapeAttr(String(Number.isFinite(cfg.value) ? cfg.value : (cfg.value || 0)))}" class="${PAGE_FORM_INPUT}"></label>
+                    <label class="block"><span class="block text-[11px] text-slate-400 mb-1">单位</span><input id="bm-counter-unit" type="text" maxlength="20" value="${escapeAttr(cfg.unit || '')}" class="${PAGE_FORM_INPUT}"></label>
+                    <label class="block col-span-2"><span class="block text-[11px] text-slate-400 mb-1">备注</span><input id="bm-counter-note" type="text" maxlength="100" value="${escapeAttr(cfg.note || '')}" class="${PAGE_FORM_INPUT}"></label>
+                </div>`;
+            }
+            if (b.type === 'notes') {
+                return `<label class="block"><span class="block text-[11px] text-slate-400 mb-1">文本内容</span><textarea id="bm-notes" rows="5" class="${PAGE_FORM_INPUT}">${escapeHtml(cfg.text || '')}</textarea></label>`;
+            }
+            if (b.type === 'links') {
+                const items = Array.isArray(cfg.items) ? cfg.items : [];
+                const rows = items.map((it, i) => `<div class="grid grid-cols-[1fr,1.4fr,auto] gap-2 items-center">
+                    <input id="bm-link-label-${i}" type="text" maxlength="60" placeholder="按钮文字" value="${escapeAttr(it.label || '')}" class="${PAGE_FORM_INPUT}">
+                    <input id="bm-link-url-${i}" type="text" maxlength="300" placeholder="https://..." value="${escapeAttr(it.url || '')}" class="${PAGE_FORM_INPUT}">
+                    <button onclick="blockModalLinkRemove(${i})" class="text-rose-400 hover:text-rose-300 px-2"><i class="fa-solid fa-xmark"></i></button>
+                </div>`).join('');
+                return `<div class="space-y-2">${rows || '<p class="text-xs text-slate-500">还没有链接。</p>'}</div>
+                    <button onclick="blockModalLinkAdd()" class="mt-2 text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-slate-200"><i class="fa-solid fa-plus mr-1"></i>添加链接</button>`;
+            }
+            if (b.type === 'form') {
+                const fields = Array.isArray(cfg.fields) ? cfg.fields : [];
+                const typeLabel = { text: '文本', number: '数字', date: '日期', select: '下拉选择' };
+                const rows = fields.map((f, i) => {
+                    const isSelect = f.type === 'select';
+                    const typeOpts = ['text', 'number', 'date', 'select'].map(t => `<option value="${t}"${f.type === t ? ' selected' : ''}>${typeLabel[t]}</option>`).join('');
+                    return `<div class="bg-slate-800/60 border border-slate-700 rounded-xl p-2 space-y-2">
+                        <div class="grid grid-cols-[1fr,auto,auto] gap-2 items-center">
+                            <input id="bm-field-label-${i}" type="text" maxlength="40" placeholder="字段名称" value="${escapeAttr(f.label || '')}" class="${PAGE_FORM_INPUT}">
+                            <select id="bm-field-type-${i}" onchange="blockModalFieldTypeChange()" class="${PAGE_FORM_INPUT}">${typeOpts}</select>
+                            <button onclick="blockModalFieldRemove(${i})" class="text-rose-400 hover:text-rose-300 px-2"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                        ${isSelect ? `<input id="bm-field-options-${i}" type="text" placeholder="选项，用逗号分隔" value="${escapeAttr((f.options || []).join(', '))}" class="${PAGE_FORM_INPUT}">` : ''}
+                    </div>`;
+                }).join('');
+                return `<div class="space-y-2">${rows || '<p class="text-xs text-slate-500">还没有字段。</p>'}</div>
+                    <button onclick="blockModalFieldAdd()" class="mt-2 text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-slate-200"><i class="fa-solid fa-plus mr-1"></i>添加字段</button>`;
+            }
+            if (b.type === 'table') {
+                const cols = Array.isArray(cfg.columns) ? cfg.columns : [];
+                const rows = cols.map((c, i) => `<div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+                    <input id="bm-col-label-${i}" type="text" maxlength="40" placeholder="列名" value="${escapeAttr(c.label || '')}" class="${PAGE_FORM_INPUT}">
+                    <button onclick="blockModalColRemove(${i})" class="text-rose-400 hover:text-rose-300 px-2"><i class="fa-solid fa-xmark"></i></button>
+                </div>`).join('');
+                return `<div class="space-y-2">${rows || '<p class="text-xs text-slate-500">还没有列。</p>'}</div>
+                    <button onclick="blockModalColAdd()" class="mt-2 text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-slate-200"><i class="fa-solid fa-plus mr-1"></i>添加列</button>`;
+            }
+            return '';
+        }
+        // 把编辑表单里的输入写回草稿（切换视图 / 保存前调用）。
+        function applyBlockEditForm() {
+            if (blockEditingIndex < 0 || !blockDraft) return;
+            const b = blockDraft[blockEditingIndex];
+            if (!b) return;
+            const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+            const titleEl = document.getElementById('bm-title');
+            if (titleEl) b.title = String(titleEl.value).slice(0, 60);
+            if (!b.config) b.config = {};
+            if (b.type === 'todo') {
+                const items = Array.isArray(b.config.items) ? b.config.items : [];
+                b.config.items = items.map((it, i) => {
+                    const el = document.getElementById('bm-todo-' + i);
+                    return { id: it.id, text: String(el ? el.value : it.text).slice(0, 200), done: !!it.done };
+                });
+            } else if (b.type === 'counter') {
+                const v = parseFloat(val('bm-counter-value'));
+                b.config.value = isFinite(v) ? v : 0;
+                b.config.unit = String(val('bm-counter-unit')).slice(0, 20);
+                b.config.note = String(val('bm-counter-note')).slice(0, 100);
+            } else if (b.type === 'notes') {
+                b.config.text = String(val('bm-notes'));
+            } else if (b.type === 'links') {
+                const items = Array.isArray(b.config.items) ? b.config.items : [];
+                b.config.items = items.map((it, i) => ({
+                    id: it.id,
+                    label: String(val('bm-link-label-' + i)).slice(0, 60),
+                    url: String(val('bm-link-url-' + i)).slice(0, 300),
+                    icon: it.icon || ''
+                }));
+            } else if (b.type === 'form') {
+                const fields = Array.isArray(b.config.fields) ? b.config.fields : [];
+                b.config.fields = fields.map((f, i) => {
+                    const type = val('bm-field-type-' + i) || f.type || 'text';
+                    const out = { key: f.key, label: String(val('bm-field-label-' + i)).slice(0, 40), type };
+                    if (type === 'select') out.options = String(val('bm-field-options-' + i)).split(/[,\n]/).map(s => s.trim()).filter(Boolean).slice(0, 30);
+                    return out;
+                });
+            } else if (b.type === 'table') {
+                const cols = Array.isArray(b.config.columns) ? b.config.columns : [];
+                b.config.columns = cols.map((c, i) => ({ key: c.key, label: String(val('bm-col-label-' + i)).slice(0, 40) }));
+            }
+        }
+        function blockModalMove(i, dir) {
+            if (!blockDraft) return;
+            const j = i + dir;
+            if (j < 0 || j >= blockDraft.length) return;
+            const t = blockDraft[i]; blockDraft[i] = blockDraft[j]; blockDraft[j] = t;
+            renderBlockModal();
+        }
+        function blockModalEdit(i) { if (!blockDraft || !blockDraft[i]) return; blockEditingIndex = i; renderBlockModal(); }
+        function blockModalBack() { applyBlockEditForm(); blockEditingIndex = -1; renderBlockModal(); }
+        function blockModalDelete(i) {
+            if (!blockDraft) return;
+            if (!confirm('确定删除这个模块吗？')) return;
+            blockDraft.splice(i, 1);
+            if (blockEditingIndex >= blockDraft.length) blockEditingIndex = -1;
+            renderBlockModal();
+        }
+        function blockModalAdd(type) {
+            applyBlockEditForm();
+            if (!Array.isArray(blockDraft)) blockDraft = [];
+            if (blockDraft.length >= PAGE_BLOCK_MAX) { alert('本页模块最多 ' + PAGE_BLOCK_MAX + ' 个。'); return; }
+            blockDraft.push({ id: newBlockId(), type: type, title: defaultBlockTitle(type), config: defaultBlockConfig(type) });
+            blockEditingIndex = blockDraft.length - 1;
+            renderBlockModal();
+        }
+        function blockModalTodoAdd() { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b) return; if (!Array.isArray(b.config.items)) b.config.items = []; b.config.items.push({ id: newRowId(), text: '', done: false }); renderBlockModal(); }
+        function blockModalTodoRemove(i) { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b || !Array.isArray(b.config.items)) return; b.config.items.splice(i, 1); renderBlockModal(); }
+        function blockModalLinkAdd() { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b) return; if (!Array.isArray(b.config.items)) b.config.items = []; b.config.items.push({ id: newRowId(), label: '', url: '', icon: '' }); renderBlockModal(); }
+        function blockModalLinkRemove(i) { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b || !Array.isArray(b.config.items)) return; b.config.items.splice(i, 1); renderBlockModal(); }
+        function blockModalFieldAdd() { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b) return; if (!Array.isArray(b.config.fields)) b.config.fields = []; b.config.fields.push({ key: 'f_' + newRowId(), label: '', type: 'text' }); renderBlockModal(); }
+        function blockModalFieldRemove(i) { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b || !Array.isArray(b.config.fields)) return; b.config.fields.splice(i, 1); renderBlockModal(); }
+        function blockModalFieldTypeChange() { applyBlockEditForm(); renderBlockModal(); }
+        function blockModalColAdd() { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b) return; if (!Array.isArray(b.config.columns)) b.config.columns = []; b.config.columns.push({ key: 'c_' + newRowId(), label: '' }); renderBlockModal(); }
+        function blockModalColRemove(i) { applyBlockEditForm(); const b = blockDraft && blockDraft[blockEditingIndex]; if (!b || !Array.isArray(b.config.columns)) return; b.config.columns.splice(i, 1); renderBlockModal(); }
+        async function blockModalSave() {
+            applyBlockEditForm();
+            const blocks = Array.isArray(blockDraft) ? blockDraft : [];
+            if (blocks.length > PAGE_BLOCK_MAX) { alert('本页模块最多 ' + PAGE_BLOCK_MAX + ' 个。'); return; }
+            // 兜底：确保每个模块都有合法的 id（符合后端契约）。
+            blocks.forEach(b => { if (!b.id || !BLOCK_ID_RE.test(b.id)) b.id = newBlockId(); });
+            const pageId = blockEditPageId;
+            try {
+                await apiSaveBlocks(pageId, blocks);
+                await fetchState(true);
+                redrawBlocksView();
+                closeBlockModal();
+            } catch (err) {
+                alert('保存失败：' + ((err.data && err.data.error) || err.message || '未知错误'));
+            }
         }
 
         // ===== 本页「数据填报表」用户端 UI =====

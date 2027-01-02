@@ -1601,7 +1601,7 @@ test("admin-only page rejects guest submissions and accepts admin entries", asyn
 test("Worker self-creates custom page tables when the 0005 migration was not run", async () => {
   const { onRequest } = await import(workerUrl);
   // 只跑 0001~0004，模拟线上漏执行 0005；Worker 应自动补建 custom_pages / page_items。
-  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql", "0012_page_texts.sql", "0013_page_timezone_modules.sql", "0020_page_worklayout.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
+  const env = { DB: new TestD1(["0005_custom_pages.sql", "0007_page_password_and_ban.sql", "0008_page_ranks.sql", "0009_page_th_options.sql", "0011_page_custom_font.sql", "0012_page_texts.sql", "0013_page_timezone_modules.sql", "0020_page_worklayout.sql", "0021_page_blocks.sql"]), ADMIN_PASSWORD: "selfheal-pages-password" };
   const adminHeaders = await adminHeadersFor(onRequest, env);
 
   const created = await readJson(await runApi(onRequest, env, "/api/pages", {
@@ -3153,5 +3153,149 @@ test("签名密钥保险箱：仅站点级身份可读写、加密存放、可�
 
   // 不支持的 method。
   assert.equal((await runApi(onRequest, env, "/api/admin/signing-key", { method: "PATCH", headers: adminHeaders })).status, 405);
+});
+
+test("page blocks: created with all types, sanitized and returned", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "blocks-admin-1" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "通用模块页", access: "public" })
+  }));
+
+  // 六种合法类型 + 若干非法项：未知 type、非法 / 重复 id、超长 title、超量 items。
+  const saved = await runApi(onRequest, env, `/api/pages/${page.id}`, {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({
+      blocks: [
+        { id: "b1", type: "todo", title: "待办", config: {
+          items: Array.from({ length: 105 }, (_, i) => ({ id: `t${i}`, text: "x".repeat(130), done: i % 2 === 0 }))
+        } },
+        { id: "b2", type: "counter", title: "打卡", config: { unit: "u".repeat(20), value: -3.5, note: "n".repeat(200), bogus: 1 } },
+        { id: "b3", type: "form", title: "表单", config: {
+          fields: [
+            { key: "name", label: "姓名", type: "text" },
+            { key: "score", label: "分数", type: "number" },
+            { key: "bad key!", label: "x", type: "select" },
+            { key: "level", label: "等级", type: "select", options: ["A", "B"] }
+          ],
+          records: [{ id: "rec1", at: "not-a-number", values: { name: "甲", score: 5, extra: "z" } }]
+        } },
+        { id: "b4", type: "notes", title: "笔记", config: { text: "y".repeat(2100) } },
+        { id: "b5", type: "links", title: "链接", config: { items: [{ id: "l1", label: "站", url: "https://a", icon: "fa-link!!" }] } },
+        { id: "b6", type: "table", title: "表", config: {
+          columns: [{ key: "c1", label: "列1" }],
+          rows: [{ id: "r1", cells: { c1: "v", nope: "z" } }]
+        } },
+        { id: "BAD ID!", type: "todo", title: "非法id", config: {} },
+        { id: "b1", type: "notes", title: "重复id", config: {} },
+        { id: "b7", type: "unknown-type", title: "未知", config: {} },
+        { id: "b8", type: "notes", title: "T".repeat(80), config: { text: "ok" } }
+      ]
+    })
+  });
+  assert.equal(saved.status, 200, "管理员应能保存本页通用模块");
+
+  const view = await readJson(await runApi(onRequest, env, "/api/pages", { headers: adminHeaders }));
+  const pageView = view.pages.find(p => p.id === page.id);
+  assert.equal(pageView.title, "通用模块页", "只改通用模块不应清掉标题");
+
+  const blocks = pageView.blocks;
+  // 未知类型被丢、重复 id 去重后：6 种类型 + 非法 id 修复项 + 超长标题项 = 8。
+  assert.equal(blocks.length, 8, "未知类型丢弃、重复 id 去重");
+  const WHITELIST = ["todo", "counter", "form", "notes", "links", "table"];
+  assert.ok(blocks.every(b => WHITELIST.includes(b.type)), "只保留白名单类型");
+  assert.ok(blocks.every(b => /^[A-Za-z0-9_-]{1,40}$/.test(b.id)), "所有模块 id 均合法");
+
+  // todo：items 截断到 100，text 截断到 120，done 转 boolean。
+  const todo = blocks.find(b => b.title === "待办");
+  assert.equal(todo.type, "todo");
+  assert.equal(todo.config.items.length, 100, "todo items 截断到 100");
+  assert.equal(todo.config.items[0].text.length, 120, "todo text 截断到 120");
+  assert.equal(typeof todo.config.items[0].done, "boolean");
+
+  // counter：unit <=12、note <=120，value 允许负数。
+  const counter = blocks.find(b => b.type === "counter");
+  assert.equal(counter.config.unit.length, 12);
+  assert.equal(counter.config.note.length, 120);
+  assert.equal(counter.config.value, -3.5);
+  assert.equal("bogus" in counter.config, false, "未知 config 字段被忽略");
+
+  // form：非法 key 字段被丢、type 回落、records 仅保留已定义字段、at 非法则用当前时间。
+  const form = blocks.find(b => b.type === "form");
+  assert.deepEqual(form.config.fields.map(f => f.key), ["name", "score", "level"]);
+  assert.equal(form.config.fields[2].type, "select");
+  assert.deepEqual(form.config.fields[2].options, ["A", "B"]);
+  const rec = form.config.records[0];
+  assert.deepEqual(rec.values, { name: "甲", score: "5" }, "仅保留已定义字段并转字符串");
+  assert.equal(typeof rec.at, "number");
+  assert.equal(Number.isNaN(rec.at), false);
+
+  // notes：text 截断到 2000。
+  const notes = blocks.find(b => b.title === "笔记");
+  assert.equal(notes.config.text.length, 2000);
+
+  // links：icon 只保留 [A-Za-z0-9-]。
+  const links = blocks.find(b => b.type === "links");
+  assert.equal(links.config.items[0].icon, "fa-link");
+
+  // table：cells 仅保留已定义列。
+  const table = blocks.find(b => b.type === "table");
+  assert.deepEqual(table.config.rows[0].cells, { c1: "v" }, "cells 仅保留在 columns 里的 key");
+
+  // 非法 id 被重新生成为 "b_" + randomHex(4)。
+  const regen = blocks.find(b => b.title === "非法id");
+  assert.match(regen.id, /^b_[0-9a-f]+$/, "非法 id 重新生成");
+
+  // 超长 title 裁剪到 60。
+  const longTitle = blocks.find(b => b.config.text === "ok");
+  assert.equal(longTitle.title.length, 60, "超长 title 裁剪到 60");
+});
+
+test("page blocks: guest cannot write; mainBlocks via settings round-trip", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "blocks-admin-2" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  const page = await readJson(await runApi(onRequest, env, "/api/pages", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ title: "公开块页", access: "public" })
+  }));
+
+  // 访客（设备令牌）无权写本页 blocks。
+  const token = (await readJson(await runApi(onRequest, env, "/api/device", { method: "POST" }))).deviceToken;
+  const denied = await runApi(onRequest, env, `/api/pages/${page.id}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", "x-device-token": token },
+    body: JSON.stringify({ blocks: [{ id: "x", type: "notes", title: "n", config: { text: "hi" } }] })
+  });
+  assert.equal(denied.status, 403, "访客不能写本页 blocks");
+
+  // 管理员配置主界面通用模块：含未知类型、重复 id、非法 id、超长 title，均应被清洗。
+  const savedSets = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ mainBlocks: [
+      { id: "mb1", type: "counter", title: "计数", config: { unit: "次", value: 7, note: "" } },
+      { id: "mb1", type: "notes", title: "重复", config: {} },
+      { id: "bad!", type: "links", title: "L".repeat(90), config: { items: [] } },
+      { id: "mbX", type: "nope", config: {} }
+    ] })
+  });
+  assert.equal(savedSets.status, 200, "管理员应能保存主界面通用模块");
+
+  const state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  const mb = state.meta.mainBlocks;
+  assert.equal(mb.length, 2, "未知类型被丢弃、重复 id 去重");
+  assert.ok(mb.every(b => /^[A-Za-z0-9_-]{1,40}$/.test(b.id)));
+  assert.equal(mb[0].type, "counter");
+  assert.equal(mb[0].config.value, 7);
+  assert.equal(mb[1].type, "links");
+  assert.equal(mb[1].title.length, 60, "超长标题裁剪到 60");
+
+  // 云端持久化：重新取一次仍拿到同一份主界面模块。
+  const again = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.deepEqual(again.meta.mainBlocks, mb);
 });
 

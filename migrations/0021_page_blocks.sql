@@ -1,0 +1,18 @@
+-- 本页「通用自定义模块」（JSON，随云端同步）。
+--
+-- 除「工作记录」页内置的工作模块外，每个自定义页面还可以自由组合若干通用模块
+-- （待办 / 打卡计数 / 表单录入 / 笔记 / 链接 / 表格），随云端同步、按页隔离。
+-- 形如：
+--   [
+--     { "id": "b_ab12", "type": "todo",
+--       "title": "本周待办", "config": { "items": [ { "id": "t1", "text": "买菜", "done": false } ] } },
+--     { "id": "b_cd34", "type": "counter",
+--       "title": "跑步打卡", "config": { "unit": "次", "value": 3, "note": "每天 5km" } }
+--   ]
+-- 说明：
+--   id     模块唯一标识（^[A-Za-z0-9_-]{1,40}$，非法 / 重复会被清洗）。
+--   type   模块类型，仅接受：todo | counter | form | notes | links | table，其余整块丢弃。
+--   title  模块标题（<=60 字符）。
+--   config 各类型各自的配置对象，未知字段忽略。
+-- 空数组表示该页没有通用模块（老库补列后即为默认值）。
+ALTER TABLE custom_pages ADD COLUMN blocks TEXT NOT NULL DEFAULT '[]';

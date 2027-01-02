@@ -474,6 +474,8 @@ async function ensureSchema(db) {
     "ALTER TABLE custom_pages ADD COLUMN takeover INTEGER NOT NULL DEFAULT 0",
     // 本页工作布局（0020）：本页显示哪些工作模块 + 本页自定义提醒，随云端同步。
     "ALTER TABLE custom_pages ADD COLUMN worklayout TEXT NOT NULL DEFAULT '{}'",
+    // 本页自定义模块（0021）：通用自定义模块（待办/打卡/表单/笔记/链接/表格），随云端同步。
+    "ALTER TABLE custom_pages ADD COLUMN blocks TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE managers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE clans ADD COLUMN page_id TEXT NOT NULL DEFAULT 'main'",
     "CREATE INDEX IF NOT EXISTS idx_clans_page ON clans(page_id, sort)",
@@ -2399,6 +2401,148 @@ function sanitizeWorkLayout(value) {
 }
 function parseWorkLayout(value) { return sanitizeWorkLayout(value); }
 
+// 通用自定义模块（Custom Blocks）：本页 / 主界面可自由组合的模块，随云端同步。
+// 归一化入参（可为 JSON 字符串或数组）→ 模块数组：[{ id, type, title, config }]（最多 40 项）。
+// 每种 type 有各自的 config 清洗规则；未知 type 整块丢弃；未知 config 字段忽略。
+const PAGE_BLOCK_MAX = 40;
+const PAGE_BLOCK_TYPES = new Set(["todo", "counter", "form", "notes", "links", "table"]);
+const PAGE_BLOCK_FIELD_TYPES = new Set(["text", "number", "date", "select"]);
+// 模块 / 子条目的 id：合法（^[A-Za-z0-9_-]{1,40}$）则保留，否则重新生成 "b_" + randomHex(4)。
+function blockItemId(rawId) {
+  const id = String(rawId == null ? "" : rawId).trim();
+  return /^[A-Za-z0-9_-]{1,40}$/.test(id) ? id : ("b_" + randomHex(4));
+}
+// 文本字段安全转字符串并截断到 max 字符（null / undefined 转为空串）。
+function blockStr(value, max) {
+  return String(value == null ? "" : value).slice(0, max);
+}
+// 按类型清洗单个模块的 config；未知字段一律忽略。
+function sanitizeBlockConfig(type, rawConfig) {
+  const cfg = rawConfig && typeof rawConfig === "object" && !Array.isArray(rawConfig) ? rawConfig : {};
+  if (type === "todo") {
+    const items = [];
+    const src = Array.isArray(cfg.items) ? cfg.items : [];
+    for (const it of src) {
+      if (items.length >= 100) break;
+      if (!it || typeof it !== "object") continue;
+      items.push({ id: blockItemId(it.id), text: blockStr(it.text, 120), done: !!it.done });
+    }
+    return { items };
+  }
+  if (type === "counter") {
+    return { unit: blockStr(cfg.unit, 12), value: num(cfg.value), note: blockStr(cfg.note, 120) };
+  }
+  if (type === "form") {
+    // 字段定义（最多 8 个）：key 合法且唯一，type 白名单，options 仅 select 用。
+    const fields = [];
+    const fieldKeys = [];
+    const srcFields = Array.isArray(cfg.fields) ? cfg.fields : [];
+    for (const f of srcFields) {
+      if (fields.length >= 8) break;
+      if (!f || typeof f !== "object") continue;
+      const key = String(f.key == null ? "" : f.key).trim();
+      if (!/^[A-Za-z0-9_]{1,30}$/.test(key) || fieldKeys.includes(key)) continue;
+      fieldKeys.push(key);
+      const type = PAGE_BLOCK_FIELD_TYPES.has(f.type) ? f.type : "text";
+      const options = [];
+      if (type === "select") {
+        const srcOpts = Array.isArray(f.options) ? f.options : [];
+        for (const o of srcOpts) {
+          if (options.length >= 20) break;
+          const opt = blockStr(o, 20);
+          if (opt) options.push(opt);
+        }
+      }
+      fields.push({ key, label: blockStr(f.label, 30), type, options });
+    }
+    // 数据行（最多 500）：at 为毫秒时间戳（非法则用当前时间），values 仅保留已定义字段。
+    const records = [];
+    const srcRecords = Array.isArray(cfg.records) ? cfg.records : [];
+    for (const r of srcRecords) {
+      if (records.length >= 500) break;
+      if (!r || typeof r !== "object") continue;
+      const at = Number(r.at);
+      const rawValues = r.values && typeof r.values === "object" && !Array.isArray(r.values) ? r.values : {};
+      const values = {};
+      for (const key of fieldKeys) {
+        if (Object.prototype.hasOwnProperty.call(rawValues, key)) values[key] = blockStr(rawValues[key], 200);
+      }
+      records.push({ id: blockItemId(r.id), at: Number.isFinite(at) ? at : Date.now(), values });
+    }
+    return { fields, records };
+  }
+  if (type === "notes") {
+    return { text: blockStr(cfg.text, 2000) };
+  }
+  if (type === "links") {
+    const items = [];
+    const src = Array.isArray(cfg.items) ? cfg.items : [];
+    for (const it of src) {
+      if (items.length >= 50) break;
+      if (!it || typeof it !== "object") continue;
+      items.push({
+        id: blockItemId(it.id),
+        label: blockStr(it.label, 30),
+        url: blockStr(it.url, 500),
+        // icon 仅保留 FontAwesome 图标类名允许的字符（字母 / 数字 / 连字符）。
+        icon: String(it.icon == null ? "" : it.icon).replace(/[^A-Za-z0-9-]/g, "").slice(0, 40)
+      });
+    }
+    return { items };
+  }
+  if (type === "table") {
+    // 列定义（最多 8 列）：key 合法且唯一。
+    const columns = [];
+    const colKeys = [];
+    const srcCols = Array.isArray(cfg.columns) ? cfg.columns : [];
+    for (const c of srcCols) {
+      if (columns.length >= 8) break;
+      if (!c || typeof c !== "object") continue;
+      const key = String(c.key == null ? "" : c.key).trim();
+      if (!/^[A-Za-z0-9_]{1,30}$/.test(key) || colKeys.includes(key)) continue;
+      colKeys.push(key);
+      columns.push({ key, label: blockStr(c.label, 30) });
+    }
+    // 数据行（最多 500）：cells 仅保留已定义列。
+    const rows = [];
+    const srcRows = Array.isArray(cfg.rows) ? cfg.rows : [];
+    for (const r of srcRows) {
+      if (rows.length >= 500) break;
+      if (!r || typeof r !== "object") continue;
+      const rawCells = r.cells && typeof r.cells === "object" && !Array.isArray(r.cells) ? r.cells : {};
+      const cells = {};
+      for (const key of colKeys) {
+        if (Object.prototype.hasOwnProperty.call(rawCells, key)) cells[key] = blockStr(rawCells[key], 200);
+      }
+      rows.push({ id: blockItemId(r.id), cells });
+    }
+    return { columns, rows };
+  }
+  return {};
+}
+// 归一化页码级自定义模块数组：非法 type 整块丢弃，重复 / 非法 id 处理，config 按类型清洗。
+function sanitizePageBlocks(value) {
+  let parsed = value;
+  if (typeof value === "string") {
+    try { parsed = JSON.parse(value || "[]"); } catch (error) { parsed = null; }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of parsed) {
+    if (out.length >= PAGE_BLOCK_MAX) break;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const type = String(raw.type == null ? "" : raw.type).trim();
+    if (!PAGE_BLOCK_TYPES.has(type)) continue;
+    const id = blockItemId(raw.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, type, title: String(raw.title == null ? "" : raw.title).trim().slice(0, 60), config: sanitizeBlockConfig(type, raw.config) });
+  }
+  return out;
+}
+function parsePageBlocks(value) { return sanitizePageBlocks(value); }
+
 // 归一化页面创建 / 更新入参；existing 为原有行（更新时按字段部分更新）。
 function normalizePageInput(body, existing) {
   const base = existing || {};
@@ -2429,7 +2573,9 @@ function normalizePageInput(body, existing) {
   const takeover = body.takeover != null ? !!body.takeover : !!num(base.takeover);
   // 本页工作布局：显示哪些工作模块 + 本页自定义提醒，随云端同步。
   const worklayout = body.worklayout != null ? sanitizeWorkLayout(body.worklayout) : sanitizeWorkLayout(base.worklayout);
-  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale, texts, timezone, modules, worklayout, takeover };
+  // 本页自定义模块（通用模块）：待办 / 打卡 / 表单 / 笔记 / 链接 / 表格，随云端同步。
+  const blocks = body.blocks != null ? sanitizePageBlocks(body.blocks) : sanitizePageBlocks(base.blocks);
+  return { title, subtitle, icon, access, content, formEnabled, submitAccess, fields, ranks, thOptions, fontFamily, fontScale, texts, timezone, modules, worklayout, blocks, takeover };
 }
 
 // 解析页面访问密码的开关与密码：开启后非授权访问者需输入密码才能查看页面内容与数据。
@@ -2588,6 +2734,8 @@ async function buildPagesPayload(db, { admin, device, manager, unlockTokens = {}
       modules: locked ? {} : parseModules(page.modules),
       // 本页工作布局（显示哪些工作模块 + 本页自定义提醒）：锁定页不返回。
       worklayout: locked ? { modules: [], reminders: [] } : parseWorkLayout(page.worklayout),
+      // 本页自定义模块（通用模块）：锁定页不返回，避免泄露页面自定义。
+      blocks: locked ? [] : parsePageBlocks(page.blocks),
       // 管理员接管本页：由管理员直接管理、无需访问密码。仅站点级管理员可见其勾选状态。
       takeover: admin || managerPages.wildcard ? !!num(page.takeover) : false,
       canSubmit,
@@ -2652,7 +2800,7 @@ async function buildState(db, request) {
   }
   const canSeeOwners = !!token || !!(manager && managerPermissionsOf(manager).includes("manage_clans"));
   const [settings, clanRows, entryRows] = await Promise.all([
-    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId', 'selfServeEnabled', 'siteTimezone', 'mainModules')"),
+    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId', 'selfServeEnabled', 'siteTimezone', 'mainModules', 'mainBlocks')"),
     all(db, "SELECT * FROM clans WHERE page_id = ? ORDER BY sort ASC", MAIN_PAGE_ID),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
@@ -2686,7 +2834,9 @@ async function buildState(db, request) {
       // 站点默认时区（留空 = 默认马来西亚）：主界面与未单独设时区的页面都跟随时区。
       timezone: setting.siteTimezone || "",
       // 主界面功能模块开关（联赛倒计时 / 部落战可开时间）。
-      mainModules: parseModules(setting.mainModules)
+      mainModules: parseModules(setting.mainModules),
+      // 主界面自定义模块（通用模块）：主界面可自由组合的模块，随云端同步。
+      mainBlocks: parsePageBlocks(setting.mainBlocks)
     },
     // 自助建页开关（缺省视为开启）：管理员可一键关闭，访客端据此隐藏入口。
     selfServeEnabled: setting.selfServeEnabled !== "0",
@@ -3424,13 +3574,13 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, takeover, created_at) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, blocks, takeover, created_at) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
           page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
           pw.enabled ? 1 : 0, pw.hash, JSON.stringify(page.ranks), JSON.stringify(page.thOptions),
           page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules),
-          JSON.stringify(page.worklayout), page.takeover ? 1 : 0, Date.now()
+          JSON.stringify(page.worklayout), JSON.stringify(page.blocks), page.takeover ? 1 : 0, Date.now()
         ),
         logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, op.name, op.token),
         revStatement(db)
@@ -3480,11 +3630,11 @@ async function handle(request, env) {
     await batch(db, [
       stmt(
         db,
-        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, created_at) " +
-          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, blocks, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id, Number(sortRow.next) || 0, page.title, page.subtitle, page.icon, page.access, page.content,
         page.formEnabled ? 1 : 0, JSON.stringify(page.fields), page.submitAccess,
-        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules), JSON.stringify(page.worklayout), now
+        JSON.stringify(page.ranks), JSON.stringify(page.thOptions), page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules), JSON.stringify(page.worklayout), JSON.stringify(page.blocks), now
       ),
       stmt(
         db,
@@ -3523,8 +3673,8 @@ async function handle(request, env) {
     await batch(db, [
       stmt(
         db,
-        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, created_at) " +
-          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', '{}', ?)",
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, blocks, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', '{}', '[]', ?)",
         WORKLOG_PAGE_ID, Number(sortRow.next) || 0, "工作记录", "", "fa-motorcycle", "admin", "",
         1, JSON.stringify(WORKLOG_FIELDS), "admin", Date.now()
       ),
@@ -3546,8 +3696,8 @@ async function handle(request, env) {
     await batch(db, [
       stmt(
         db,
-        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, created_at) " +
-          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', '{}', ?)",
+        "INSERT INTO custom_pages(id, sort, title, subtitle, icon, access, content, form_enabled, fields, submit_access, page_password_enabled, page_password_hash, rank_options, th_options, font_family, font_scale, texts, timezone, modules, worklayout, blocks, created_at) " +
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '[]', '[]', '', '', '{}', '', '{}', '{}', '[]', ?)",
         DEBTLOG_PAGE_ID, Number(sortRow.next) || 0, "欠钱记录", "", "fa-hand-holding-dollar", "admin", "",
         1, JSON.stringify(DEBTLOG_FIELDS), "admin", Date.now()
       ),
@@ -3809,11 +3959,11 @@ async function handle(request, env) {
       await batch(db, [
         stmt(
           db,
-          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ?, texts = ?, timezone = ?, modules = ?, worklayout = ?, takeover = ? WHERE id = ?",
+          "UPDATE custom_pages SET title = ?, subtitle = ?, icon = ?, access = ?, content = ?, form_enabled = ?, fields = ?, submit_access = ?, page_password_enabled = ?, page_password_hash = ?, rank_options = ?, th_options = ?, font_family = ?, font_scale = ?, texts = ?, timezone = ?, modules = ?, worklayout = ?, blocks = ?, takeover = ? WHERE id = ?",
           next.title, next.subtitle, next.icon, next.access, next.content, next.formEnabled ? 1 : 0,
           JSON.stringify(next.fields), next.submitAccess, pw.enabled ? 1 : 0, pw.hash, JSON.stringify(next.ranks), JSON.stringify(next.thOptions),
           next.fontFamily, next.fontScale, JSON.stringify(next.texts), next.timezone, JSON.stringify(next.modules),
-          JSON.stringify(next.worklayout), next.takeover ? 1 : 0, pageId
+          JSON.stringify(next.worklayout), JSON.stringify(next.blocks), next.takeover ? 1 : 0, pageId
         ),
         stmt(
           db,
@@ -4409,6 +4559,11 @@ async function handle(request, env) {
     if (Object.prototype.hasOwnProperty.call(body, "mainModules")) {
       updates.push(["mainModules", JSON.stringify(parseModules(body.mainModules))]);
       labels.push("主界面功能模块");
+    }
+    // 主界面自定义模块（通用模块）：管理员可为整个主界面配置通用模块，随云端同步。
+    if (Object.prototype.hasOwnProperty.call(body, "mainBlocks")) {
+      updates.push(["mainBlocks", JSON.stringify(sanitizePageBlocks(body.mainBlocks))]);
+      labels.push("主界面自定义模块");
     }
     if (!updates.length) return json({ error: "没有需要更新的内容" }, 400);
     const statements = updates.map(([key, value]) =>
