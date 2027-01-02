@@ -203,14 +203,14 @@
         /* 固定菜单模式下不再显示漂浮气泡（避免两套入口重复）。 */
         body.menu-dock #floating-bubbles { display: none; }
 
-        /* 底部「选择页面」快捷入口：固定在底部居中，沿用气泡按钮的玻璃质感，轻量不挡内容。 */
+        /* 「选择页面」快捷入口：固定在屏幕中间偏左，沿用气泡按钮的玻璃质感，轻量不挡内容。 */
         #page-shortcut {
-            position: fixed; left: 50%; bottom: 1rem; z-index: 35; transform: translateX(-50%);
+            position: fixed; left: 1rem; top: 50%; z-index: 35; transform: translateY(-50%);
             padding: .55rem 1.1rem; font-size: .8rem;
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 22px var(--shadow);
         }
-        #page-shortcut:hover { transform: translateX(-50%) translateY(-2px); }
-        #page-shortcut:active { transform: translateX(-50%); }
+        #page-shortcut:hover { transform: translateY(-50%) translateX(3px); }
+        #page-shortcut:active { transform: translateY(-50%); }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 46px; height: 46px; border-radius: 50%;
@@ -657,7 +657,7 @@
         <!-- 进入引导：访客先看到本页，自行选择要报名联赛的页面（只列公开页面，隐藏页面不显示） -->
         <div id="portal-view" class="space-y-6 hidden"></div>
 
-        <!-- 底部「选择页面」快捷入口：任何页面一点即回到引导选择页，重新挑选要进入的页面 -->
+        <!-- 「选择页面」快捷入口：固定在屏幕中间偏左，任何页面一点即回到引导选择页，重新挑选要进入的页面 -->
         <button id="page-shortcut" type="button" class="bub-btn hidden" onclick="switchView('portal')" title="回到「选择页面」入口，重新挑选要进入的页面">
             <i class="fa-solid fa-house"></i><span>选择页面</span>
         </button>
@@ -6518,6 +6518,230 @@
                     <div><a href="https://www.cdc.gov/niosh/bulletin/2016/shift-work.html" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline">CDC / NIOSH：轮班 / 长工时对睡眠与昼夜节律的影响</a></div>
                 </div>
             </details>`;
+        }
+
+        // ============================================================
+        // 政府援助匹配（联邦 + 砂拉越）
+        // 填个人情况 → 自动匹配「现在可申请」与「未来可申请 / 留意」的援助。
+        // 数据全部保存在本机（localStorage，按设备令牌隔离），无需后端。
+        // 援助门槛与金额会随政策调整，最终以官方最新公告为准。
+        // ============================================================
+
+        // 官方来源直达。前端受同源策略限制无法真正「每天自动扒取」政府公告，
+        // 故这里提供官方入口直达 + 本机「最新情报」登记表（见页面底部），
+        // 需要真正自动抓取时请在后端加一个定时任务（见页面内的说明）。
+        const WORKLOG_AID_SOURCES = [
+            { name: 'STR 现金援助（财政部 / LHDN）', url: 'https://bantuantunai.hasil.gov.my', desc: 'Sumbangan Tunai Rahmah 登记与查询' },
+            { name: 'SARA 基本生活援助', url: 'https://sara.gov.my', desc: 'Sumbangan Asas Rahmah 受惠者查询' },
+            { name: 'mySalam', url: 'https://www.mysalam.com.my', desc: 'B40 重大疾病与住院津贴' },
+            { name: 'PeKa B40', url: 'https://protecthealth.com.my/peka-b40/', desc: '40 岁以上 B40 免费健康检查' },
+            { name: '福利局 JKM', url: 'https://www.jkm.gov.my', desc: '联邦社会福利援助总览' },
+            { name: 'PERKESO 自雇社险', url: 'https://www.perkeso.gov.my', desc: 'SESSS / LINDUNG KENDIRI' },
+            { name: 'SPNB 可负担房屋', url: 'https://www.spnb.com.my', desc: 'RMR 人民亲善房屋' },
+            { name: 'PR1MA', url: 'https://www.pr1ma.my', desc: '可负担房屋计划' },
+            { name: 'TEDUH / iRumah 房屋平台', url: 'https://teduh.kpkt.gov.my', desc: '可负担房屋信息与申请' },
+            { name: '砂拉越州政府', url: 'https://www.sarawak.gov.my', desc: 'BKSS / SKAS 等州级援助公告' },
+            { name: 'Service Sarawak', url: 'https://service.sarawak.gov.my', desc: '砂拉越一站式政府服务入口' },
+            { name: '砂拉越福利局 JKM Sarawak', url: 'https://welfare.sarawak.gov.my', desc: '砂拉越社会福利援助' },
+            { name: 'Yayasan Sarawak', url: 'https://www.yayasansarawak.org.my', desc: '砂拉越教育援助 / 免费高等教育' },
+            { name: 'Tabung Baitulmal Sarawak', url: 'https://www.tbs.org.my', desc: '砂拉越回教基金福利援助' }
+        ];
+
+        // 援助清单：cond 为资格条件，交给 worklogAidCondMatch 评估。
+        // 支持字段：states / employment / house / married / kids / oku / minAge / maxAge / minIncome / maxIncome，或 any:[{...}]。
+        const WORKLOG_AIDS = [
+            // —— 联邦 ——
+            { id: 'str', name: 'STR 现金援助', provider: '联邦', tag: '现金', amount: '按收入与家庭人数分档发放', desc: 'Sumbangan Tunai Rahmah：面向 B40 / 中低收入家庭的现金援助，按家庭规模与收入分档。', url: 'https://bantuantunai.hasil.gov.my', cond: { maxIncome: 5000 } },
+            { id: 'sara', name: 'SARA 基本生活援助', provider: '联邦', tag: '现金 / 生活', amount: '按月发放基本生活援助', desc: 'Sumbangan Asas Rahmah：面向最低收入群体的按月基本生活援助（多为 eKasih / STR 受惠者）。', url: 'https://sara.gov.my', cond: { maxIncome: 2500 } },
+            { id: 'mysalam', name: 'mySalam 医疗援助', provider: '联邦', tag: '医疗', amount: '重大疾病一次性 + 住院每日津贴', desc: 'mySalam：面向 B40 的免费重大疾病与住院津贴保障。', url: 'https://www.mysalam.com.my', cond: { maxIncome: 4850 } },
+            { id: 'peka', name: 'PeKa B40 免费体检', provider: '联邦', tag: '医疗', amount: '免费健康检查 / 交通补贴', desc: 'PeKa B40：40 岁以上 B40 免费健康检查，含多项癌症与慢性病筛查。', url: 'https://protecthealth.com.my/peka-b40/', cond: { minAge: 40, maxIncome: 4850 } },
+            { id: 'jkm', name: 'JKM 月度福利援助', provider: '联邦', tag: '福利', amount: '按类别按月发放', desc: '社会福利局援助：儿童、乐龄、残障（OKU）、照顾者等不同类别的按月援助。', url: 'https://www.jkm.gov.my', cond: { any: [{ kids: ['yes'] }, { oku: ['yes'] }, { minAge: 60 }] } },
+            { id: 'sjkp', name: 'SJKP 房贷担保', provider: '联邦', tag: '住房', amount: '为无固定收入者提供房贷担保', desc: 'Skim Jaminan Kredit Perumahan：为没有固定收入（如自雇 / 电召车 / 送餐骑手）的首购族提供房屋贷款担保。', url: 'https://www.mof.gov.my', cond: { house: ['rent', 'family', 'own'], maxIncome: 8000 } },
+            { id: 'pr1ma', name: 'PR1MA 可负担房屋', provider: '联邦', tag: '住房', amount: '低于市价的可负担房屋', desc: 'PR1MA：面向中低收入的首次购屋者可负担房屋计划。', url: 'https://www.pr1ma.my', cond: { house: ['rent', 'family'], minIncome: 2500, maxIncome: 15000 } },
+            { id: 'rmr', name: 'SPNB RMR 人民亲善房屋', provider: '联邦', tag: '住房', amount: '补贴价新建房屋', desc: 'Rumah Mesra Rakyat：国家房屋公司为低收入家庭建造的补贴价房屋。', url: 'https://www.spnb.com.my', cond: { house: ['rent', 'family'], maxIncome: 5000 } },
+            { id: 'teduh', name: 'TEDUH / iRumah 房屋平台', provider: '联邦', tag: '住房', amount: '可负担房屋信息与申请', desc: 'TEDUH（原 iRumah）：一站式可负担房屋信息与申请平台，先看有哪些符合条件的项目。', url: 'https://teduh.kpkt.gov.my', cond: { house: ['rent', 'family'] } },
+            { id: 'sesss', name: 'PERKESO 自雇社险（SESSS / LINDUNG KENDIRI）', provider: '联邦', tag: '就业保障', amount: '工伤 / 失能 / 医疗等保障', desc: '自雇人士社会保险：电召车、送餐骑手等自雇者可自愿缴纳，获得工伤、失能、医疗等保障。', url: 'https://www.perkeso.gov.my', cond: { employment: ['self'] } },
+            // —— 砂拉越 ——
+            { id: 'bkss', name: 'BKSS 砂拉越特别援助', provider: '砂拉越', tag: '现金', amount: '多轮一次性现金援助', desc: 'Bantuan Khas Sarawakku Sayang：砂拉越政府面向州民的特别现金援助。', url: 'https://www.sarawak.gov.my', cond: { states: ['sarawak'] } },
+            { id: 'skas', name: 'SKAS 砂拉越州民援助', provider: '砂拉越', tag: '现金', amount: '按月 / 一次性援助', desc: '砂拉越州政府面向低收入州民的现金援助计划。', url: 'https://www.sarawak.gov.my', cond: { states: ['sarawak'], maxIncome: 5000 } },
+            { id: 'ftes', name: 'Yayasan Sarawak 免费高等教育', provider: '砂拉越', tag: '教育', amount: '学费减免 / 助学金', desc: '免费高等教育计划（FTES）与各类奖学金：砂拉越子弟升学可申请学费减免与助学金。', url: 'https://www.yayasansarawak.org.my', cond: { states: ['sarawak'], any: [{ employment: ['student'] }, { maxAge: 25 }] } },
+            { id: 'kgc', name: 'Kenyalang Gold Card（乐龄卡）', provider: '砂拉越', tag: '福利', amount: '乐龄津贴 / 商家优惠', desc: '砂拉越乐龄人士福利卡：60 岁以上州民可享特定津贴与商家优惠。', url: 'https://www.sarawak.gov.my', cond: { states: ['sarawak'], minAge: 60 } },
+            { id: 'efs', name: 'Endowment Fund Sarawak', provider: '砂拉越', tag: '福利', amount: '每名新生儿一次性基金', desc: '砂拉越新生儿捐赠基金：为砂拉越出生的子女设立的一次性基金。', url: 'https://www.sarawak.gov.my', cond: { states: ['sarawak'], kids: ['yes'] } },
+            { id: 'hdras', name: 'HDRAS 购屋定金援助', provider: '砂拉越', tag: '住房', amount: '首购定金援助（约最高 RM10,000 或按月摊还）', desc: 'Housing Deposit Repayment Assistance Scheme：为砂拉越 B40 / M40 首购族提供购屋定金援助，减轻首付压力。', url: 'https://www.mutiara.com.my', cond: { states: ['sarawak'], house: ['rent', 'family'], maxIncome: 10000 } },
+            { id: 'tbs', name: 'Tabung Baitulmal Sarawak', provider: '砂拉越', tag: '福利 / 宗教', amount: '按情况发放', desc: '砂拉越回教基金：为符合条件的穆斯林提供福利、教育、医疗等援助。', url: 'https://www.tbs.org.my', cond: { states: ['sarawak'] } },
+            { id: 'jkmsarawak', name: 'JKM Sarawak 砂拉越福利局', provider: '砂拉越', tag: '福利', amount: '按月 / 一次性援助', desc: '砂拉越社会福利局：乐龄、儿童、OKU、单亲等各类福利援助。', url: 'https://welfare.sarawak.gov.my', cond: { states: ['sarawak'] } },
+            { id: 'servicesarawak', name: 'Service Sarawak 一站式平台', provider: '砂拉越', tag: '平台', amount: '—', desc: '砂拉越政府一站式线上服务平台：可在此登记 / 查询多数州级援助。', url: 'https://service.sarawak.gov.my', cond: { states: ['sarawak'] } }
+        ];
+
+        function worklogLoadAidProfile() {
+            const p = worklogLoadJson('aidprofile', {});
+            return (p && typeof p === 'object') ? p : {};
+        }
+        function worklogAidCtx(p) {
+            return {
+                age: worklogNum(p.age), income: worklogNum(p.income),
+                state: p.state || 'peninsular', house: p.house || 'rent',
+                employment: p.employment || 'self', kids: p.kids || 'no',
+                oku: p.oku || 'no', married: p.married || 'no'
+            };
+        }
+        // 读取表单 → 保存到本机；任何一项改动即重新匹配。
+        function worklogSetAidProfile() {
+            const val = (id) => String((document.getElementById(id) || {}).value || '');
+            worklogSaveJson('aidprofile', {
+                age: worklogNum(val('wl-aid-age')),
+                income: worklogNum(val('wl-aid-income')),
+                state: val('wl-aid-state') || 'peninsular',
+                house: val('wl-aid-house') || 'rent',
+                employment: val('wl-aid-emp') || 'self',
+                kids: val('wl-aid-kids') || 'no',
+                oku: val('wl-aid-oku') || 'no',
+                married: val('wl-aid-married') || 'no',
+                updatedAt: Date.now()
+            });
+            renderCustomPage();
+        }
+        // 条件评估：未填的收入 / 年龄视为「未知」，凡涉及该门槛的援助都不会误判为「已符合」。
+        function worklogAidCondMatch(c, ctx) {
+            if (!c) return true;
+            if (c.any) return c.any.some(sub => worklogAidCondMatch(sub, ctx));
+            if (c.states && !c.states.includes(ctx.state)) return false;
+            if (c.employment && !c.employment.includes(ctx.employment)) return false;
+            if (c.house && !c.house.includes(ctx.house)) return false;
+            if (c.married && !c.married.includes(ctx.married)) return false;
+            if (c.kids && !c.kids.includes(ctx.kids)) return false;
+            if (c.oku && !c.oku.includes(ctx.oku)) return false;
+            if (c.maxIncome != null && !(ctx.income > 0 && ctx.income <= c.maxIncome)) return false;
+            if (c.minIncome != null && !(ctx.income >= c.minIncome)) return false;
+            if (c.minAge != null && !(ctx.age >= c.minAge)) return false;
+            if (c.maxAge != null && !(ctx.age > 0 && ctx.age <= c.maxAge)) return false;
+            return true;
+        }
+        // 差一点就符合的援助：除数值门槛外的条件都满足，仅收入 / 年龄差一点点 → 给「未来可申请」提示。
+        function worklogAidNearMiss(a, ctx) {
+            const c = a.cond;
+            if (!c || c.any) return '';
+            if (c.states && !c.states.includes(ctx.state)) return '';
+            if (c.employment && !c.employment.includes(ctx.employment)) return '';
+            if (c.house && !c.house.includes(ctx.house)) return '';
+            if (c.married && !c.married.includes(ctx.married)) return '';
+            if (c.kids && !c.kids.includes(ctx.kids)) return '';
+            if (c.oku && !c.oku.includes(ctx.oku)) return '';
+            if (c.maxIncome != null && ctx.income > 0 && ctx.income > c.maxIncome && ctx.income <= c.maxIncome + 2000) return `月收入略高于门槛（约 RM${c.maxIncome}）：收入下降或家庭人数增加后即可申请。`;
+            if (c.minIncome != null && ctx.income > 0 && ctx.income < c.minIncome && ctx.income >= c.minIncome - 2000) return `收入略低于门槛（约 RM${c.minIncome}）：收入达到后即可申请。`;
+            if (c.minAge != null && ctx.age > 0 && ctx.age < c.minAge && ctx.age >= c.minAge - 10) return `年满 ${c.minAge} 岁即可申请（还差约 ${c.minAge - ctx.age} 年）。`;
+            return '';
+        }
+        // 最新情报（本机登记）：官方公告一出来就粘贴进来，下次打开还能看到。
+        function worklogLoadAidNews() {
+            const arr = worklogLoadJson('aidnews', []);
+            return Array.isArray(arr) ? arr.filter(x => x && typeof x === 'object') : [];
+        }
+        function worklogAddAidNews() {
+            const textEl = document.getElementById('wl-aid-news-text');
+            const urlEl = document.getElementById('wl-aid-news-url');
+            const text = String((textEl && textEl.value) || '').trim();
+            const url = String((urlEl && urlEl.value) || '').trim();
+            if (!text) { alert('请填写情报内容'); if (textEl) textEl.focus(); return; }
+            const list = worklogLoadAidNews();
+            list.unshift({ id: 'an_' + Date.now().toString(36), date: worklogTodayKey(), text: text.slice(0, 300), url: url.slice(0, 300) });
+            worklogSaveJson('aidnews', list.slice(0, 200));
+            renderCustomPage();
+        }
+        function worklogDeleteAidNews(id) {
+            worklogSaveJson('aidnews', worklogLoadAidNews().filter(x => x.id !== id));
+            renderCustomPage();
+        }
+
+        // 援助匹配模块主体：填资料 → 现在可申请 / 未来可申请 / 官方来源 / 最新情报。
+        function renderWorklogAidMatch() {
+            const p = worklogLoadAidProfile();
+            const ctx = worklogAidCtx(p);
+            const matched = WORKLOG_AIDS.filter(a => worklogAidCondMatch(a.cond, ctx));
+            const near = [];
+            WORKLOG_AIDS.forEach(a => {
+                if (worklogAidCondMatch(a.cond, ctx)) return;
+                const hint = worklogAidNearMiss(a, ctx);
+                if (hint) near.push({ a, hint });
+            });
+            const news = worklogLoadAidNews();
+            const opt = (list, cur) => list.map(o => `<option value="${o[0]}"${cur === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('');
+            const sel = (id, list, cur) => `<select id="${id}" onchange="worklogSetAidProfile()" class="${PAGE_FORM_INPUT}">${opt(list, cur)}</select>`;
+            const field = (label, inner) => `<label class="block"><span class="block text-[11px] text-slate-400 mb-1">${label}</span>${inner}</label>`;
+            const chip = (a) => `<div class="border border-slate-700/70 bg-slate-900/60 rounded-xl px-3 py-2.5 space-y-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-xs font-bold text-amber-300">${escapeHtml(a.name)}</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-200">${escapeHtml(a.provider)}</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-900/60 text-sky-200">${escapeHtml(a.tag)}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(a.desc)}</div>
+                    <div class="text-[11px] text-emerald-200">援助形式：${escapeHtml(a.amount)}</div>
+                    <a href="${escapeAttr(a.url)}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-amber-400 underline break-all">${escapeAttr(a.url)}</a>
+                </div>`;
+            const matchedHtml = matched.length
+                ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">${matched.map(chip).join('')}</div>`
+                : '<p class="text-[11px] text-slate-400">按当前填写的情况暂无匹配项。把年龄、月收入、所在地与租房 / 购屋状态填得更完整，匹配会更准确。</p>';
+            const nearHtml = near.length
+                ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">${near.map(n => `<div class="border border-amber-500/30 bg-amber-900/10 rounded-xl px-3 py-2.5 space-y-1">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="text-xs font-bold text-amber-200">${escapeHtml(n.a.name)}</span>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-200">${escapeHtml(n.a.provider)}</span>
+                        </div>
+                        <div class="text-[11px] text-amber-200">${escapeHtml(n.hint)}</div>
+                        <a href="${escapeAttr(n.a.url)}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-amber-400 underline break-all">${escapeAttr(n.a.url)}</a>
+                    </div>`).join('')}</div>`
+                : '';
+            const sourcesHtml = WORKLOG_AID_SOURCES.map(s => `<a href="${escapeAttr(s.url)}" target="_blank" rel="noopener noreferrer" class="block border border-slate-700/70 bg-slate-900/60 rounded-xl px-3 py-2 hover:border-amber-500/50 transition">
+                    <div class="text-[11px] font-bold text-slate-200">${escapeHtml(s.name)}</div>
+                    <div class="text-[10px] text-slate-400">${escapeHtml(s.desc)}</div>
+                </a>`).join('');
+            const newsHtml = news.length ? news.map(n => `<div class="border border-slate-700/70 bg-slate-900/60 rounded-xl px-3 py-2 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] text-slate-400">${escapeHtml(n.date)}</span>
+                        <button onclick="worklogDeleteAidNews('${escapeQuotes(n.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200"><i class="fa-solid fa-trash-can"></i> 删除</button>
+                    </div>
+                    <div class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(n.text)}</div>
+                    ${n.url ? `<a href="${escapeAttr(n.url)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-amber-400 underline break-all">${escapeAttr(n.url)}</a>` : ''}
+                </div>`).join('') : '<p class="text-[11px] text-slate-400">还没有登记情报。看到新的援助公告时，粘贴到这里，下次打开还能看到。</p>';
+            return `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
+                    <div>
+                        <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2"><i class="fa-solid fa-hand-holding-heart"></i> 政府援助匹配（联邦 + 砂拉越）</h3>
+                        <p class="text-[11px] text-slate-400 mt-1">填写你的情况，自动匹配<strong class="text-emerald-300">现在可申请</strong>与<strong class="text-amber-300">未来可申请 / 留意</strong>的援助。数据只存本机，援助理据官方公开信息整理，门槛与金额以官方最新公告为准。</p>
+                    </div>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                        ${field('年龄（岁）', `<input id="wl-aid-age" type="number" min="0" max="120" value="${p.age || ''}" placeholder="例：35" onchange="worklogSetAidProfile()" class="${PAGE_FORM_INPUT}">`)}
+                        ${field('个人月收入（RM）', `<input id="wl-aid-income" type="number" min="0" step="50" value="${p.income || ''}" placeholder="例：3000" onchange="worklogSetAidProfile()" class="${PAGE_FORM_INPUT}">`)}
+                        ${field('所在地', sel('wl-aid-state', [['peninsular', '西马'], ['sarawak', '砂拉越'], ['sabah', '沙巴']], ctx.state))}
+                        ${field('住房情况', sel('wl-aid-house', [['rent', '租房'], ['family', '与家人同住'], ['own', '已自购']], ctx.house))}
+                        ${field('就业类型', sel('wl-aid-emp', [['self', '自雇（电召车 / 送餐骑手等）'], ['employed', '受雇'], ['unemployed', '待业'], ['student', '在学'], ['retired', '退休']], ctx.employment))}
+                        ${field('有子女', sel('wl-aid-kids', [['no', '无'], ['yes', '有（在学 / 年幼）']], ctx.kids))}
+                        ${field('残障（OKU）', sel('wl-aid-oku', [['no', '否'], ['yes', '是']], ctx.oku))}
+                        ${field('婚姻状况', sel('wl-aid-married', [['no', '未婚'], ['yes', '已婚']], ctx.married))}
+                    </div>
+                    <div class="space-y-2">
+                        <div class="text-xs font-bold text-emerald-300 flex items-center gap-2"><i class="fa-solid fa-circle-check"></i> 现在符合条件 · 可以申请（${matched.length}）</div>
+                        ${matchedHtml}
+                    </div>
+                    ${near.length ? `<div class="space-y-2">
+                        <div class="text-xs font-bold text-amber-300 flex items-center gap-2"><i class="fa-solid fa-hourglass-half"></i> 未来可申请 / 留意（${near.length}）</div>
+                        ${nearHtml}
+                    </div>` : ''}
+                    <details class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3">
+                        <summary class="cursor-pointer text-xs font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-link"></i> 官方来源直达（${WORKLOG_AID_SOURCES.length}）</summary>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3">${sourcesHtml}</div>
+                    </details>
+                    <div class="space-y-2">
+                        <div class="text-xs font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-newspaper"></i> 最新情报（本机登记）</div>
+                        <p class="text-[10px] text-slate-500 leading-relaxed">浏览器受同源限制无法自动扒取政府网站，这里改为「官方来源直达」+「自己登记情报」：看到新公告（如最新援助、房租 / 购屋援助金）就粘贴进来，下次打开仍在。若要真正每天自动抓取，需在后端加定时任务（Cloudflare Cron Trigger）定时抓取官方页面并写入 D1。</p>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+                            <label class="block md:col-span-1"><span class="block text-[11px] text-slate-400 mb-1">情报内容</span><input id="wl-aid-news-text" type="text" placeholder="例：2027 年 BKSS 新一轮 RM500 现金援助开放申请" class="${PAGE_FORM_INPUT}"></label>
+                            <label class="block md:col-span-1"><span class="block text-[11px] text-slate-400 mb-1">来源链接（可选）</span><input id="wl-aid-news-url" type="url" placeholder="https://..." class="${PAGE_FORM_INPUT}"></label>
+                            <button onclick="worklogAddAidNews()" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-4 py-2 rounded-lg text-sm transition"><i class="fa-solid fa-plus mr-1"></i>登记</button>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${newsHtml}</div>
+                    </div>
+                </div>`;
         }
 
         // 工作记录页主体：顶部提醒专区 + 汇总卡 + 目标冲刺 + 工作提醒 + 录入表单 + 储蓄 + 开销 + 大件目标 + 健康/睡眠 + 健康提醒 + 记录明细 + 其它注意事项。
