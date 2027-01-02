@@ -441,12 +441,15 @@ const SCHEMA_DDL = [
 ];
 async function ensureSchema(db) {
   if (!db || schemaEnsuredDbs.has(db)) return;
-  schemaEnsuredDbs.add(db);
   try {
     await db.batch(SCHEMA_DDL.map(sql => db.prepare(sql)));
   } catch (error) {
-    console.warn("ensureSchema failed:", error && error.message);
+    // 建表失败（如瞬时错误）时不标记为已完成，下次请求会重试。
+    // 避免「一次失败后永久跳过」导致限流 / 令牌校验静默降级放行。
+    console.warn("ensureSchema failed, will retry next request:", error && error.message);
+    return;
   }
+  schemaEnsuredDbs.add(db); // 仅在成功后标记（每个 isolate 成功执行一次）
   // 旧版 0004 建的 login_records 没有 token 列，补一列用于按设备令牌绑定身份。
   // 列已存在 / 表不可用时抛错，忽略即可。
   try {
