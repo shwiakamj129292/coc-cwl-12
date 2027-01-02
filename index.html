@@ -342,6 +342,23 @@
         .live-clock .clock-tz { font-size: .62rem; font-weight: 700; opacity: .75; }
         .live-clock .clock-date { font-size: .62rem; font-weight: 600; opacity: .65; }
 
+        /* ===== 顶部时钟旁：当前天气（温度 + 天气状况），点开看详情 ===== */
+        .weather-chip {
+            display: inline-flex; align-items: center; gap: .38rem;
+            padding: .32rem .7rem; border-radius: 9999px; cursor: pointer;
+            font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums;
+            color: var(--ink); background: var(--chip-bg);
+            border: 1px solid var(--panel-brd);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 4px 12px var(--shadow);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
+            white-space: nowrap;
+        }
+        .weather-chip:hover { border-color: var(--accent); transform: translateY(-1px); background: var(--panel-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 20px var(--shadow); }
+        .weather-chip .wx-icon { font-size: .82rem; }
+        .weather-chip .wx-text { font-size: .66rem; font-weight: 600; opacity: .8; max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; }
+        @media (max-width: 420px) { .weather-chip .wx-text { display: none; } }
+
         /* ===== 气泡面板里的功能模块（联赛报名倒计时 / 部落战可开时间） ===== */
         .tp-modules { display: flex; flex-direction: column; gap: .6rem; margin-top: .95rem; }
         .tp-modules:empty { display: none; margin: 0; }
@@ -577,7 +594,11 @@
                         <span class="clock-dot"></span><span class="clock-time">--:--:--</span>
                     </button>
                 </div>
-                <div></div>
+                <div class="flex items-center justify-end">
+                    <button id="weather-chip" type="button" class="weather-chip hidden" onclick="openWeatherModal()" title="点击查看当前天气与空气详情">
+                        <i class="fa-solid fa-cloud wx-icon"></i><span class="wx-temp">--°</span><span class="wx-text"></span>
+                    </button>
+                </div>
             </div>
         </div>
         <!-- 气泡点开后的功能面板：从标题正下方展开，包含全部功能按钮与「外观」手动切换。 -->
@@ -954,6 +975,26 @@
                 <button type="button" onclick="closeTimezoneModal()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-sm font-medium transition">取消</button>
                 <button type="button" onclick="saveTimezone()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-900 py-2.5 rounded-xl text-sm font-bold transition shadow">保存</button>
             </div>
+        </div>
+    </div>
+
+    <!-- 天气详情弹窗：当前天气 / 未来几天预报 / 空气质量 / 一键跳转外部查看（由 openWeatherModal 驱动） -->
+    <div id="weather-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl max-h-[88vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-amber-400"><i class="fa-solid fa-cloud-sun"></i> 天气与空气</h3>
+                <button onclick="closeWeatherModal()" class="text-slate-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="flex items-center gap-2">
+                <label class="text-xs font-medium text-slate-300 shrink-0">城市：</label>
+                <select id="weather-city-select" onchange="onWeatherCityChange()" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"></select>
+            </div>
+            <div id="weather-modal-body" class="space-y-3"><p class="text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> 正在获取天气…</p></div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <a id="weather-google-link" href="#" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 py-2.5 rounded-xl text-xs font-medium transition"><i class="fa-brands fa-google"></i> Google 搜索天气</a>
+                <a id="weather-windy-link" href="#" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 py-2.5 rounded-xl text-xs font-medium transition"><i class="fa-solid fa-satellite-dish"></i> Windy 实时雷达</a>
+            </div>
+            <p class="text-[10px] text-slate-500 leading-relaxed">数据来源：<a href="https://open-meteo.com/" target="_blank" rel="noopener" class="underline">Open-Meteo</a> 免费开放数据（含各国气象部门与欧洲 CAMS 空气质量）。仅供日常参考，请以当地官方气象与卫生部门发布的预警为准。</p>
         </div>
     </div>
 
@@ -2361,6 +2402,233 @@
             }
         }
 
+        // ===== 天气 / 空气质量 =====
+        // 数据来源：Open-Meteo 免费开放 API（无需 key），经本站 /api/weather 代取，
+        // 以规避页面 CSP 的 connect-src 限制与跨域问题。默认城市为马来西亚诗巫 Sibu，
+        // 可在弹窗里切换（按设备记在本机）。顶部时钟旁显示当前温度，点开看详情。
+        const WEATHER_CITY_KEY = 'coc_weather_city_v1';
+        // 预置城市：马来西亚为主（与站点时区一致），附带 Google 搜索关键词与坐标。
+        const WEATHER_CITIES = [
+            { id: 'sibu', label: '诗巫 Sibu', lat: 2.2877, lon: 111.8304, q: 'sibu' },
+            { id: 'kuching', label: '古晋 Kuching', lat: 1.5533, lon: 110.3592, q: 'kuching' },
+            { id: 'bintulu', label: '民都鲁 Bintulu', lat: 3.1717, lon: 113.0417, q: 'bintulu' },
+            { id: 'miri', label: '美里 Miri', lat: 4.3995, lon: 113.9914, q: 'miri' },
+            { id: 'sri-aman', label: '斯里阿曼 Sri Aman', lat: 1.2374, lon: 111.4621, q: 'sri aman' },
+            { id: 'kota-kinabalu', label: '亚庇 Kota Kinabalu', lat: 5.9804, lon: 116.0735, q: 'kota kinabalu' },
+            { id: 'kuala-lumpur', label: '吉隆坡 Kuala Lumpur', lat: 3.1390, lon: 101.6869, q: 'kuala lumpur' },
+            { id: 'johor-bahru', label: '新山 Johor Bahru', lat: 1.4927, lon: 103.7414, q: 'johor bahru' },
+            { id: 'singapore', label: '新加坡 Singapore', lat: 1.3521, lon: 103.8198, q: 'singapore' }
+        ];
+        let wxCityId = null;   // 当前城市 id（懒加载自本机存储）
+        let wxData = null;     // 最近一次成功获取的天气 / 空气数据
+        let wxFetching = false;
+        let wxLastError = '';
+
+        function loadWeatherCityId() {
+            try { return localStorage.getItem(WEATHER_CITY_KEY) || 'sibu'; } catch (e) { return 'sibu'; }
+        }
+        function saveWeatherCityId(id) { try { localStorage.setItem(WEATHER_CITY_KEY, id); } catch (e) { /* 隐私模式忽略 */ } }
+        function weatherCity() {
+            const id = wxCityId || loadWeatherCityId();
+            return WEATHER_CITIES.find(c => c.id === id) || WEATHER_CITIES[0];
+        }
+
+        // WMO 天气码 → 中文描述 + FontAwesome 图标。
+        function wxCodeInfo(code) {
+            const c = Number(code);
+            const table = [
+                { codes: [0], label: '晴', icon: 'fa-sun' },
+                { codes: [1], label: '大致晴朗', icon: 'fa-cloud-sun' },
+                { codes: [2], label: '多云', icon: 'fa-cloud-sun' },
+                { codes: [3], label: '阴', icon: 'fa-cloud' },
+                { codes: [45, 48], label: '有雾', icon: 'fa-smog' },
+                { codes: [51, 53, 55, 56, 57], label: '毛毛雨', icon: 'fa-cloud-rain' },
+                { codes: [61, 63, 80], label: '小雨', icon: 'fa-cloud-rain' },
+                { codes: [65, 81, 82], label: '大雨', icon: 'fa-cloud-showers-heavy' },
+                { codes: [66, 67], label: '冻雨', icon: 'fa-cloud-rain' },
+                { codes: [71, 73, 75, 77], label: '下雪', icon: 'fa-snowflake' },
+                { codes: [85, 86], label: '阵雪', icon: 'fa-snowflake' },
+                { codes: [95, 96, 99], label: '雷暴', icon: 'fa-cloud-bolt' }
+            ];
+            for (const t of table) { if (t.codes.includes(c)) return t; }
+            return { label: '—', icon: 'fa-cloud' };
+        }
+        // 是否属于「会下雨」的天气码（用于降雨提醒）。
+        function wxIsRainy(code) { const c = Number(code); return (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95; }
+        // 美国 AQI 分级 + 健康建议（US EPA 分级；PM2.5 参照 WHO 2021 指南）。
+        function wxAqiInfo(aqi) {
+            const a = Number(aqi);
+            if (!Number.isFinite(a)) return null;
+            if (a <= 50) return { label: '优', tone: 'good', advice: '空气清新，适合各类户外活动。' };
+            if (a <= 100) return { label: '良', tone: 'good', advice: '空气质量可接受；极少数敏感人群长时间户外可稍加留意。' };
+            if (a <= 150) return { label: '轻度污染', tone: 'warn', advice: '敏感人群（心肺疾病者、老人、儿童）应减少长时间或高强度户外活动。' };
+            if (a <= 200) return { label: '中度污染', tone: 'warn', advice: '所有人减少长时间户外活动；敏感人群尽量留在室内，外出佩戴口罩。' };
+            if (a <= 300) return { label: '重度污染', tone: 'warn', advice: '尽量避免户外活动；必须外出时佩戴 N95 等防护口罩，关闭门窗。' };
+            return { label: '严重污染', tone: 'warn', advice: '留在室内、关好门窗并开启空气净化；必须外出务必佩戴防护口罩。' };
+        }
+
+        // 顶部时钟旁的天气入口：显示温度 + 天气状况。
+        function renderWeatherChip() {
+            const btn = document.getElementById('weather-chip');
+            if (!btn) return;
+            if (!wxData || !wxData.current) { btn.classList.add('hidden'); return; }
+            const cur = wxData.current;
+            const info = wxCodeInfo(cur.weather_code);
+            const temp = Math.round(cur.temperature_2m);
+            btn.innerHTML = `<i class="fa-solid ${info.icon} wx-icon"></i>`
+                + `<span class="wx-temp">${escapeHtml(String(temp))}°</span>`
+                + `<span class="wx-text">${escapeHtml(info.label)}</span>`;
+            btn.classList.remove('hidden');
+        }
+
+        // 获取天气：默认 10 分钟内不重复请求；切换城市或打开弹窗时强制刷新。
+        async function fetchWeather(force) {
+            if (wxFetching) return;
+            if (!force && wxData && Date.now() - (wxData.fetchedAt || 0) < 10 * 60 * 1000) return;
+            wxFetching = true;
+            const city = weatherCity();
+            try {
+                wxData = await api('/api/weather?lat=' + encodeURIComponent(city.lat) + '&lon=' + encodeURIComponent(city.lon));
+                wxLastError = '';
+            } catch (e) {
+                wxLastError = (e && e.message) || '获取天气失败';
+            } finally {
+                wxFetching = false;
+                renderWeatherChip();
+                const modal = document.getElementById('weather-modal');
+                if (modal && !modal.classList.contains('hidden')) renderWeatherModalBody();
+                refreshWeatherDependents();
+            }
+        }
+
+        // 天气数据更新后，若正在看工作记录页（或其子页），重绘以刷新「今日重点提醒」里的天气条目。
+        function refreshWeatherDependents() {
+            const page = currentPage();
+            if (page && (page.id === WORKLOG_PAGE_ID || isWorkSubPage(page))) {
+                _worklogTipsCache = null;   // 提示池按 items 引用缓存，这里主动失效以便纳入最新天气
+                renderCustomPage();
+            }
+        }
+
+        function buildWeatherCitySelect() {
+            const sel = document.getElementById('weather-city-select');
+            if (!sel) return;
+            sel.innerHTML = WEATHER_CITIES.map(c =>
+                `<option value="${escapeAttr(c.id)}">${escapeHtml(c.label)}</option>`).join('');
+            sel.value = weatherCity().id;
+        }
+        function onWeatherCityChange() {
+            const sel = document.getElementById('weather-city-select');
+            if (!sel) return;
+            wxCityId = sel.value;
+            saveWeatherCityId(wxCityId);
+            wxData = null;
+            renderWeatherModalBody();
+            renderWeatherChip();
+            fetchWeather(true);
+        }
+
+        function openWeatherModal() {
+            const modal = document.getElementById('weather-modal');
+            if (!modal) return;
+            buildWeatherCitySelect();
+            renderWeatherModalBody();
+            modal.classList.remove('hidden');
+            fetchWeather(true);
+        }
+        function closeWeatherModal() { const m = document.getElementById('weather-modal'); if (m) m.classList.add('hidden'); }
+
+        function wxDayLabel(ds, i) {
+            if (i === 0) return '今天';
+            if (i === 1) return '明天';
+            const d = new Date(String(ds) + 'T00:00:00');
+            if (isNaN(d.getTime())) return String(ds);
+            return (d.getMonth() + 1) + '/' + d.getDate() + ' 周' + '日一二三四五六'[d.getDay()];
+        }
+
+        function renderWeatherModalBody() {
+            const el = document.getElementById('weather-modal-body');
+            if (!el) return;
+            const city = weatherCity();
+            // 一键跳转：Google 搜索（同手机搜索栏输入「sibu weather」）与 Windy 实时雷达。
+            const g = document.getElementById('weather-google-link');
+            if (g) g.href = 'https://www.google.com/search?q=' + encodeURIComponent(city.q + ' weather');
+            const w = document.getElementById('weather-windy-link');
+            if (w) w.href = 'https://www.windy.com/?' + encodeURIComponent(city.lat) + ',' + encodeURIComponent(city.lon) + ',9';
+
+            if (!wxData || !wxData.current) {
+                el.innerHTML = wxLastError
+                    ? `<p class="text-xs text-rose-300"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(wxLastError)}</p>`
+                    : `<p class="text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> 正在获取天气…</p>`;
+                return;
+            }
+            const cur = wxData.current;
+            const info = wxCodeInfo(cur.weather_code);
+            const daily = wxData.daily || {};
+            const temp = Math.round(cur.temperature_2m);
+            const feels = Math.round(cur.apparent_temperature);
+            const hum = Math.round(cur.relative_humidity_2m);
+            const wind = Math.round(cur.wind_speed_10m);
+            const rainNow = Number(cur.precipitation) || 0;
+
+            let html = `<div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 flex items-center gap-4">
+                <i class="fa-solid ${info.icon} text-4xl text-amber-300 w-12 text-center"></i>
+                <div class="min-w-0">
+                    <div class="text-3xl font-bold text-white leading-none">${escapeHtml(String(temp))}<span class="text-lg align-top">°C</span></div>
+                    <div class="text-xs text-slate-300 mt-1">${escapeHtml(city.label)} · ${escapeHtml(info.label)} · 体感 ${escapeHtml(String(feels))}°C</div>
+                </div>
+            </div>`;
+
+            html += `<div class="grid grid-cols-3 gap-2 text-center">
+                <div class="bg-slate-800/70 border border-slate-700 rounded-xl py-2">
+                    <div class="text-[10px] text-slate-400">湿度</div><div class="text-sm font-bold text-slate-100">${escapeHtml(String(hum))}%</div>
+                </div>
+                <div class="bg-slate-800/70 border border-slate-700 rounded-xl py-2">
+                    <div class="text-[10px] text-slate-400">风速</div><div class="text-sm font-bold text-slate-100">${escapeHtml(String(wind))}<span class="text-[10px] font-normal"> km/h</span></div>
+                </div>
+                <div class="bg-slate-800/70 border border-slate-700 rounded-xl py-2">
+                    <div class="text-[10px] text-slate-400">当前降雨</div><div class="text-sm font-bold text-slate-100">${escapeHtml(rainNow.toFixed(1))}<span class="text-[10px] font-normal"> mm</span></div>
+                </div>
+            </div>`;
+
+            if (Array.isArray(daily.time) && daily.time.length) {
+                const rows = daily.time.slice(0, 4).map((ds, i) => {
+                    const di = wxCodeInfo(daily.weather_code ? daily.weather_code[i] : null);
+                    const max = daily.temperature_2m_max ? Math.round(daily.temperature_2m_max[i]) : '--';
+                    const min = daily.temperature_2m_min ? Math.round(daily.temperature_2m_min[i]) : '--';
+                    const prob = daily.precipitation_probability_max ? Math.round(daily.precipitation_probability_max[i]) : null;
+                    return `<div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800 last:border-0">
+                        <span class="text-slate-300 w-16 shrink-0">${escapeHtml(wxDayLabel(ds, i))}</span>
+                        <span class="text-slate-400 flex-1 truncate"><i class="fa-solid ${di.icon} mr-1"></i>${escapeHtml(di.label)}</span>
+                        <span class="text-sky-300 w-14 text-center">${prob == null ? '' : '<i class="fa-solid fa-droplet"></i> ' + escapeHtml(String(prob)) + '%'}</span>
+                        <span class="text-slate-100 w-16 text-right">${escapeHtml(String(min))}~${escapeHtml(String(max))}°</span>
+                    </div>`;
+                }).join('');
+                html += `<div class="bg-slate-950/50 border border-slate-800 rounded-xl px-3 py-2">
+                    <div class="text-[10px] text-slate-400 mb-1"><i class="fa-solid fa-calendar-days"></i> 未来几天（高低温 / 降雨概率）</div>
+                    ${rows}
+                </div>`;
+            }
+
+            const air = wxData.air;
+            if (air) {
+                const aqiInfo = wxAqiInfo(air.us_aqi);
+                const warn = aqiInfo && aqiInfo.tone === 'warn';
+                const cls = warn ? 'border-rose-500/40 bg-rose-900/20' : 'border-emerald-500/40 bg-emerald-900/20';
+                const pm25 = Number(air.pm2_5);
+                html += `<div class="border ${cls} rounded-xl p-3 space-y-1">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs font-bold text-slate-200"><i class="fa-solid fa-wind"></i> 空气质量</span>
+                        <span class="text-xs font-bold text-slate-100">${escapeHtml(String(Math.round(air.us_aqi)))} US AQI · ${escapeHtml(aqiInfo ? aqiInfo.label : '')}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-300">PM2.5 ${escapeHtml(Number.isFinite(pm25) ? pm25.toFixed(1) : '-')} μg/m³ · PM10 ${escapeHtml(Number.isFinite(Number(air.pm10)) ? Number(air.pm10).toFixed(1) : '-')} μg/m³</div>
+                    <div class="text-[11px] text-slate-400 leading-relaxed">${escapeHtml(aqiInfo ? aqiInfo.advice : '')} WHO 建议 PM2.5 日均不超过 15 μg/m³。</div>
+                </div>`;
+            }
+
+            el.innerHTML = html;
+        }
+
         // 从当前权威状态推导「设备令牌 → 在列报名」绑定总览（服务端已校验归属，这里仅做展示）
         // 注意：包含 #SYS_PRESET（系统预置），让管理员能看到全部报名，不再因为全是预置名单而显示空。
         function computeBindings() {
@@ -3018,7 +3286,12 @@
         const WORKLOG_TIP_SECTIONS = [
             { id: 'alerts', label: '今日重点提醒', items: [
                 { id: 'alertTodayNone', label: '今天还没记录' },
-                { id: 'alertHotNoon',   label: '正午高温避暑' },
+                { id: 'wxNow',          label: '当前天气概览' },
+                { id: 'wxHeat',         label: '高温 / 酷热提醒' },
+                { id: 'wxCold',         label: '天气偏凉提醒' },
+                { id: 'wxRain',         label: '降雨 / 雷暴提醒' },
+                { id: 'wxAir',          label: '空气污染提醒' },
+                { id: 'alertHotNoon',   label: '正午高温避暑（无天气数据时）' },
                 { id: 'alertHydrate',   label: '补水与电解质' }
             ] },
             { id: 'trend', label: '近期数据统计与建议', items: [
@@ -7225,7 +7498,52 @@
                 const yTip = ctx.yesterdayRecs.length ? `昨天工作了 ${worklogFmtHours(ctx.yesterdayHours)}，今天暂时还没有记录。` : '昨天也没有记录。';
                 add('alerts', 'alertTodayNone', 'info', 'fa-circle-info', '今天还没记录', `${yTip}录入今天的出发 / 回家时间后，本页会自动给出当天的防疲劳、睡眠、运动与恢复建议，并对比最近几天 / 1 周 / 1 个月的数据。`, '');
             }
-            if (p.hour >= 11 && p.hour <= 15) add('alerts', 'alertHotNoon', 'warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
+            // 结合实时天气与空气质量（经 /api/weather 代取 Open-Meteo）给出提醒；
+            // 有数据时按真实气温 / 天气 / AQI 提醒，取数失败时退回原来的「正午高温」时间规则。
+            const wxCityLabel = weatherCity().label;
+            if (wxData && wxData.current) {
+                const cur = wxData.current;
+                const wxInfo = wxCodeInfo(cur.weather_code);
+                const t = Number(cur.temperature_2m);
+                const feels = Number(cur.apparent_temperature);
+                const hum = Math.round(Number(cur.relative_humidity_2m));
+                const wind = Math.round(Number(cur.wind_speed_10m));
+                const daily = wxData.daily || {};
+                const max0 = Array.isArray(daily.temperature_2m_max) ? Math.round(daily.temperature_2m_max[0]) : null;
+                const min0 = Array.isArray(daily.temperature_2m_min) ? Math.round(daily.temperature_2m_min[0]) : null;
+                const probs = Array.isArray(daily.precipitation_probability_max)
+                    ? daily.precipitation_probability_max.slice(0, 2).map(Number).filter(Number.isFinite) : [];
+                const rainProb = probs.length ? Math.max.apply(null, probs) : null;
+                const rainSoon = wxIsRainy(cur.weather_code) || (rainProb != null && rainProb >= 60);
+                // 当前天气概览（始终显示，替代原来的纯时间规则）
+                add('alerts', 'wxNow', 'info', wxInfo.icon, '当前天气 · ' + wxCityLabel,
+                    `现在 ${Math.round(t)}°C（体感 ${Math.round(feels)}°C），${wxInfo.label}；湿度 ${hum}%，风速约 ${wind} km/h。`
+                    + (max0 != null ? `今日 ${min0}~${max0}°C` : '') + (rainProb != null ? `，降雨概率最高约 ${rainProb}%。` : '。'),
+                    'Open-Meteo');
+                // 高温 / 酷热（WHO / ILO：热应激随体感温度上升显著增加）
+                if (feels >= 41) add('alerts', 'wxHeat', 'warn', 'fa-temperature-high', '酷热预警 · 谨防中暑',
+                    `体感温度已达约 ${Math.round(feels)}°C。这种强度下长时间户外作业极易中暑甚至热射病，应尽量避开正午到下午、缩短连续作业时间、每 15～20 分钟补水，并留意头晕 / 恶心 / 停止出汗等危险信号。`,
+                    'WHO / ILO / OSHA');
+                else if (feels >= 33) add('alerts', 'wxHeat', 'warn', 'fa-temperature-high', '高温注意避暑',
+                    `体感温度约 ${Math.round(feels)}°C，闷热明显。建议增加休息频率与时长、多到阴凉处降温、及时补水；把重体力活放到清晨或傍晚。`, 'WHO / ILO / OSHA');
+                else if (feels <= 18) add('alerts', 'wxCold', 'info', 'fa-temperature-low', '天气偏凉注意保暖',
+                    `体感温度约 ${Math.round(feels)}°C。骑摩托车风冷更强，注意加衣防风；雨天路面湿滑要放慢车速。`, 'CDC / NIOSH');
+                // 强降雨 / 雷暴（路面湿滑 + 能见度下降）
+                if (rainSoon) add('alerts', 'wxRain', 'warn', 'fa-cloud-showers-heavy', '降雨 / 雷暴出行提醒',
+                    `预计有降雨或阵雨${rainProb != null ? `（未来两天降雨概率最高约 ${rainProb}%）` : ''}。雨天路滑、视线差，骑行务必减速、加大车距、避开积水路段；雷暴时不要在大树 / 电线杆下避雨，尽量暂停户外作业。`,
+                    '马来西亚气象局 METMalaysia / OSHA');
+                // 空气质量（仅在不佳时提醒，避免信息过载）
+                const aqi = wxData.air ? Number(wxData.air.us_aqi) : NaN;
+                const aqiInfo = wxAqiInfo(aqi);
+                if (aqiInfo && aqi > 100) {
+                    const pm25 = (wxData.air && Number.isFinite(Number(wxData.air.pm2_5))) ? Number(wxData.air.pm2_5).toFixed(1) : '-';
+                    add('alerts', 'wxAir', aqi > 150 ? 'warn' : 'info', 'fa-wind', '空气' + aqiInfo.label + ' · 注意防护',
+                        `当前 US AQI 约 ${Math.round(aqi)}（PM2.5 ${pm25} μg/m³，${aqiInfo.label}）。${aqiInfo.advice}长时间骑行会吸入更多尾气与颗粒物，可佩戴合适的口罩、减少在最繁忙路段停留。`,
+                        'US EPA AQI / WHO');
+                }
+            } else if (p.hour >= 11 && p.hour <= 15) {
+                add('alerts', 'alertHotNoon', 'warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
+            }
             add('alerts', 'alertHydrate', 'info', 'fa-droplet', '补水与电解质', '高温下每小时约补 750ml 水、每 15～20 分钟喝几口；大量出汗持续数小时时补充含电解质的饮品，少喝高糖 / 高咖啡因饮料，别等口渴才喝。', 'ILO / CDC-NIOSH');
 
             // —— 近期数据统计与建议 ——
@@ -9181,6 +9499,12 @@
 
             // 3.5 应用进入方式：管理者进入被分配页面；管理员按默认首页；访客先进入引导选择页。
             applyInitialView();
+
+            // 3.6 顶部天气：代取 Open-Meteo 的当前温度 / 天气 / 空气质量，并每 15 分钟静默刷新。
+            fetchWeather();
+            setInterval(() => {
+                if (document.visibilityState === 'visible') fetchWeather();
+            }, 15 * 60 * 1000);
 
             // 4. 轮询最新版本（仅页面可见时）
             setInterval(() => {
