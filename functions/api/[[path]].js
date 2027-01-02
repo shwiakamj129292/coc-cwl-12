@@ -143,6 +143,13 @@ const VISIT_RATE_WINDOW_MS = 10 * 60 * 1000;
 // 设备上报（/api/report/sync）：一台设备一次上报整库，阈值放宽即可。
 const REPORT_SYNC_RATE_LIMIT = 120;
 const REPORT_SYNC_RATE_WINDOW_MS = 60 * 1000;
+// 天气 / 空气质量代理（/api/weather）：由服务端代取 Open-Meteo（免费、无需 key），
+// 避免页面 CSP 的 connect-src 限制与跨域问题。窗口内放宽即可。
+const WEATHER_RATE_LIMIT = 60;
+const WEATHER_RATE_WINDOW_MS = 60 * 1000;
+// 天气预报与空气质量的默认城市坐标（马来西亚诗巫 Sibu）：用于缺省参数兜底。
+const WEATHER_DEFAULT_LAT = 2.2877;
+const WEATHER_DEFAULT_LON = 111.8304;
 // 上报体上限：游戏库可能较大，单独放宽（普通写操作仍受 MAX_BODY 限制）。
 const MAX_REPORT_BODY = 1024 * 1024;
 const MAX_REPORT_GAMES = 5000;
@@ -295,6 +302,48 @@ function clientIp(request) {
     || request.headers.get("x-real-ip")
     || request.headers.get("x-forwarded-for")?.split(",")[0].trim()
     || "unknown";
+}
+
+// 天气 / 空气质量代理：聚合 Open-Meteo 的预报接口与空气质量接口（均免费、无需 API key）。
+// 页面 CSP 的 connect-src 只放行本站，且跨域直连第三方也不稳，因此统一由服务端代取。
+// 上游失败时返回 502，前端会退化为「仅按时间规则」的提醒。
+async function fetchWeatherBundle(lat, lon) {
+  const tz = "Asia/Kuala_Lumpur";
+  const latStr = lat.toFixed(4);
+  const lonStr = lon.toFixed(4);
+  const forecastUrl = "https://api.open-meteo.com/v1/forecast"
+    + `?latitude=${latStr}&longitude=${lonStr}`
+    + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m"
+    + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset"
+    + `&timezone=${encodeURIComponent(tz)}&forecast_days=4`;
+  const airUrl = "https://air-quality-api.open-meteo.com/v1/air-quality"
+    + `?latitude=${latStr}&longitude=${lonStr}`
+    + "&current=pm10,pm2_5,us_aqi,european_aqi"
+    + `&timezone=${encodeURIComponent(tz)}`;
+  // cf.cacheTtl 让 Cloudflare 边缘缓存 10 分钟，减少对上游的重复请求（本地 Node 会忽略该字段）。
+  const opts = { cf: { cacheTtl: 600, cacheEverything: true } };
+  const [fcRes, aqRes] = await Promise.all([
+    fetch(forecastUrl, opts),
+    fetch(airUrl, opts).catch(() => null)
+  ]);
+  if (!fcRes || !fcRes.ok) throw new HttpError(502, "无法获取天气数据");
+  const fc = await fcRes.json();
+  let air = null;
+  if (aqRes && aqRes.ok) {
+    try { air = (await aqRes.json()).current || null; } catch { air = null; }
+  }
+  return {
+    ok: true,
+    latitude: fc.latitude,
+    longitude: fc.longitude,
+    timezone: fc.timezone,
+    current: fc.current || null,
+    current_units: fc.current_units || null,
+    daily: fc.daily || null,
+    daily_units: fc.daily_units || null,
+    air,
+    fetchedAt: Date.now()
+  };
 }
 
 // 通用 IP 级滑动窗口限速，返回 { exceeded, count, limit }。
@@ -3057,6 +3106,26 @@ async function handle(request, env) {
       token: device || ""
     });
     return json({ ok: true });
+  }
+
+  // 天气 / 空气质量（服务端代取 Open-Meteo）：供顶部温度与「今日重点提醒」使用。
+  // lat / lon 可选，缺省为诗巫 Sibu。做数值范围校验，避免被当作任意请求转发。
+  if (path === "/api/weather") {
+    if (method !== "GET") return json({ error: "method" }, 405);
+    const rate = await checkRateLimit(db, request, "weather", WEATHER_RATE_LIMIT, WEATHER_RATE_WINDOW_MS);
+    if (rate.exceeded) return json({ error: "请求过于频繁，请稍后再试" }, 429);
+    const latParam = url.searchParams.get("lat");
+    const lonParam = url.searchParams.get("lon");
+    const latRaw = latParam === null ? NaN : Number(latParam);
+    const lonRaw = lonParam === null ? NaN : Number(lonParam);
+    const lat = Number.isFinite(latRaw) && Math.abs(latRaw) <= 90 ? latRaw : WEATHER_DEFAULT_LAT;
+    const lon = Number.isFinite(lonRaw) && Math.abs(lonRaw) <= 180 ? lonRaw : WEATHER_DEFAULT_LON;
+    try {
+      return json(await fetchWeatherBundle(lat, lon));
+    } catch (error) {
+      console.warn("weather fetch failed:", error && error.message);
+      return json({ error: "暂时无法获取天气数据，请稍后再试" }, 502);
+    }
   }
 
   if (path === "/api/admin/setup/status") {

@@ -450,6 +450,45 @@ function readBody(req) {
   });
 }
 
+// 代取 Open-Meteo 的天气预报与空气质量（均免费、无需 key），并合并成一份结果返回前端。
+// 与 Cloudflare Worker 版（functions/api/[[path]].js 的 fetchWeatherBundle）保持同一返回结构。
+async function fetchWeatherBundle(lat, lon) {
+  const tz = 'Asia/Kuala_Lumpur';
+  const latStr = lat.toFixed(4);
+  const lonStr = lon.toFixed(4);
+  const forecastUrl = 'https://api.open-meteo.com/v1/forecast'
+    + `?latitude=${latStr}&longitude=${lonStr}`
+    + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m'
+    + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset'
+    + `&timezone=${encodeURIComponent(tz)}&forecast_days=4`;
+  const airUrl = 'https://air-quality-api.open-meteo.com/v1/air-quality'
+    + `?latitude=${latStr}&longitude=${lonStr}`
+    + '&current=pm10,pm2_5,us_aqi,european_aqi'
+    + `&timezone=${encodeURIComponent(tz)}`;
+  const [fcRes, aqRes] = await Promise.all([
+    fetch(forecastUrl),
+    fetch(airUrl).catch(() => null)
+  ]);
+  if (!fcRes || !fcRes.ok) throw new Error('weather upstream failed');
+  const fc = await fcRes.json();
+  let air = null;
+  if (aqRes && aqRes.ok) {
+    try { air = (await aqRes.json()).current || null; } catch (e) { air = null; }
+  }
+  return {
+    ok: true,
+    latitude: fc.latitude,
+    longitude: fc.longitude,
+    timezone: fc.timezone,
+    current: fc.current || null,
+    current_units: fc.current_units || null,
+    daily: fc.daily || null,
+    daily_units: fc.daily_units || null,
+    air,
+    fetchedAt: Date.now()
+  };
+}
+
 const loginAttempts = new Map(); // ip -> { count, resetAt }
 function loginRateLimited(ip) {
   const now = Date.now();
@@ -619,6 +658,26 @@ const server = http.createServer(async (req, res) => {
           : '访客访问本站（未携带设备令牌）';
       recordLoginRecord(req, 'visitor', 1, detail, device);
       return sendJson(res, 200, { ok: true });
+    }
+
+    // ---------- 天气 / 空气质量（代取 Open-Meteo，免费无需 key） ----------
+    // 页面 CSP 的 connect-src 只放行本站，跨域直连第三方也不稳，故统一由服务端代取。
+    if (p === '/api/weather' && method === 'GET') {
+      if (ipRateLimited('weather', requestIp(req), 60, 60 * 1000)) {
+        return sendJson(res, 429, { error: '请求过于频繁，请稍后再试' });
+      }
+      const latParam = url.searchParams.get('lat');
+      const lonParam = url.searchParams.get('lon');
+      const latRaw = latParam === null ? NaN : Number(latParam);
+      const lonRaw = lonParam === null ? NaN : Number(lonParam);
+      const lat = Number.isFinite(latRaw) && Math.abs(latRaw) <= 90 ? latRaw : 2.2877;
+      const lon = Number.isFinite(lonRaw) && Math.abs(lonRaw) <= 180 ? lonRaw : 111.8304;
+      try {
+        const data = await fetchWeatherBundle(lat, lon);
+        return sendJson(res, 200, data);
+      } catch (e) {
+        return sendJson(res, 502, { error: '暂时无法获取天气数据，请稍后再试' });
+      }
     }
 
     // ---------- 管理端登录 ----------
