@@ -185,7 +185,14 @@ test("Pages API seeds data, enforces ownership and capacity, and archives reset"
   const adminHeaders = { authorization: `Bearer ${adminToken}` };
 
   response = await runApi(onRequest, env, "/api/logs", { headers: adminHeaders });
-  assert.ok((await readJson(response)).logs.length >= 3);
+  const entryLogs = (await readJson(response)).logs;
+  assert.ok(entryLogs.length >= 3);
+  // 「全能审计」：报名的增 / 改也留存完整数据 JSON（payload），日后可据此核对 / 找回。
+  const addEntryLog = entryLogs.find(l => l.type === "ADD" && String(l.details).includes("User A"));
+  assert.ok(addEntryLog && addEntryLog.payload, "新增报名日志应带完整数据 payload");
+  assert.ok(addEntryLog.payload.includes("User A") && addEntryLog.payload.includes("\"role\":\"main\""), "报名 payload 应含昵称与角色");
+  const editEntryLog = entryLogs.find(l => l.type === "EDIT" && String(l.details).includes("修改报名"));
+  assert.ok(editEntryLog && editEntryLog.payload && editEntryLog.payload.includes("User A edited"), "修改报名日志应含修改前后完整数据");
 
   response = await runApi(onRequest, env, "/api/settings", {
     method: "PUT",
@@ -229,6 +236,15 @@ test("Pages API seeds data, enforces ownership and capacity, and archives reset"
   });
   assert.equal(response.status, 200);
   assert.equal((await readJson(response)).archived, true);
+
+  // 「全能审计」：部落改动 / 报名升降 / 清空名单也都留存完整数据 payload，可据此核对 / 找回。
+  const finalLogs = (await readJson(await runApi(onRequest, env, "/api/logs", { headers: adminHeaders }))).logs;
+  const clanLog = finalLogs.find(l => l.type === "EDIT" && String(l.details).includes("更新了部落信息"));
+  assert.ok(clanLog && clanLog.payload && clanLog.payload.includes("冰精灵测试"), "部落改动日志应含完整数据");
+  const moveLog = finalLogs.find(l => l.type === "EDIT" && String(l.details).includes("转为替补"));
+  assert.ok(moveLog && moveLog.payload && moveLog.payload.includes("\"to\":\"sub\""), "报名升降日志应含完整数据");
+  const resetLog = finalLogs.find(l => l.type === "REMOVE" && String(l.details).includes("清空"));
+  assert.ok(resetLog && resetLog.payload && resetLog.payload.includes("archived"), "清空名单日志应含完整数据");
 
   response = await runApi(onRequest, env, "/api/archives", { headers: adminHeaders });
   const archives = (await readJson(response)).archives;
