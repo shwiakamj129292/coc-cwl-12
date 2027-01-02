@@ -3406,6 +3406,18 @@ async function handle(request, env) {
     return json({ ok: true, id: WORKLOG_PAGE_ID, created: true });
   }
 
+  // 工作记录：抓取最新政府援助 / 相关新闻情报（前端「刷新」按钮调用）。
+  // 由服务端抓公开新闻源，结果缓存 30 分钟避免高频抓取；任何失败都返回空列表，不影响前端。
+  if (path === "/api/worklog/aid-feed") {
+    if (method !== "GET" && method !== "POST") return json({ error: "method" }, 405);
+    const rate = await checkRateLimit(db, request, "aidfeed", 10, 10 * 60 * 1000);
+    if (rate.exceeded) return json({ ok: false, error: "刷新太频繁，请稍后再试" }, 429);
+    let items = [];
+    try { items = await fetchAidFeed(); }
+    catch (error) { console.warn("aid-feed failed:", error && error.message); }
+    return json({ ok: true, items, updatedAt: Date.now() });
+  }
+
   // 页面内数据填报（报名 / 填报表 / 记录游玩状态等）。
   const pageItemsMatch = /^\/api\/pages\/([^/]+)\/items(?:\/([^/]+))?$/.exec(path);
   if (pageItemsMatch) {

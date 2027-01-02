@@ -203,14 +203,20 @@
         /* 固定菜单模式下不再显示漂浮气泡（避免两套入口重复）。 */
         body.menu-dock #floating-bubbles { display: none; }
 
-        /* 「选择页面」快捷入口：固定在屏幕中间偏左，沿用气泡按钮的玻璃质感，轻量不挡内容。 */
+        /* 「选择页面」快捷入口：默认固定在屏幕右侧中部，沿用气泡按钮的玻璃质感，轻量不挡内容。
+           和气泡一样可以长按拖动到任意位置，松手即钉住（位置记在本机，下次打开仍在原处）。 */
         #page-shortcut {
-            position: fixed; left: 1rem; top: 50%; z-index: 35; transform: translateY(-50%);
-            padding: .55rem 1.1rem; font-size: .8rem;
+            position: fixed; right: 1rem; top: 50%; z-index: 35; transform: translateY(-50%);
+            padding: .55rem 1.1rem; font-size: .8rem; cursor: grab; touch-action: none;
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 22px var(--shadow);
         }
-        #page-shortcut:hover { transform: translateY(-50%) translateX(3px); }
+        #page-shortcut:hover { transform: translateY(-50%) translateX(-3px); }
         #page-shortcut:active { transform: translateY(-50%); }
+        /* 被拖到自定义位置后：改由 left/top 定位，取消默认的垂直居中位移。 */
+        #page-shortcut.pos-free { transform: none; }
+        #page-shortcut.pos-free:hover { transform: translateX(-3px); }
+        #page-shortcut.pos-free:active { transform: none; }
+        #page-shortcut.is-dragging { cursor: grabbing; }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 46px; height: 46px; border-radius: 50%;
@@ -657,8 +663,8 @@
         <!-- 进入引导：访客先看到本页，自行选择要报名联赛的页面（只列公开页面，隐藏页面不显示） -->
         <div id="portal-view" class="space-y-6 hidden"></div>
 
-        <!-- 「选择页面」快捷入口：固定在屏幕中间偏左，任何页面一点即回到引导选择页，重新挑选要进入的页面 -->
-        <button id="page-shortcut" type="button" class="bub-btn hidden" onclick="switchView('portal')" title="回到「选择页面」入口，重新挑选要进入的页面">
+        <!-- 「选择页面」快捷入口：默认固定在屏幕右侧中部，可长按拖到任意位置钉住；点一下即回到引导选择页，重新挑选要进入的页面 -->
+        <button id="page-shortcut" type="button" class="bub-btn hidden" title="点一下回到「选择页面」入口；也可以长按拖动到任意位置钉住">
             <i class="fa-solid fa-house"></i><span>选择页面</span>
         </button>
     </main>
@@ -5442,7 +5448,7 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
-        // 底部「选择页面」快捷入口的显隐：只要存在可进入的页面、且当前不在引导选择页，就露出，
+        // 「选择页面」快捷入口的显隐：只要存在可进入的页面、且当前不在引导选择页，就露出，
         // 点一下即回到「选择页面」入口重新挑选。没有任何可选页面时不显示（此时引导页会自动回主界面）。
         function updatePageShortcut() {
             const btn = document.getElementById('page-shortcut');
@@ -5450,6 +5456,78 @@
             const pages = customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
             const show = pages.length > 0 && currentView !== 'portal';
             btn.classList.toggle('hidden', !show);
+        }
+
+        // 「选择页面」入口的位置偏好：默认贴屏幕右侧中部，可像气泡一样长按拖动到任意位置并钉住，
+        // 位置按「设备令牌」记在本机，下次打开仍在原处。
+        function pageShortcutPosKey() { return 'coc-page-shortcut-pos:' + (deviceToken || 'guest'); }
+        function savePageShortcutPos(l, t) {
+            try { localStorage.setItem(pageShortcutPosKey(), JSON.stringify({ l, t })); } catch (e) { /* 隐私模式忽略 */ }
+        }
+        function loadPageShortcutPos() {
+            const btn = document.getElementById('page-shortcut');
+            if (!btn) return;
+            let raw = null;
+            try { raw = JSON.parse(localStorage.getItem(pageShortcutPosKey()) || 'null'); } catch (e) { raw = null; }
+            if (!raw || typeof raw !== 'object' || !isFinite(raw.l) || !isFinite(raw.t)) return;
+            // 按当前窗口尺寸把百分比位置夹回可视范围内（避免改窗口大小后跑到屏幕外）。
+            const w = btn.offsetWidth || 96, h = btn.offsetHeight || 34;
+            const lPct = Math.max(0, Math.min(100 - (w / window.innerWidth) * 100, raw.l));
+            const tPct = Math.max(0, Math.min(100 - (h / window.innerHeight) * 100, raw.t));
+            btn.style.left = lPct + '%';
+            btn.style.top = tPct + '%';
+            btn.style.right = 'auto';
+            btn.style.transform = 'none';
+            btn.classList.add('pos-free');
+        }
+        // 拖动：位移超过阈值即算「移动」（松手后不触发进入），松手钉住位置；点一下（未移动）才回到「选择页面」。
+        function attachPageShortcutDrag() {
+            const btn = document.getElementById('page-shortcut');
+            if (!btn || btn.dataset.dragReady === '1') return;
+            btn.dataset.dragReady = '1';
+            let dragging = false, moved = false, sx = 0, sy = 0, sl = 0, st = 0;
+            const clamp = (v, max) => Math.max(0, Math.min(max, v));
+            btn.addEventListener('pointerdown', (e) => {
+                if (e.button != null && e.button !== 0) return;
+                dragging = true; moved = false;
+                sx = e.clientX; sy = e.clientY;
+                const rect = btn.getBoundingClientRect();
+                sl = rect.left; st = rect.top;
+                try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+            });
+            btn.addEventListener('pointermove', (e) => {
+                if (!dragging) return;
+                const dx = e.clientX - sx, dy = e.clientY - sy;
+                if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+                    moved = true;
+                    btn.classList.add('is-dragging');
+                }
+                if (!moved) return;
+                const w = btn.offsetWidth || 96, h = btn.offsetHeight || 34;
+                const lPct = clamp(((sl + dx) / window.innerWidth) * 100, 100 - (w / window.innerWidth) * 100);
+                const tPct = clamp(((st + dy) / window.innerHeight) * 100, 100 - (h / window.innerHeight) * 100);
+                btn.style.left = lPct.toFixed(2) + '%';
+                btn.style.top = tPct.toFixed(2) + '%';
+                btn.style.right = 'auto';
+                btn.style.transform = 'none';
+                btn.classList.add('pos-free');
+                btn.dataset.dragL = lPct.toFixed(2);
+                btn.dataset.dragT = tPct.toFixed(2);
+            });
+            const finish = (e) => {
+                if (!dragging) return;
+                dragging = false;
+                btn.classList.remove('is-dragging');
+                try { btn.releasePointerCapture(e.pointerId); } catch (err) {}
+                if (moved && btn.dataset.dragL != null) savePageShortcutPos(Number(btn.dataset.dragL), Number(btn.dataset.dragT));
+            };
+            btn.addEventListener('pointerup', finish);
+            btn.addEventListener('pointercancel', finish);
+            // 点一下（未拖动）才进入「选择页面」；拖动过就只钉位置、不跳转。
+            btn.addEventListener('click', (e) => {
+                if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; return; }
+                switchView('portal');
+            });
         }
 
         // 进入引导：列出可进入的页面，供访客自行选择要报名联赛的页面并进入。
@@ -6770,6 +6848,37 @@
             worklogSaveJson('aidnews', worklogLoadAidNews().filter(x => x.id !== id));
             renderCustomPage();
         }
+        // 一键刷新：让服务端抓取公开新闻源里最新的政府援助 / 相关消息，去重后归类并入本机「最新情报」列表。
+        async function worklogRefreshAidNews() {
+            const btn = document.getElementById('wl-aid-refresh');
+            const reset = () => { if (btn) { btn.disabled = false; btn.classList.remove('opacity-60', 'cursor-wait'); btn.innerHTML = '<i class="fa-solid fa-rotate mr-1"></i>刷新获取最新援助和新闻'; } };
+            if (btn) { btn.disabled = true; btn.classList.add('opacity-60', 'cursor-wait'); btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>刷新中…'; }
+            try {
+                const data = await api('/api/worklog/aid-feed', { method: 'POST' });
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (!items.length) { reset(); alert('本次没有抓取到新的援助 / 新闻，请稍后再试。'); return; }
+                const list = worklogLoadAidNews();
+                const seen = new Set(list.map(x => String(x.url || x.text || '').trim().toLowerCase()));
+                let added = 0;
+                items.forEach(it => {
+                    const text = String((it && it.title) || '').trim();
+                    const url = String((it && it.url) || '').trim();
+                    if (!text) return;
+                    const key = (url || text).toLowerCase();
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    list.push({ id: 'an_' + Math.random().toString(36).slice(2, 9), date: (it && it.date) || worklogTodayKey(), text: text.slice(0, 300), url: url.slice(0, 300), source: String((it && it.source) || 'Google News').slice(0, 40) });
+                    added++;
+                });
+                list.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+                worklogSaveJson('aidnews', list.slice(0, 200));   // 页面会重建按钮，旧引用不再操作
+                renderCustomPage();
+                if (!added) alert('已是最新：本次抓取的情报此前都已登记过。');
+            } catch (e) {
+                reset();
+                alert('刷新失败：' + (e && e.message ? e.message : e));
+            }
+        }
 
         // 援助匹配模块主体：填资料 → 现在可申请 / 未来可申请 / 官方来源 / 最新情报。
         function renderWorklogAidMatch() {
@@ -6815,12 +6924,12 @@
                 </a>`).join('');
             const newsHtml = news.length ? news.map(n => `<div class="border border-slate-700/70 bg-slate-900/60 rounded-xl px-3 py-2 space-y-1">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="text-[10px] text-slate-400">${escapeHtml(n.date)}</span>
+                        <span class="text-[10px] text-slate-400">${escapeHtml(n.date)}${n.source ? ' · ' + escapeHtml(n.source) : ''}</span>
                         <button onclick="worklogDeleteAidNews('${escapeQuotes(n.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200"><i class="fa-solid fa-trash-can"></i> 删除</button>
                     </div>
                     <div class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(n.text)}</div>
                     ${n.url ? `<a href="${escapeAttr(n.url)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-amber-400 underline break-all">${escapeAttr(n.url)}</a>` : ''}
-                </div>`).join('') : '<p class="text-[11px] text-slate-400">还没有登记情报。看到新的援助公告时，粘贴到这里，下次打开还能看到。</p>';
+                </div>`).join('') : '<p class="text-[11px] text-slate-400">还没有情报。点上面的「刷新」自动获取，或自己粘贴官方公告，下次打开还能看到。</p>';
             return `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
                     <div>
@@ -6850,8 +6959,11 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3">${sourcesHtml}</div>
                     </details>
                     <div class="space-y-2">
-                        <div class="text-xs font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-newspaper"></i> 最新情报（本机登记）</div>
-                        <p class="text-[10px] text-slate-500 leading-relaxed">浏览器受同源限制无法自动扒取政府网站，这里改为「官方来源直达」+「自己登记情报」：看到新公告（如最新援助、房租 / 购屋援助金）就粘贴进来，下次打开仍在。若要真正每天自动抓取，需在后端加定时任务（Cloudflare Cron Trigger）定时抓取官方页面并写入 D1。</p>
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="text-xs font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-newspaper"></i> 最新情报（一键刷新 + 本机登记）</div>
+                            <button id="wl-aid-refresh" onclick="worklogRefreshAidNews()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition inline-flex items-center"><i class="fa-solid fa-rotate mr-1"></i>刷新获取最新援助和新闻</button>
+                        </div>
+                        <p class="text-[10px] text-slate-500 leading-relaxed">点右上角「刷新」即让服务端抓取公开新闻源里最新的政府援助 / 相关消息，自动去重后<strong class="text-slate-300">归类存到本机</strong>（记来源与日期）；也可以自己粘贴官方公告，下次打开仍在。援助理据以官方最新公告为准。</p>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
                             <label class="block md:col-span-1"><span class="block text-[11px] text-slate-400 mb-1">情报内容</span><input id="wl-aid-news-text" type="text" placeholder="例：2027 年 BKSS 新一轮 RM500 现金援助开放申请" class="${PAGE_FORM_INPUT}"></label>
                             <label class="block md:col-span-1"><span class="block text-[11px] text-slate-400 mb-1">来源链接（可选）</span><input id="wl-aid-news-url" type="url" placeholder="https://..." class="${PAGE_FORM_INPUT}"></label>
@@ -8201,6 +8313,8 @@
             initTheme();
             loadBubblePref();   // 先按本地已存令牌恢复泡泡固定 / 自动漂偏好
             syncMenuDock();     // 立即应用入口形态（默认右侧固定「菜单」标签）
+            attachPageShortcutDrag();  // 「选择页面」入口：绑定拖动 + 点按
+            loadPageShortcutPos();     // 恢复其上次拖到的位置
             renderSystemMeta();
             renderClock();
             renderManagerPanel();
@@ -8218,9 +8332,10 @@
             // 1. 申请/读取设备令牌（服务端签发，报名归属依据）
             try { await ensureDeviceToken(); }
             catch (e) { console.warn('设备令牌获取失败:', e); }
-            // 拿到（或更新）设备令牌后，按「令牌主人」重新载入泡泡偏好并重绘。
+            // 拿到（或更新）设备令牌后，按「令牌主人」重新载入泡泡偏好与「选择页面」入口位置并重绘。
             loadBubblePref();
             syncMenuDock();
+            loadPageShortcutPos();
             renderManagerPanel();
 
             // 2. 校验已保存的管理端会话（管理员或管理者）
