@@ -3265,7 +3265,8 @@ async function createManager(request, env) {
         "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id, name, hash, enc, tag, JSON.stringify(permissions), JSON.stringify(pageIds), now, now
     ),
-    logStatement(db, "ADD", "管理者", `创建管理者「${name}」（${tag}）`, "管理员", ADMIN_LOG_TOKEN)
+    logStatement(db, "ADD", "管理者", `创建管理者「${name}」（${tag}）`, "管理员", ADMIN_LOG_TOKEN, Date.now(),
+      JSON.stringify({ id, name, tag, permissions, pageIds }))
   ]);
   return json({ ok: true, id, name, tag, permissions, pageIds });
 }
@@ -3327,13 +3328,17 @@ async function updateManager(request, env, managerId) {
   if (invalidateSessions || disabledChanged === 1) {
     await stmt(db, "DELETE FROM manager_sessions WHERE manager_id = ?", managerId).run();
   }
-  if (disabledChanged != null) {
+  // 管理者的任何改动都留痕（含完整字段）：封禁 / 解封、改名、改权限、改绑定页面、重置密码等。
+  const changedCols = updates.filter(u => !String(u).startsWith("updated_at")).map(u => String(u).split(" = ")[0]);
+  if (changedCols.length) {
     const fresh = await first(db, "SELECT name, tag FROM managers WHERE id = ?", managerId);
     const label = fresh ? `${fresh.name}（${fresh.tag}）` : managerId;
-    await stmt(
-      db,
-      "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '管理者', ?, '管理员', ?)",
-      Date.now(), disabledChanged ? `封禁管理者「${label}」` : `解封管理者「${label}」`, ADMIN_LOG_TOKEN
+    const detail = disabledChanged != null
+      ? `${disabledChanged ? "封禁" : "解封"}管理者「${label}」`
+      : `更新管理者「${label}」（${changedCols.join("、")}）`;
+    await logStatement(
+      db, "EDIT", "管理者", detail, "管理员", ADMIN_LOG_TOKEN, Date.now(),
+      JSON.stringify({ id: managerId, changed: changedCols, disabled: disabledChanged })
     ).run();
   }
   return json({ ok: true });
@@ -3348,7 +3353,8 @@ async function deleteManager(db, managerId) {
   await batch(db, [
     stmt(db, "DELETE FROM manager_sessions WHERE manager_id = ?", managerId),
     stmt(db, "DELETE FROM managers WHERE id = ?", managerId),
-    logStatement(db, "REMOVE", "管理者", `删除管理者「${row.name}」（${row.tag}）`, "管理员", ADMIN_LOG_TOKEN)
+    logStatement(db, "REMOVE", "管理者", `删除管理者「${row.name}」（${row.tag}）`, "管理员", ADMIN_LOG_TOKEN, Date.now(),
+      JSON.stringify({ id: row.id, name: row.name, tag: row.tag }))
   ]);
   return json({ ok: true });
 }
@@ -3775,7 +3781,8 @@ async function handle(request, env) {
           page.fontFamily, page.fontScale, JSON.stringify(page.texts), page.timezone, JSON.stringify(page.modules),
           JSON.stringify(page.worklayout), JSON.stringify(page.blocks), page.takeover ? 1 : 0, Date.now()
         ),
-        logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, op.name, op.token),
+        logStatement(db, "ADD", "自定义页面", `新增页面：${page.title}（${page.access === "public" ? "公开" : "仅管理员"}）`, op.name, op.token, Date.now(),
+          JSON.stringify({ id, title: page.title, access: page.access, formEnabled: page.formEnabled, submitAccess: page.submitAccess, fields: page.fields, texts: page.texts, modules: page.modules, worklayout: page.worklayout, blockCount: Array.isArray(page.blocks) ? page.blocks.length : 0 })),
         revStatement(db)
       ]);
       return json({ ok: true, id });
@@ -3837,10 +3844,12 @@ async function handle(request, env) {
       ),
       stmt(db, "INSERT INTO manager_sessions(token, manager_id, created_at, expires_at) VALUES(?, ?, ?, ?)",
         sessionToken, managerId, now, now + ADMIN_SESSION_MS),
-      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'ADD', '自定义页面', ?, '管理者', ?)",
-        now, `自助创建页面：${page.title}`, tag),
-      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'ADD', '管理者', ?, '访客', ?)",
-        now, `自助注册管理者「${managerName}」（${tag}）`, "自助建页"),
+      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token, payload) VALUES(?, 'ADD', '自定义页面', ?, '管理者', ?, ?)",
+        now, `自助创建页面：${page.title}`, tag,
+        JSON.stringify({ id, title: page.title, access: page.access, formEnabled: page.formEnabled, submitAccess: page.submitAccess, fields: page.fields })),
+      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token, payload) VALUES(?, 'ADD', '管理者', ?, '访客', ?, ?)",
+        now, `自助注册管理者「${managerName}」（${tag}）`, "自助建页",
+        JSON.stringify({ id: managerId, name: managerName, tag, permissions: DEFAULT_MANAGER_PERMISSIONS, pageIds: [id] })),
       revStatement(db)
     ]);
     await recordLoginRecord(db, request, { kind: "manager", success: 1, detail: `自助创建页面「${page.title}」并注册管理者「${managerName}」` });
@@ -3871,7 +3880,8 @@ async function handle(request, env) {
         WORKLOG_PAGE_ID, Number(sortRow.next) || 0, "工作记录", "", "fa-motorcycle", "admin", "",
         1, JSON.stringify(WORKLOG_FIELDS), "admin", Date.now()
       ),
-      logStatement(db, "ADD", "自定义页面", "创建工作记录页", op.name, op.token),
+      logStatement(db, "ADD", "自定义页面", "创建工作记录页", op.name, op.token, Date.now(),
+        JSON.stringify({ id: WORKLOG_PAGE_ID, title: "工作记录", fields: WORKLOG_FIELDS })),
       revStatement(db)
     ]);
     return json({ ok: true, id: WORKLOG_PAGE_ID, created: true });
@@ -3894,7 +3904,8 @@ async function handle(request, env) {
         DEBTLOG_PAGE_ID, Number(sortRow.next) || 0, "欠钱记录", "", "fa-hand-holding-dollar", "admin", "",
         1, JSON.stringify(DEBTLOG_FIELDS), "admin", Date.now()
       ),
-      logStatement(db, "ADD", "自定义页面", "创建欠钱记录页", op.name, op.token),
+      logStatement(db, "ADD", "自定义页面", "创建欠钱记录页", op.name, op.token, Date.now(),
+        JSON.stringify({ id: DEBTLOG_PAGE_ID, title: "欠钱记录", fields: DEBTLOG_FIELDS })),
       revStatement(db)
     ]);
     return json({ ok: true, id: DEBTLOG_PAGE_ID, created: true });
@@ -4134,11 +4145,10 @@ async function handle(request, env) {
         "UPDATE custom_pages SET page_password_enabled = ?, page_password_hash = ? WHERE id = ?",
         pw.enabled ? 1 : 0, pw.hash, pageId
       ),
-      stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
-        Date.now(), `页面：${page.title}`,
-        pw.enabled ? "开启了页面访问密码" : "关闭了页面访问密码", operator, token
+      logStatement(
+        db, "EDIT", `页面：${page.title}`,
+        pw.enabled ? "开启了页面访问密码" : "关闭了页面访问密码", operator, token, Date.now(),
+        JSON.stringify({ pageId, passwordEnabled: pw.enabled ? 1 : 0 })
       ),
       revStatement(db)
     ]);
@@ -4163,10 +4173,9 @@ async function handle(request, env) {
     const token = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
     await batch(db, [
       stmt(db, "UPDATE custom_pages SET rank_options = ? WHERE id = ?", JSON.stringify(list), pageId),
-      stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
-        Date.now(), `页面：${page.title}`, `更新页面段位（共 ${list.length} 个）`, operator, token
+      logStatement(
+        db, "EDIT", `页面：${page.title}`, `更新页面段位（共 ${list.length} 个）`, operator, token, Date.now(),
+        JSON.stringify({ pageId, rankOptions: list })
       ),
       revStatement(db)
     ]);
@@ -4191,10 +4200,9 @@ async function handle(request, env) {
     const token = isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id);
     await batch(db, [
       stmt(db, "UPDATE custom_pages SET th_options = ? WHERE id = ?", JSON.stringify(list), pageId),
-      stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', ?, ?, ?, ?)",
-        Date.now(), `页面：${page.title}`, `更新页面本数（共 ${list.length} 个）`, operator, token
+      logStatement(
+        db, "EDIT", `页面：${page.title}`, `更新页面本数（共 ${list.length} 个）`, operator, token, Date.now(),
+        JSON.stringify({ pageId, thOptions: list })
       ),
       revStatement(db)
     ]);
@@ -4266,7 +4274,8 @@ async function handle(request, env) {
         stmt(db, "DELETE FROM page_items WHERE page_id = ?", pageId),
         stmt(db, "DELETE FROM custom_pages WHERE id = ?", pageId),
         logStatement(db, "REMOVE", "自定义页面", `删除页面：${page.title}（同时移除 ${removed.n} 条数据）`,
-          isAdmin ? "管理员" : SUPER_MANAGER_NAME, isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id)),
+          isAdmin ? "管理员" : SUPER_MANAGER_NAME, isAdmin ? ADMIN_LOG_TOKEN : (manager.tag || manager.id), Date.now(),
+          JSON.stringify({ id: pageId, title: page.title, removedItems: Number(removed.n) || 0 })),
         revStatement(db)
       ]);
       return json({ ok: true, removedItems: Number(removed.n) || 0 });
@@ -4329,13 +4338,11 @@ async function handle(request, env) {
         entryId, clan.id, role, text, actor, now,
         role, clan.id, clan.id, role, clan.id, MAX_SUBS_PER_CLAN
       ),
-      stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) " +
-          "SELECT ?, 'ADD', ?, ?, ?, ? WHERE changes() > 0",
-        now, clan.name,
+      logStatement(
+        db, "ADD", clan.name,
         `${operatorName ? `${operatorName}代报名` : "新增"}【${role === "sub" ? "替补" : "正选"}】：${text}`,
-        operatorName || name, actor
+        operatorName || name, actor, now,
+        JSON.stringify({ entryId, clanId: clan.id, name: text, role, owner: actor })
       ),
       revStatement(db)
     ]);
@@ -4388,7 +4395,8 @@ async function handle(request, env) {
           nextRole, entryId, nextRole, nextRole, entry.clan_id, entry.clan_id,
           nextRole, entry.clan_id, MAX_SUBS_PER_CLAN
         ),
-        logStatement(db, "EDIT", clan.name, `${toSub ? "转为替补" : "升为正选"}：${entry.name}`, operatorName, operatorToken),
+        logStatement(db, "EDIT", clan.name, `${toSub ? "转为替补" : "升为正选"}：${entry.name}`, operatorName, operatorToken, Date.now(),
+          JSON.stringify({ entryId, name: entry.name, from: entry.role, to: nextRole })),
         revStatement(db)
       ]);
       if (!(results[0]?.meta?.changes > 0)) {
@@ -4438,7 +4446,8 @@ async function handle(request, env) {
         stmt(db, `UPDATE entries SET name = ?, owner_token = ? WHERE ${where}`, ...(
           canManage ? [newText, entry.owner_token, entryId] : [newText, entry.owner_token, entryId, device]
         )),
-        logStatement(db, "EDIT", clan.name, `修改报名：${entry.name} ➔ ${newText}`, canManage ? operatorName : name, canManage ? operatorToken : device)
+        logStatement(db, "EDIT", clan.name, `修改报名：${entry.name} ➔ ${newText}`, canManage ? operatorName : name, canManage ? operatorToken : device, Date.now(),
+          JSON.stringify({ entryId, before: entry.name, after: newText }))
       );
       if (!result) {
         return json({ error: "无权操作该报名" }, 403);
@@ -4461,7 +4470,9 @@ async function handle(request, env) {
           clan.name,
           `移除/退赛：${entry.name}${canManage ? `（${operatorName}操作）` : ""}，原设备码：${entry.owner_token}`,
           canManage ? operatorName : entry.name,
-          entry.owner_token || (canManage ? operatorToken : device)
+          entry.owner_token || (canManage ? operatorToken : device),
+          Date.now(),
+          JSON.stringify({ entryId, name: entry.name, role: entry.role, owner_token: entry.owner_token })
         )
       );
       if (!result) return json({ error: "无权操作该报名" }, 403);
@@ -4663,11 +4674,11 @@ async function handle(request, env) {
         `e_${randomHex(8)}`, item.clanId, item.role, text, IMPORT_OWNER_TOKEN, now,
         item.role, item.clanId, item.clanId, item.role, item.clanId, MAX_SUBS_PER_CLAN
       ));
-      statements.push(stmt(
-        db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) " +
-          "SELECT ?, 'ADD', ?, ?, ?, ? WHERE changes() > 0",
-        now, item.clanName, `批量导入【${item.role === "sub" ? "替补" : "正选"}】：${text}`, actor.name, actor.token
+      statements.push(logStatement(
+        db, "ADD", item.clanName,
+        `批量导入【${item.role === "sub" ? "替补" : "正选"}】：${text}`,
+        actor.name, actor.token, now,
+        JSON.stringify({ clanId: item.clanId, name: text, role: item.role, owner: IMPORT_OWNER_TOKEN })
       ));
       inserted.push({ item, insertIndex });
     }
@@ -4703,11 +4714,11 @@ async function handle(request, env) {
           `e_${randomHex(8)}`, item.clanId, text, IMPORT_OWNER_TOKEN, now,
           item.clanId, MAX_SUBS_PER_CLAN
         ));
-        demoteStatements.push(stmt(
-          db,
-          "INSERT INTO logs(time, type, clan, details, operator, token) " +
-            "SELECT ?, 'ADD', ?, ?, ?, ? WHERE changes() > 0",
-          now, item.clanName, `批量导入【正选已满自动转替补】：${text}`, actor.name, actor.token
+        demoteStatements.push(logStatement(
+          db, "ADD", item.clanName,
+          `批量导入【正选已满自动转替补】：${text}`,
+          actor.name, actor.token, now,
+          JSON.stringify({ clanId: item.clanId, name: text, role: "sub", owner: IMPORT_OWNER_TOKEN, demotedFrom: "main" })
         ));
         demoteRefs.push({ item, insertIndex, text });
       }
@@ -4859,10 +4870,9 @@ async function handle(request, env) {
     const statements = updates.map(([key, value]) =>
       stmt(db, "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
     );
-    statements.push(stmt(
-      db,
-      "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, ?, ?)",
-      Date.now(), `更新全局设置（${labels.join("、")}）`, siteActor.name, siteActor.token
+    statements.push(logStatement(
+      db, "EDIT", "全局设置", `更新全局设置（${labels.join("、")}）`, siteActor.name, siteActor.token, Date.now(),
+      JSON.stringify({ updatedKeys: updates.map(([key]) => key), values: Object.fromEntries(updates) })
     ));
     statements.push(revStatement(db));
     await batch(db, statements);
@@ -4888,7 +4898,7 @@ async function handle(request, env) {
     if (!clean.length) return json({ error: "至少保留一个段位" }, 400);
     await batch(db, [
       stmt(db, "INSERT INTO settings(key, value) VALUES('rankOptions', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(clean)),
-      stmt(db, "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'EDIT', '全局设置', ?, ?, ?)", Date.now(), `${ranksActor.name}更新段位库（共 ${clean.length} 个段位）`, ranksActor.name, ranksActor.token),
+      logStatement(db, "EDIT", "全局设置", `${ranksActor.name}更新段位库（共 ${clean.length} 个段位）`, ranksActor.name, ranksActor.token, Date.now(), JSON.stringify({ rankOptions: clean })),
       revStatement(db)
     ]);
     return json({ ok: true });
@@ -4918,7 +4928,8 @@ async function handle(request, env) {
         "INSERT INTO clans(id, page_id, sort, name, tag, rank, category, capacity, time, requirement) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id, pageId, row.next, name, tag, rank, category, capacity, time, requirement
       ),
-      logStatement(db, "ADD", name, `${actor.name}新增了部落`, actor.name, actor.token),
+      logStatement(db, "ADD", name, `${actor.name}新增了部落`, actor.name, actor.token, Date.now(),
+        JSON.stringify({ id, pageId, name, tag, rank, category, capacity, time, requirement })),
       revStatement(db)
     ]);
     if (!(results[0]?.meta?.changes > 0)) {
@@ -4945,7 +4956,9 @@ async function handle(request, env) {
           clan.name,
           `${actor.name}删除了部落（同时移除 ${entryCount.n} 条报名记录）`,
           actor.name,
-          actor.token
+          actor.token,
+          Date.now(),
+          JSON.stringify({ id: clan.id, pageId: clan.page_id, name: clan.name, tag: clan.tag, removedEntries: entryCount.n })
         ),
         revStatement(db)
       ]);
@@ -4971,7 +4984,12 @@ async function handle(request, env) {
     );
     const results = await batch(db, [
       update,
-      logStatement(db, "EDIT", name, `${actor.name}更新了部落信息`, actor.name, actor.token),
+      logStatement(db, "EDIT", name, `${actor.name}更新了部落信息`, actor.name, actor.token, Date.now(),
+        JSON.stringify({
+          id: clanId,
+          before: { name: clan.name, tag: clan.tag, rank: clan.rank, category: clan.category, capacity: clan.capacity, time: clan.time, requirement: clan.requirement },
+          after: { name, tag, rank, category, capacity, time, requirement }
+        })),
       revStatement(db)
     ]);
     if (!(results[0]?.meta?.changes > 0)) {
@@ -5038,14 +5056,15 @@ async function handle(request, env) {
     }
     statements.push(
       stmt(db, "DELETE FROM entries WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(entryIds)),
-      stmt(
+      logStatement(
         db,
-        "INSERT INTO logs(time, type, clan, details, operator, token) VALUES(?, 'REMOVE', ?, ?, ?, ?)",
-        now,
+        "REMOVE",
         pageId === MAIN_PAGE_ID ? "全部部落" : "本页部落",
         `${actor.name}清空了${pageId === MAIN_PAGE_ID ? "主界面" : "本页面"}所有报名名单（已自动归档）`,
         actor.name,
-        actor.token
+        actor.token,
+        now,
+        JSON.stringify({ pageId, clans: clanRows.length, removedEntries: entryIds.length, archived: hasData })
       ),
       revStatement(db)
     );
