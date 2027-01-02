@@ -2644,12 +2644,39 @@
                     pinnedThis ? '这颗泡泡已固定' : '固定这颗泡泡',
                     { active: pinnedThis, title: pinnedThis ? '这颗泡泡已钉住：可直接拖动改位置，其它泡泡照常漂浮；点此恢复自动漂浮' : '只把当前身份这颗泡泡钉在固定位置：开启后拖动即可放置，按令牌主人 + 身份分别记住' }));
             }
+            // 菜单自定义：把功能重新分组 / 调上下位置（设置只存本机）。
+            actionBtns.push(barBtn("openLayoutModal('bubble')", 'fa-arrows-up-down', '菜单自定义',
+                { title: '给功能重新分组、调上下位置或所属分类（把不重要的往下放、常用的往上放）' }));
             // 自助建页：任何人都能给自己开一个页面（管理员可一键关闭）。
             if (selfServeEnabled) actionBtns.push(barBtn('openSelfServeModal()', 'fa-wand-magic-sparkles', '创建我的页面',
                 { title: '给自己开一个页面，并自动获得该页面的管理者账号（用户名 + 密码）' }));
             if (isManager) actionBtns.push(barBtn('logoutManager()', 'fa-right-from-bracket', '退出登录', { title: '退出管理' }));
             else actionBtns.push(barBtn('openManagerLoginModal()', 'fa-user-shield', '登录'));
             actions.innerHTML = actionBtns.join('');
+
+            // —— 功能菜单（可自定义分组与顺序）：每项带稳定的 key 与默认分组 ——
+            const items = [];
+            const add = (group, key, label, html) => items.push({ group, key, label, html });
+
+            // 页面导航：严格按「当前气泡的身份」渲染可见页面 ——
+            const mainLabel = String((systemMeta && systemMeta.mainLabel) || '').trim() || '主界面';
+            const visibleTabs = asAdmin
+                ? customPages.slice()
+                : customPages.filter(p => p.access === 'public' || (asManager && (managerPages.includes('*') || managerPages.includes(p.id))));
+            const hasPublicPage = visibleTabs.some(p => p.access === 'public');
+            const canOpenPortal = hasPublicPage || (asManager && visibleTabs.length > 0);
+            if (canOpenPortal && currentView !== 'portal') add('nav', 'selectPage', '选择页面', barBtn("switchView('portal')", 'fa-house', '选择页面'));
+            if (asManager || !customPages.length) add('nav', 'page-main', mainLabel, pageTabBtn('main', mainLabel, '', currentView === 'main', false));
+            visibleTabs.forEach(p => add('nav', 'page-' + p.id, p.title, pageTabBtn(p.id, p.title, p.icon, currentView === p.id, p.access === 'admin')));
+            // 默认登入页面：访客 / 管理者 / 管理员都可各自设置（存本机）。
+            add('nav', 'landing', '默认登入页', barBtn('openLandingModal()', 'fa-house-flag', '默认登入页',
+                { title: '设置你每次打开 / 刷新本站时默认显示的页面（默认引导选择页；设置只存本机）' }));
+            // 报名记录：本页报名名单（与部落冲突相关）。
+            if (asManager && currentPage() && (currentPage().clans || []).length) add('clash', 'signupRecords', '报名记录', barBtn(`openPageSignupRecordsModal('${pid}')`, 'fa-list-check', '报名记录'));
+
+            // 工作记录：站点级操作者可一键创建 / 打开内置「工作记录」页（记录工时与收入）。
+            if (isSiteOperator()) add('work', 'worklog', '工作记录', barBtn('openWorklog()', 'fa-motorcycle', '工作记录',
+                { active: currentView === WORKLOG_PAGE_ID, title: '记录每天出发 / 回家时间、收入与花费，自动汇总每月工时与收入' }));
 
             // —— 页面导航：严格按「当前气泡的身份」渲染可见页面 ——
             // 访客气泡只列公开页；管理者气泡列公开页 + 自己（被分配）的页；只有管理员气泡才列全部页面。
@@ -2856,6 +2883,202 @@
         }
         function saveBubblePref() {
             try { localStorage.setItem(bubblePrefKey(), JSON.stringify({ pin: bubblePinnedRoles, pos: bubblePinnedPos, mode: bubbleMode })); } catch (e) { /* 隐私模式忽略 */ }
+        }
+
+        // ===== 通用「布局 / 顺序」自定义（工作记录模块顺序、功能菜单顺序共用）=====
+        // 顺序按「设备令牌」记在本机：只保存一组 key 的顺序，新条目自动补到末尾，不影响已排好的部分。
+        function layoutKey(kind) { return 'coc-layout-' + kind + ':' + (deviceToken || 'guest'); }
+        function layoutLoad(kind) {
+            let raw = null;
+            try { raw = JSON.parse(localStorage.getItem(layoutKey(kind)) || 'null'); } catch (e) { raw = null; }
+            return Array.isArray(raw) ? raw.map(String) : [];
+        }
+        function layoutSave(kind, order) {
+            try { localStorage.setItem(layoutKey(kind), JSON.stringify(Array.from(order).map(String))); } catch (e) { /* 隐私模式忽略 */ }
+        }
+        // 按保存的顺序排列：出现在 saved 里的按 saved 顺序排在前，其余保持原相对顺序追加在后。
+        function layoutOrder(keys, saved) {
+            const set = new Set(keys);
+            const out = [];
+            (saved || []).forEach(k => { if (set.has(k) && !out.includes(k)) out.push(k); });
+            keys.forEach(k => { if (!out.includes(k)) out.push(k); });
+            return out;
+        }
+        function layoutMoveKey(kind, keys, key, dir) {
+            const cur = layoutOrder(keys, layoutLoad(kind));
+            const i = cur.indexOf(key), j = i + dir;
+            if (i < 0 || j < 0 || j >= cur.length) return;
+            [cur[i], cur[j]] = [cur[j], cur[i]];
+            layoutSave(kind, cur);
+        }
+
+        // 功能菜单的分组：把气泡里的功能按「用途」重新归类（部落冲突相关集中一处）。
+        // 分组默认顺序即此数组顺序；用户可在「菜单自定义」里调整。
+        const MENU_GROUP_DEFS = [
+            { id: 'nav',   label: '页面导航' },
+            { id: 'clash', label: '部落冲突' },
+            { id: 'work',  label: '工作记录' },
+            { id: 'lib',   label: '游戏库 / 设备' },
+            { id: 'look',  label: '外观 / 显示' },
+            { id: 'site',  label: '站点管理' },
+            { id: 'me',    label: '我的' }
+        ];
+        const MENU_GROUP_LABEL = Object.fromEntries(MENU_GROUP_DEFS.map(g => [g.id, g.label]));
+        let lastMenuItems = [];   // 上一次渲染气泡菜单时的条目（供「菜单自定义」弹窗读取）
+        // 用户可把某个功能项改挂到别的分组（覆盖其默认分组），存本机。
+        function layoutGroupOverride() {
+            let raw = null;
+            try { raw = JSON.parse(localStorage.getItem(layoutKey('bubble-groups-map')) || 'null'); } catch (e) { raw = null; }
+            return (raw && typeof raw === 'object') ? raw : {};
+        }
+        function menuItemGroup(it) { return layoutGroupOverride()[it.key] || it.group; }
+        // 按「分组（可重排）→ 组内顺序（可重排）」渲染气泡菜单。
+        function renderMenuGroups(items) {
+            const keys = items.map(it => it.key);
+            const order = layoutOrder(keys, layoutLoad('bubble-items'));
+            const idx = new Map(order.map((k, i) => [k, i]));
+            const byGroup = new Map();
+            items.forEach(it => {
+                const g = menuItemGroup(it);
+                if (!byGroup.has(g)) byGroup.set(g, []);
+                byGroup.get(g).push(it);
+            });
+            const gOrder = layoutOrder(MENU_GROUP_DEFS.map(g => g.id), layoutLoad('bubble-groups'));
+            return gOrder.map(gid => {
+                const list = (byGroup.get(gid) || []).slice().sort((a, b) => (idx.has(a.key) ? idx.get(a.key) : 0) - (idx.has(b.key) ? idx.get(b.key) : 0));
+                if (!list.length) return '';
+                return menuGroup(MENU_GROUP_LABEL[gid] || gid, list.map(it => it.html));
+            }).join('');
+        }
+        // 弹窗里的小按钮（上 / 下）。
+        function miniBtn(onclick, icon, disabled) {
+            return `<button type="button" ${disabled ? 'disabled' : ''} onclick="${onclick}" class="w-6 h-6 inline-flex items-center justify-center rounded bg-slate-700 ${disabled ? 'opacity-40' : 'hover:bg-slate-600'} text-slate-200 text-[10px]"><i class="fa-solid ${icon}"></i></button>`;
+        }
+
+        // ===== 「布局 / 顺序」自定义弹窗（工作记录模块 & 功能菜单共用）=====
+        let layoutModalKind = '';
+        function ensureLayoutModal() {
+            let m = document.getElementById('layout-modal');
+            if (m) return m;
+            m = document.createElement('div');
+            m.id = 'layout-modal';
+            m.className = 'fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4';
+            m.innerHTML = '<div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg max-h-[85vh] overflow-hidden flex flex-col shadow-2xl">'
+                + '<div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-700">'
+                + '<div class="text-sm font-bold text-amber-400" id="layout-modal-title"></div>'
+                + '<button type="button" class="text-slate-400 hover:text-slate-200" onclick="closeLayoutModal()"><i class="fa-solid fa-xmark"></i></button></div>'
+                + '<p class="text-[11px] text-slate-400 px-4 pt-3" id="layout-modal-desc"></p>'
+                + '<div class="px-4 py-3 overflow-y-auto space-y-1.5" id="layout-modal-body"></div>'
+                + '<div class="px-4 py-3 border-t border-slate-700 flex justify-between gap-2">'
+                + '<button type="button" class="text-[11px] px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200" onclick="resetLayoutOrder()">恢复默认顺序</button>'
+                + '<button type="button" class="text-[11px] px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold" onclick="closeLayoutModal()">完成</button>'
+                + '</div></div>';
+            document.body.appendChild(m);
+            return m;
+        }
+        function closeLayoutModal() { const m = document.getElementById('layout-modal'); if (m) m.classList.add('hidden'); }
+        function openLayoutModal(kind) {
+            layoutModalKind = kind;
+            ensureLayoutModal().classList.remove('hidden');
+            renderLayoutModal();
+        }
+        function renderLayoutModal() {
+            const body = document.getElementById('layout-modal-body');
+            const title = document.getElementById('layout-modal-title');
+            const desc = document.getElementById('layout-modal-desc');
+            if (!body || !title || !desc) return;
+            if (layoutModalKind === 'worklog') {
+                title.textContent = '自定义工作记录模块顺序';
+                desc.textContent = '用 ↑ ↓ 调整各模块在页面上的上下位置（例如把「储蓄」调到「录入表单」上面）。设置只存本机。';
+                const keys = WORKLOG_MODULE_DEFS.map(m => m.id);
+                const order = layoutOrder(keys, layoutLoad('worklog-modules'));
+                body.innerHTML = order.map((id, i) => {
+                    const def = WORKLOG_MODULE_DEFS.find(m => m.id === id) || { label: id };
+                    return `<div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-lg px-3 py-2">
+                        <span class="text-[12px] text-slate-200">${escapeHtml(def.label)}</span>
+                        <div class="flex gap-1">${miniBtn(`worklogMoveModule('${id}', -1)`, 'fa-arrow-up', i === 0)}${miniBtn(`worklogMoveModule('${id}', 1)`, 'fa-arrow-down', i === order.length - 1)}</div>
+                    </div>`;
+                }).join('');
+                return;
+            }
+            title.textContent = '自定义功能菜单';
+            desc.textContent = '给功能重新分组、调上下位置或所属分类（把不重要的往下放、常用的往上放）。设置只存本机。';
+            const items = lastMenuItems;
+            if (!items.length) { body.innerHTML = '<p class="text-[11px] text-slate-400">请先点开一次气泡菜单，再回来调整。</p>'; return; }
+            const keys = items.map(it => it.key);
+            const order = layoutOrder(keys, layoutLoad('bubble-items'));
+            const idx = new Map(order.map((k, i) => [k, i]));
+            const gOrder = layoutOrder(MENU_GROUP_DEFS.map(g => g.id), layoutLoad('bubble-groups'));
+            let html = '';
+            gOrder.forEach((gid, gi) => {
+                const list = items.filter(it => menuItemGroup(it) === gid).sort((a, b) => (idx.has(a.key) ? idx.get(a.key) : 0) - (idx.has(b.key) ? idx.get(b.key) : 0));
+                if (!list.length) return;
+                html += `<div class="flex items-center justify-between gap-2 pt-2"><div class="text-[11px] font-bold text-amber-300">${escapeHtml(MENU_GROUP_LABEL[gid] || gid)}</div>`
+                    + `<div class="flex gap-1">${miniBtn(`bubbleMoveGroup('${gid}', -1)`, 'fa-arrow-up', gi === 0)}${miniBtn(`bubbleMoveGroup('${gid}', 1)`, 'fa-arrow-down', gi === gOrder.length - 1)}</div></div>`;
+                html += list.map((it, i) => {
+                    const sel = MENU_GROUP_DEFS.map(g => `<option value="${g.id}"${menuItemGroup(it) === g.id ? ' selected' : ''}>${escapeHtml(g.label)}</option>`).join('');
+                    return `<div class="flex items-center justify-between gap-2 bg-slate-900/60 border border-slate-700/70 rounded-lg px-2 py-1.5">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-[11px] text-slate-200 truncate">${escapeHtml(it.label || it.key)}</span>
+                            <select onchange="bubbleSetItemGroup('${it.key}', this.value)" class="bg-slate-800 border border-slate-600 rounded text-[10px] text-slate-300 px-1 py-0.5">${sel}</select>
+                        </div>
+                        <div class="flex gap-1">${miniBtn(`bubbleMoveItem('${it.key}', -1)`, 'fa-arrow-up', i === 0)}${miniBtn(`bubbleMoveItem('${it.key}', 1)`, 'fa-arrow-down', i === list.length - 1)}</div>
+                    </div>`;
+                }).join('');
+            });
+            body.innerHTML = html;
+        }
+        // 组内上移 / 下移（与该分组相邻项交换）。
+        function bubbleMoveItem(key, dir) {
+            const items = lastMenuItems;
+            if (!items.length) return;
+            const keys = items.map(it => it.key);
+            const order = layoutOrder(keys, layoutLoad('bubble-items'));
+            const groupOf = k => { const it = items.find(x => x.key === k); return it ? menuItemGroup(it) : ''; };
+            const myGroup = groupOf(key);
+            const i = order.indexOf(key);
+            if (i < 0) return;
+            let j = i + dir;
+            while (j >= 0 && j < order.length && groupOf(order[j]) !== myGroup) j += dir;
+            if (j < 0 || j >= order.length) return;
+            [order[i], order[j]] = [order[j], order[i]];
+            layoutSave('bubble-items', order);
+            renderManagerPanel();
+            renderLayoutModal();
+        }
+        function bubbleMoveGroup(gid, dir) {
+            const ids = MENU_GROUP_DEFS.map(g => g.id);
+            layoutMoveKey('bubble-groups', ids, gid, dir);
+            renderManagerPanel();
+            renderLayoutModal();
+        }
+        // 把某个功能项改挂到别的分组。
+        function bubbleSetItemGroup(key, gid) {
+            const it = lastMenuItems.find(x => x.key === key);
+            if (!it) return;
+            const map = layoutGroupOverride();
+            if (gid === it.group) delete map[key]; else map[key] = gid;
+            try { localStorage.setItem(layoutKey('bubble-groups-map'), JSON.stringify(map)); } catch (e) {}
+            renderManagerPanel();
+            renderLayoutModal();
+        }
+        function worklogMoveModule(id, dir) {
+            layoutMoveKey('worklog-modules', WORKLOG_MODULE_DEFS.map(m => m.id), id, dir);
+            renderCustomPage();
+            renderLayoutModal();
+        }
+        // 恢复默认顺序（按当前弹窗类型）。
+        function resetLayoutOrder() {
+            if (layoutModalKind === 'worklog') {
+                layoutSave('worklog-modules', []);
+                renderCustomPage();
+            } else if (layoutModalKind === 'bubble') {
+                layoutSave('bubble-items', []);
+                layoutSave('bubble-groups', []);
+                try { localStorage.removeItem(layoutKey('bubble-groups-map')); } catch (e) {}
+                renderManagerPanel();
+            }
+            renderLayoutModal();
         }
         // 切换「某颗泡泡」的自动漂 ↔ 固定：固定后由用户拖动这颗泡泡钉到喜欢的位置，其它泡泡不受影响。
         function toggleBubblePin(roleId) {
