@@ -2579,6 +2579,93 @@ function sanitizePageBlocks(value) {
 }
 function parsePageBlocks(value) { return sanitizePageBlocks(value); }
 
+// 气泡菜单与权限配置（menuConfig）：管理员在云端配置「每个功能项给 访客 / 管理者 / 管理员 谁看、
+// 归到哪个功能大类、排在第几」，也可按页面（pages 字段）单独覆盖。全站生效、随云端同步。
+// 结构（全部可选，缺省即沿用代码默认）：
+//   { groups: [gid...], order: [key...], itemGroups: { key: gid }, itemRoles: { key: { visitor, manager, admin } },
+//     pages: { pageId: { groups, order, itemGroups, itemRoles } } }
+const MENU_GROUP_IDS = new Set(["nav", "content", "data", "system", "me"]);
+const MENU_ROLE_KEYS = ["visitor", "manager", "admin"];
+const MENU_CONFIG_MAX_KEYS = 300;
+const MENU_OVERRIDE_MAX_PAGES = 60;
+// 只保留显式给出的角色键（未给出的键表示「沿用默认可见性」）。
+function sanitizeMenuRoles(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out = {};
+  let any = false;
+  for (const role of MENU_ROLE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(raw, role)) { out[role] = !!raw[role]; any = true; }
+  }
+  return any ? out : null;
+}
+// 清洗一次「菜单配置」（不含 pages，避免递归）：返回规范化的对象（可能为空对象）。
+function sanitizeMenuConfigBody(parsed) {
+  const out = {};
+  if (Array.isArray(parsed.groups)) {
+    const groups = [];
+    for (const g of parsed.groups) {
+      const id = String(g == null ? "" : g).trim();
+      if (MENU_GROUP_IDS.has(id) && !groups.includes(id)) groups.push(id);
+      if (groups.length >= MENU_GROUP_IDS.size) break;
+    }
+    if (groups.length) out.groups = groups;
+  }
+  if (Array.isArray(parsed.order)) {
+    const order = [];
+    for (const k of parsed.order) {
+      const key = String(k == null ? "" : k).trim().slice(0, 60);
+      if (key && !order.includes(key)) order.push(key);
+      if (order.length >= MENU_CONFIG_MAX_KEYS) break;
+    }
+    if (order.length) out.order = order;
+  }
+  if (parsed.itemGroups && typeof parsed.itemGroups === "object" && !Array.isArray(parsed.itemGroups)) {
+    const map = {};
+    let n = 0;
+    for (const [k, v] of Object.entries(parsed.itemGroups)) {
+      if (n >= MENU_CONFIG_MAX_KEYS) break;
+      const key = String(k).trim().slice(0, 60);
+      const gid = String(v == null ? "" : v).trim();
+      if (key && MENU_GROUP_IDS.has(gid)) { map[key] = gid; n++; }
+    }
+    if (Object.keys(map).length) out.itemGroups = map;
+  }
+  if (parsed.itemRoles && typeof parsed.itemRoles === "object" && !Array.isArray(parsed.itemRoles)) {
+    const map = {};
+    let n = 0;
+    for (const [k, v] of Object.entries(parsed.itemRoles)) {
+      if (n >= MENU_CONFIG_MAX_KEYS) break;
+      const key = String(k).trim().slice(0, 60);
+      const roles = sanitizeMenuRoles(v);
+      if (key && roles) { map[key] = roles; n++; }
+    }
+    if (Object.keys(map).length) out.itemRoles = map;
+  }
+  return out;
+}
+function sanitizeMenuConfig(value) {
+  let parsed = value;
+  if (typeof value === "string") {
+    try { parsed = JSON.parse(value || "{}"); } catch (error) { parsed = null; }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const out = sanitizeMenuConfigBody(parsed);
+  if (parsed.pages && typeof parsed.pages === "object" && !Array.isArray(parsed.pages)) {
+    const pages = {};
+    let n = 0;
+    for (const [pid, cfg] of Object.entries(parsed.pages)) {
+      if (n >= MENU_OVERRIDE_MAX_PAGES) break;
+      const id = String(pid).trim().slice(0, 40);
+      if (!id || !cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
+      const sub = sanitizeMenuConfigBody(cfg);
+      if (Object.keys(sub).length) { pages[id] = sub; n++; }
+    }
+    if (Object.keys(pages).length) out.pages = pages;
+  }
+  return out;
+}
+function parseMenuConfig(value) { return sanitizeMenuConfig(value); }
+
 // 归一化页面创建 / 更新入参；existing 为原有行（更新时按字段部分更新）。
 function normalizePageInput(body, existing) {
   const base = existing || {};
@@ -2836,7 +2923,7 @@ async function buildState(db, request) {
   }
   const canSeeOwners = !!token || !!(manager && managerPermissionsOf(manager).includes("manage_clans"));
   const [settings, clanRows, entryRows] = await Promise.all([
-    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId', 'selfServeEnabled', 'siteTimezone', 'mainModules', 'mainBlocks')"),
+    all(db, "SELECT key, value FROM settings WHERE key IN ('mainTitle', 'subTitle', 'rankOptions', 'fontFamily', 'fontScale', 'texts', 'rev', 'mainLabel', 'mainContent', 'defaultPageId', 'selfServeEnabled', 'siteTimezone', 'mainModules', 'mainBlocks', 'menuConfig')"),
     all(db, "SELECT * FROM clans WHERE page_id = ? ORDER BY sort ASC", MAIN_PAGE_ID),
     all(db, "SELECT * FROM entries ORDER BY created_at ASC, id ASC")
   ]);
@@ -2876,6 +2963,8 @@ async function buildState(db, request) {
     },
     // 自助建页开关（缺省视为开启）：管理员可一键关闭，访客端据此隐藏入口。
     selfServeEnabled: setting.selfServeEnabled !== "0",
+    // 气泡菜单与权限配置（全站生效，随云端同步）：管理员配置每个功能项给哪些角色可见、归到哪组、排第几。
+    menuConfig: parseMenuConfig(setting.menuConfig),
     defaultPageId: setting.defaultPageId || "",
     rankOptions: JSON.parse(setting.rankOptions || "[]"),
     clans: clanRows.map(clan => {
@@ -4600,6 +4689,11 @@ async function handle(request, env) {
     if (Object.prototype.hasOwnProperty.call(body, "mainBlocks")) {
       updates.push(["mainBlocks", JSON.stringify(sanitizePageBlocks(body.mainBlocks))]);
       labels.push("主界面自定义模块");
+    }
+    // 气泡菜单与权限配置：管理员可配置每个功能项的可见角色 / 分组 / 顺序（全站生效，随云端同步）。
+    if (Object.prototype.hasOwnProperty.call(body, "menuConfig")) {
+      updates.push(["menuConfig", JSON.stringify(sanitizeMenuConfig(body.menuConfig))]);
+      labels.push("气泡菜单与权限");
     }
     if (!updates.length) return json({ error: "没有需要更新的内容" }, 400);
     const statements = updates.map(([key, value]) =>

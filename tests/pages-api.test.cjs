@@ -3346,3 +3346,47 @@ test("page blocks: progress/gallery/stats/rich sanitized", async () => {
   assert.equal(rich.config.text.length, 4000, "rich text 截断到 4000");
 });
 
+test("menu config: sanitized, cached in settings, round-trips through state", async () => {
+  const { onRequest } = await import(workerUrl);
+  const env = { DB: new TestD1(), ADMIN_PASSWORD: "menu-admin-1" };
+  const adminHeaders = await adminHeadersFor(onRequest, env);
+
+  // 访客无权写菜单配置。
+  const denied = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ menuConfig: { order: ["a"] } })
+  });
+  assert.equal(denied.status, 403, "访客不能写菜单配置");
+
+  const saved = await runApi(onRequest, env, "/api/settings", {
+    method: "PUT", headers: adminHeaders,
+    body: JSON.stringify({ menuConfig: {
+      groups: ["data", "content", "nope", "data"],
+      order: ["page-main", "signupRecords", "page-main"],
+      itemGroups: { signupRecords: "data", bad: "nope" },
+      itemRoles: { signupRecords: { visitor: true, manager: false, admin: true }, empty: {} },
+      pages: {
+        p1: { order: ["x"], itemRoles: { x: { visitor: false } } },
+        "": { order: ["y"] }
+      }
+    } })
+  });
+  assert.equal(saved.status, 200, "管理员应能保存菜单配置");
+
+  const state = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  const cfg = state.menuConfig;
+  assert.ok(cfg, "state 应返回 menuConfig");
+  assert.deepEqual(cfg.groups, ["data", "content"], "非法分组被丢弃、重复去重");
+  assert.deepEqual(cfg.order, ["page-main", "signupRecords"], "重复 key 去重");
+  assert.deepEqual(cfg.itemGroups, { signupRecords: "data" }, "非法分组名被丢弃");
+  assert.deepEqual(cfg.itemRoles.signupRecords, { visitor: true, manager: false, admin: true });
+  assert.equal(cfg.itemRoles.empty, undefined, "空角色对象不保留");
+  assert.deepEqual(cfg.pages.p1, { order: ["x"], itemRoles: { x: { visitor: false } } });
+  assert.equal(cfg.pages[""], undefined, "空页面 id 被丢弃");
+
+  // 云端持久化：再取一次结果一致。
+  const again = await readJson(await runApi(onRequest, env, "/api/state?full=1", { headers: adminHeaders }));
+  assert.deepEqual(again.menuConfig, cfg);
+});
+
