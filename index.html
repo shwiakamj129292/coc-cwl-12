@@ -6138,7 +6138,7 @@
                 ? '<span class="text-slate-400">近 90 天数据不足，先多记录几天，就能按你的真实效率预估「还需工作多少小时」。</span>'
                 : (remain <= 0
                     ? '<span class="text-emerald-300 font-bold">本月目标已达成，继续保持！</span>'
-                    : `按近 90 天平均毛时薪 <strong class="text-amber-300">RM ${avgHourly.toFixed(2)}/时</strong> 估算：还需约 <strong class="text-amber-300">${worklogFmtHours(hoursNeeded)}</strong>（约 <strong class="text-amber-300">${daysNeeded.toFixed(1)} 个工作日</strong>）可达成本月目标。`);
+                    : `按近 90 天平均毛时薪 <strong class="text-amber-300">RM ${avgHourly.toFixed(2)}/时</strong> 估算：还需约 <strong class="text-amber-300">${worklogFmtHours(hoursNeeded)}</strong>（约 <strong class="text-amber-300">${daysNeeded.toFixed(1)} 个工作日</strong>）。本月还剩 <strong class="text-amber-300">${remainingDays} 天</strong>，接下来每天再工作约 <strong class="text-amber-300">${worklogFmtHours(hoursPerDay)}</strong>（约 RM ${incomePerDay.toFixed(2)}/天）即可达标。`);
             return `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
                     <h3 class="text-sm font-bold text-sky-300 flex items-center gap-2"><i class="fa-solid fa-bullseye"></i> 近 90 天工作数据 · 目标冲刺</h3>
@@ -6148,11 +6148,14 @@
                         ${stat('平均毛时薪', 'RM ' + avgHourly.toFixed(2) + ' / 时', 'text-amber-300')}
                         ${stat('平均净时薪', 'RM ' + netHourly.toFixed(2) + ' / 时', 'text-emerald-300')}
                         ${stat('日均工时', avgPerDay.toFixed(1) + ' 小时')}
-                        ${stat('90 天毛收入', 'RM ' + income.toFixed(2), 'text-amber-300')}
+                        ${stat('每天还需工时', hoursPerDay > 0 ? worklogFmtHours(hoursPerDay) : '—', 'text-rose-300')}
                     </div>
                     <div class="text-xs text-slate-300 leading-relaxed bg-slate-900/60 border border-slate-700/70 rounded-xl px-3 py-2.5">
                         本月已赚 <strong class="text-amber-300">RM ${monthIncome.toFixed(2)}</strong> / 目标 RM ${target.toFixed(2)}（还差 RM ${remain.toFixed(2)}）。${conclusion}
                     </div>
+                    ${hoursPerDay > 10 ? `<div class="text-[11px] text-rose-300 leading-relaxed bg-rose-900/20 border border-rose-500/40 rounded-xl px-3 py-2.5">
+                        <i class="fa-solid fa-triangle-exclamation mr-1"></i>提醒：按这个进度，本月剩下的日子每天要工作约 <strong>${worklogFmtHours(hoursPerDay)}</strong>，强度偏高、不利健康（WHO / ILO：长期长工时会明显增加中风与心脏病风险）。建议适当调低本月目标或往后延，别拿身体换钱。
+                    </div>` : ''}
                 </div>`;
         }
 
