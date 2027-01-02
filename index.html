@@ -203,14 +203,20 @@
         /* 固定菜单模式下不再显示漂浮气泡（避免两套入口重复）。 */
         body.menu-dock #floating-bubbles { display: none; }
 
-        /* 「选择页面」快捷入口：固定在屏幕中间偏左，沿用气泡按钮的玻璃质感，轻量不挡内容。 */
+        /* 「选择页面」快捷入口：默认固定在屏幕右侧中部，沿用气泡按钮的玻璃质感，轻量不挡内容。
+           和气泡一样可以长按拖动到任意位置，松手即钉住（位置记在本机，下次打开仍在原处）。 */
         #page-shortcut {
-            position: fixed; left: 1rem; top: 50%; z-index: 35; transform: translateY(-50%);
-            padding: .55rem 1.1rem; font-size: .8rem;
+            position: fixed; right: 1rem; top: 50%; z-index: 35; transform: translateY(-50%);
+            padding: .55rem 1.1rem; font-size: .8rem; cursor: grab; touch-action: none;
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 22px var(--shadow);
         }
-        #page-shortcut:hover { transform: translateY(-50%) translateX(3px); }
+        #page-shortcut:hover { transform: translateY(-50%) translateX(-3px); }
         #page-shortcut:active { transform: translateY(-50%); }
+        /* 被拖到自定义位置后：改由 left/top 定位，取消默认的垂直居中位移。 */
+        #page-shortcut.pos-free { transform: none; }
+        #page-shortcut.pos-free:hover { transform: translateX(-3px); }
+        #page-shortcut.pos-free:active { transform: none; }
+        #page-shortcut.is-dragging { cursor: grabbing; }
         .role-bubble-core {
             pointer-events: auto; cursor: pointer; position: relative;
             width: 46px; height: 46px; border-radius: 50%;
@@ -657,8 +663,8 @@
         <!-- 进入引导：访客先看到本页，自行选择要报名联赛的页面（只列公开页面，隐藏页面不显示） -->
         <div id="portal-view" class="space-y-6 hidden"></div>
 
-        <!-- 「选择页面」快捷入口：固定在屏幕中间偏左，任何页面一点即回到引导选择页，重新挑选要进入的页面 -->
-        <button id="page-shortcut" type="button" class="bub-btn hidden" onclick="switchView('portal')" title="回到「选择页面」入口，重新挑选要进入的页面">
+        <!-- 「选择页面」快捷入口：默认固定在屏幕右侧中部，可长按拖到任意位置钉住；点一下即回到引导选择页，重新挑选要进入的页面 -->
+        <button id="page-shortcut" type="button" class="bub-btn hidden" title="点一下回到「选择页面」入口；也可以长按拖动到任意位置钉住">
             <i class="fa-solid fa-house"></i><span>选择页面</span>
         </button>
     </main>
@@ -5442,7 +5448,7 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
-        // 底部「选择页面」快捷入口的显隐：只要存在可进入的页面、且当前不在引导选择页，就露出，
+        // 「选择页面」快捷入口的显隐：只要存在可进入的页面、且当前不在引导选择页，就露出，
         // 点一下即回到「选择页面」入口重新挑选。没有任何可选页面时不显示（此时引导页会自动回主界面）。
         function updatePageShortcut() {
             const btn = document.getElementById('page-shortcut');
@@ -5450,6 +5456,78 @@
             const pages = customPages.filter(p => p.access === 'public' || managerCanAccessPage(p.id));
             const show = pages.length > 0 && currentView !== 'portal';
             btn.classList.toggle('hidden', !show);
+        }
+
+        // 「选择页面」入口的位置偏好：默认贴屏幕右侧中部，可像气泡一样长按拖动到任意位置并钉住，
+        // 位置按「设备令牌」记在本机，下次打开仍在原处。
+        function pageShortcutPosKey() { return 'coc-page-shortcut-pos:' + (deviceToken || 'guest'); }
+        function savePageShortcutPos(l, t) {
+            try { localStorage.setItem(pageShortcutPosKey(), JSON.stringify({ l, t })); } catch (e) { /* 隐私模式忽略 */ }
+        }
+        function loadPageShortcutPos() {
+            const btn = document.getElementById('page-shortcut');
+            if (!btn) return;
+            let raw = null;
+            try { raw = JSON.parse(localStorage.getItem(pageShortcutPosKey()) || 'null'); } catch (e) { raw = null; }
+            if (!raw || typeof raw !== 'object' || !isFinite(raw.l) || !isFinite(raw.t)) return;
+            // 按当前窗口尺寸把百分比位置夹回可视范围内（避免改窗口大小后跑到屏幕外）。
+            const w = btn.offsetWidth || 96, h = btn.offsetHeight || 34;
+            const lPct = Math.max(0, Math.min(100 - (w / window.innerWidth) * 100, raw.l));
+            const tPct = Math.max(0, Math.min(100 - (h / window.innerHeight) * 100, raw.t));
+            btn.style.left = lPct + '%';
+            btn.style.top = tPct + '%';
+            btn.style.right = 'auto';
+            btn.style.transform = 'none';
+            btn.classList.add('pos-free');
+        }
+        // 拖动：位移超过阈值即算「移动」（松手后不触发进入），松手钉住位置；点一下（未移动）才回到「选择页面」。
+        function attachPageShortcutDrag() {
+            const btn = document.getElementById('page-shortcut');
+            if (!btn || btn.dataset.dragReady === '1') return;
+            btn.dataset.dragReady = '1';
+            let dragging = false, moved = false, sx = 0, sy = 0, sl = 0, st = 0;
+            const clamp = (v, max) => Math.max(0, Math.min(max, v));
+            btn.addEventListener('pointerdown', (e) => {
+                if (e.button != null && e.button !== 0) return;
+                dragging = true; moved = false;
+                sx = e.clientX; sy = e.clientY;
+                const rect = btn.getBoundingClientRect();
+                sl = rect.left; st = rect.top;
+                try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+            });
+            btn.addEventListener('pointermove', (e) => {
+                if (!dragging) return;
+                const dx = e.clientX - sx, dy = e.clientY - sy;
+                if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+                    moved = true;
+                    btn.classList.add('is-dragging');
+                }
+                if (!moved) return;
+                const w = btn.offsetWidth || 96, h = btn.offsetHeight || 34;
+                const lPct = clamp(((sl + dx) / window.innerWidth) * 100, 100 - (w / window.innerWidth) * 100);
+                const tPct = clamp(((st + dy) / window.innerHeight) * 100, 100 - (h / window.innerHeight) * 100);
+                btn.style.left = lPct.toFixed(2) + '%';
+                btn.style.top = tPct.toFixed(2) + '%';
+                btn.style.right = 'auto';
+                btn.style.transform = 'none';
+                btn.classList.add('pos-free');
+                btn.dataset.dragL = lPct.toFixed(2);
+                btn.dataset.dragT = tPct.toFixed(2);
+            });
+            const finish = (e) => {
+                if (!dragging) return;
+                dragging = false;
+                btn.classList.remove('is-dragging');
+                try { btn.releasePointerCapture(e.pointerId); } catch (err) {}
+                if (moved && btn.dataset.dragL != null) savePageShortcutPos(Number(btn.dataset.dragL), Number(btn.dataset.dragT));
+            };
+            btn.addEventListener('pointerup', finish);
+            btn.addEventListener('pointercancel', finish);
+            // 点一下（未拖动）才进入「选择页面」；拖动过就只钉位置、不跳转。
+            btn.addEventListener('click', (e) => {
+                if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; return; }
+                switchView('portal');
+            });
         }
 
         // 进入引导：列出可进入的页面，供访客自行选择要报名联赛的页面并进入。
@@ -5928,6 +6006,50 @@
             const avg = recent.length ? recent.reduce((s, e) => s + worklogSleepHours(e), 0) / recent.length : 0;
             return { list, last: list[0] || null, recent, avgHours: avg };
         }
+        // 某日期区间的工时 / 收入 / 花费 / 出勤天数统计（含两端）。供「今天 / 昨天 / 最近几天 / 最近 1 周 / 最近 1 月」共用。
+        function worklogRangeStats(items, fromKey, toKey) {
+            const list = items || [];
+            const byDay = {};
+            let totalHours = 0, income = 0, workExp = 0, latestEndMin = -1, records = 0;
+            list.forEach(it => {
+                const d = it.data || {};
+                const ds = String(d.date || '');
+                if (!(ds >= fromKey && ds <= toKey)) return;
+                records++;
+                totalHours += worklogRecordHours(d);
+                income += worklogNum(d.income);
+                workExp += worklogNum(d.fuel) + worklogNum(d.upkeep) + worklogNum(d.other);
+                if (!byDay[ds]) byDay[ds] = { hours: 0, records: 0, income: 0 };
+                byDay[ds].hours += worklogRecordHours(d);
+                byDay[ds].records++;
+                byDay[ds].income += worklogNum(d.income);
+                [d.end, d.end2].forEach(t => { const m = worklogToMin(t); if (m != null && m > latestEndMin) latestEndMin = m; });
+            });
+            const workDays = Object.keys(byDay).length;
+            const spanDays = Math.max(1, Math.round((Date.UTC(...toKey.split('-').map((v, i) => i === 1 ? Number(v) - 1 : Number(v))) - Date.UTC(...fromKey.split('-').map((v, i) => i === 1 ? Number(v) - 1 : Number(v)))) / 86400000) + 1);
+            return {
+                from: fromKey, to: toKey, spanDays, workDays, records, totalHours, income, workExp,
+                avgPerWorkDay: workDays ? totalHours / workDays : 0,
+                avgPerDay: totalHours / spanDays,
+                latestEndMin, byDay
+            };
+        }
+        // 「从今天往前 days 天（含今天）」的统计窗口。
+        function worklogWindowStats(items, days) {
+            const today = worklogTodayKey();
+            const from = worklogKeyMinusDays(today, Math.max(0, days - 1));
+            const s = worklogRangeStats(items, from, today);
+            s.days = days;
+            return s;
+        }
+        // 睡眠在「从今天往前 days 天」窗口内的条数与平均时长（小时）。
+        function worklogSleepWindow(days) {
+            const today = worklogTodayKey();
+            const from = worklogKeyMinusDays(today, Math.max(0, days - 1));
+            const inWin = worklogLoadSleep().filter(e => { const ds = String(e.date || ''); return ds >= from && ds <= today; });
+            const hours = inWin.map(worklogSleepHours).filter(h => h > 0);
+            return { count: inWin.length, avg: hours.length ? hours.reduce((a, b) => a + b, 0) / hours.length : 0 };
+        }
 
         // 当月储蓄：工作收入 − 全部开销（工作花费 + 手动花费）；含累计储蓄与储蓄目标。
         function renderWorklogSavings(page, items) {
@@ -6377,11 +6499,13 @@
             { title: '及时排解', text: '骑车多喝水但别长时间憋尿，及时排解可降低泌尿系统感染风险。', src: '' }
         ];
 
-        // 共用：计算「今天工时 / 最晚收工 / 近 7 天工时 / 连续出勤」，供各模块的提醒使用。
+        // 共用：计算今天 / 昨天 / 最近 3 天 / 最近 1 周 / 最近 1 月（以及上一周 / 上一月用于对比）的工时与收入，
+        // 供各模块的提醒使用。
         function worklogAdviceCtx(items) {
             const today = worklogTodayKey();
             const list = items || [];
             const recsOf = (ds) => list.filter(it => String((it.data || {}).date || '') === ds);
+            const sumHours = (recs) => recs.reduce((s, it) => s + worklogRecordHours(it.data || {}), 0);
             const todayRecs = recsOf(today);
             let todayHours = 0, latestEndMin = -1;
             todayRecs.forEach(it => {
@@ -6389,16 +6513,21 @@
                 todayHours += worklogRecordHours(d);
                 [d.end, d.end2].forEach(t => { const m = worklogToMin(t); if (m != null && m > latestEndMin) latestEndMin = m; });
             });
-            const cutoff7 = worklogKeyMinusDays(today, 6);
-            let weekHours = 0;
-            list.forEach(it => {
-                const d = it.data || {};
-                const ds = String(d.date || '');
-                if (ds >= cutoff7 && ds <= today) weekHours += worklogRecordHours(d);
-            });
+            // 昨天
+            const yesterdayKey = worklogKeyMinusDays(today, 1);
+            const yesterdayRecs = recsOf(yesterdayKey);
+            const yesterdayHours = sumHours(yesterdayRecs);
+            // 最近几天（3 天）/ 最近 1 周 / 最近 1 月
+            const d3 = worklogWindowStats(list, 3);
+            const w7 = worklogWindowStats(list, 7);
+            const w30 = worklogWindowStats(list, 30);
+            // 上一周（7–13 天前）/ 上一月（30–59 天前），用于趋势对比
+            const prevW7 = worklogRangeStats(list, worklogKeyMinusDays(today, 13), worklogKeyMinusDays(today, 7));
+            const prevM30 = worklogRangeStats(list, worklogKeyMinusDays(today, 59), worklogKeyMinusDays(today, 30));
+            const weekHours = w7.totalHours;
             let streak = 0;
             for (let i = 0; i < 30; i++) { const k = worklogKeyMinusDays(today, i); if (recsOf(k).length) streak++; else if (i > 0) break; }
-            return { today, todayRecs, todayHours, latestEndMin, weekHours, streak };
+            return { today, todayRecs, todayHours, latestEndMin, weekHours, streak, yesterdayKey, yesterdayRecs, yesterdayHours, d3, w7, w30, prevW7, prevM30 };
         }
 
         // 单条提醒卡片 + 一组提醒的容器（按模块就近摆放）。
@@ -6425,12 +6554,69 @@
             const p = zonedParts(displayTz(), new Date());
             const tips = [];
             const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
-            if (!ctx.todayRecs.length) push('info', 'fa-circle-info', '今天还没记录', '录入今天的出发 / 回家时间后，本页会自动给出当天的防疲劳、睡眠、运动与恢复建议。', '');
+            if (!ctx.todayRecs.length) {
+                const yTip = ctx.yesterdayRecs.length ? `昨天工作了 ${worklogFmtHours(ctx.yesterdayHours)}，今天暂时还没有记录。` : '昨天也没有记录。';
+                push('info', 'fa-circle-info', '今天还没记录', `${yTip}录入今天的出发 / 回家时间后，本页会自动给出当天的防疲劳、睡眠、运动与恢复建议，并对比最近几天 / 1 周 / 1 个月的数据。`, '');
+            }
             if (p.hour >= 11 && p.hour <= 15) push('warn', 'fa-temperature-high', '正午高温避暑', '现在是正午高温时段，尽量回家或到阴凉处避暑，把主力时段放到清晨与傍晚；户外作业应增加休息频率与时长。', 'ILO / OSHA');
             push('info', 'fa-droplet', '补水与电解质', '高温下每小时约补 750ml 水、每 15～20 分钟喝几口；大量出汗持续数小时时补充含电解质的饮品，少喝高糖 / 高咖啡因饮料，别等口渴才喝。', 'ILO / CDC-NIOSH');
             if (!tips.length) return '';
             return `<div class="bg-slate-800/90 border-2 border-amber-500/50 rounded-2xl p-4 shadow space-y-2">
                     <h3 class="text-sm font-bold text-amber-300 flex items-center gap-2"><i class="fa-solid fa-bell"></i> 今日重点提醒 <span class="text-[11px] text-slate-400 font-normal">（安全 / 健康，先看这里）</span></h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
+                </div>`;
+        }
+
+        // 数据统计与建议：把今天 / 昨天 / 最近 3 天 / 最近 1 周 / 最近 1 个月的数据列出来，并自动对比给建议。
+        function renderWorklogTrendStats(items) {
+            const ctx = worklogAdviceCtx(items);
+            const incomeOf = (recs) => recs.reduce((s, it) => s + worklogNum((it.data || {}).income), 0);
+            const rows = [
+                { label: '今天', s: { workDays: ctx.todayRecs.length ? 1 : 0, totalHours: ctx.todayHours, spanDays: 1, income: incomeOf(ctx.todayRecs) } },
+                { label: '昨天', s: { workDays: ctx.yesterdayRecs.length ? 1 : 0, totalHours: ctx.yesterdayHours, spanDays: 1, income: incomeOf(ctx.yesterdayRecs) } },
+                { label: '最近 3 天', s: ctx.d3 },
+                { label: '最近 1 周', s: ctx.w7 },
+                { label: '最近 1 个月', s: ctx.w30 }
+            ];
+            const cell = (v) => `<td class="px-2 py-1.5 text-right text-[11px] font-mono text-slate-200">${escapeHtml(v)}</td>`;
+            const body = rows.map(r => `<tr class="border-t border-slate-700/60">
+                    <td class="px-2 py-1.5 text-[11px] text-slate-300">${r.label}</td>
+                    ${cell(r.s.workDays + ' 天')}
+                    ${cell(worklogFmtHours(r.s.totalHours))}
+                    ${cell(worklogFmtHours(r.s.totalHours / (r.s.spanDays || 1)))}
+                    ${cell('RM ' + worklogNum(r.s.income).toFixed(0))}
+                </tr>`).join('');
+            const s7 = worklogSleepWindow(7), s30 = worklogSleepWindow(30);
+            const sleepLine = (s7.count || s30.count)
+                ? `睡眠：近 7 天平均 ${s7.count ? s7.avg.toFixed(1) + ' 小时（' + s7.count + ' 条）' : '暂无'}；近 30 天平均 ${s30.count ? s30.avg.toFixed(1) + ' 小时（' + s30.count + ' 条）' : '暂无'}。`
+                : '';
+            const tips = [];
+            const push = (level, icon, title, text, src) => tips.push({ level, icon, title, text, src });
+            const wDiff = ctx.w7.totalHours - ctx.prevW7.totalHours;
+            if (ctx.w7.workDays || ctx.prevW7.workDays) push(wDiff > 10 ? 'warn' : 'info', 'fa-chart-line', '最近 1 周 vs 上一周', `近 1 周 ${worklogFmtHours(ctx.w7.totalHours)} · 出勤 ${ctx.w7.workDays} 天；上一周 ${worklogFmtHours(ctx.prevW7.totalHours)} · ${ctx.prevW7.workDays} 天，${wDiff >= 0 ? '增加' : '减少'}约 ${worklogFmtHours(Math.abs(wDiff))}。${wDiff > 10 ? '上升较快，注意安排休息日、别让疲劳累积。' : wDiff < -5 ? '下降较多，留意是否影响收入目标。' : ''}`, '');
+            const mDiff = ctx.w30.totalHours - ctx.prevM30.totalHours;
+            if (ctx.w30.workDays || ctx.prevM30.workDays) push('info', 'fa-calendar', '最近 1 个月 vs 上一个月', `近 30 天 ${worklogFmtHours(ctx.w30.totalHours)} · 出勤 ${ctx.w30.workDays} 天（日均 ${worklogFmtHours(ctx.w30.avgPerDay)}）；上一个 30 天 ${worklogFmtHours(ctx.prevM30.totalHours)} · ${ctx.prevM30.workDays} 天，${mDiff >= 0 ? '增加' : '减少'}约 ${worklogFmtHours(Math.abs(mDiff))}。`, '');
+            if (ctx.d3.workDays >= 3) push('info', 'fa-layer-group', '最近几天较连续', `最近 3 天里有 ${ctx.d3.workDays} 天在工作，累计 ${worklogFmtHours(ctx.d3.totalHours)}。连轴转时更要保证睡眠与三餐，抽空下车活动。`, 'CDC / NIOSH');
+            const tDiff = ctx.todayHours - ctx.yesterdayHours;
+            if (ctx.todayRecs.length && ctx.yesterdayRecs.length) push('info', 'fa-scale-balanced', '今天 vs 昨天', `今天 ${worklogFmtHours(ctx.todayHours)}，昨天 ${worklogFmtHours(ctx.yesterdayHours)}，${Math.abs(tDiff) <= 1.5 ? '两天接近' : (tDiff > 0 ? '今天多' : '今天少') + '约 ' + worklogFmtHours(Math.abs(tDiff))}。`, '');
+            if (!tips.length) push('info', 'fa-circle-info', '还没有足够数据', '多记录几天出发 / 回家时间与睡眠，这里就会自动算出「最近几天 / 1 周 / 1 个月」的工时、收入与睡眠对比，并给出针对性建议。', '');
+            return `<div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 shadow space-y-3">
+                    <h3 class="text-sm font-bold text-sky-300 flex items-center gap-2"><i class="fa-solid fa-chart-column"></i> 近期数据统计与建议 <span class="text-[11px] text-slate-400 font-normal">（今天 / 昨天 / 最近 3 天 / 1 周 / 1 个月）</span></h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full border border-slate-700/60 rounded-lg overflow-hidden">
+                            <thead class="bg-slate-900/70">
+                                <tr class="text-[11px] text-slate-400">
+                                    <th class="px-2 py-1.5 text-left font-medium">区间</th>
+                                    <th class="px-2 py-1.5 text-right font-medium">出勤</th>
+                                    <th class="px-2 py-1.5 text-right font-medium">总工时</th>
+                                    <th class="px-2 py-1.5 text-right font-medium">日均工时</th>
+                                    <th class="px-2 py-1.5 text-right font-medium">收入</th>
+                                </tr>
+                            </thead>
+                            <tbody>${body}</tbody>
+                        </table>
+                    </div>
+                    ${sleepLine ? `<div class="text-[11px] text-slate-300">${escapeHtml(sleepLine)}</div>` : ''}
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${tips.map(worklogTipCard).join('')}</div>
                 </div>`;
         }
@@ -6469,6 +6655,16 @@
                 const sleepMin = worklogToMin(sleep.last.sleep);
                 if (sleepMin != null && (sleepMin >= 23 * 60 + 30 || sleepMin < 3 * 60)) push('warn', 'fa-moon', '入睡偏晚', `最近一次约 ${escapeHtml(sleep.last.sleep)} 才睡。夜间强光（手机、车灯）会抑制褪黑素、推迟入睡，长期颠倒作息会打乱皮质醇等激素节律。尽量固定入睡时间、睡前调暗灯光。`, 'CDC / NIOSH');
                 if (sleep.avgHours > 0 && sleep.avgHours < 7) push('info', 'fa-chart-simple', '睡眠欠账', `近 7 次记录平均睡 ${sleep.avgHours.toFixed(1)} 小时，低于 7 小时建议值。可以早点结束晚班、把洗澡与放松前移，给自己留够睡眠时间。`, 'AASM / SRS');
+            }
+            // 睡眠的「最近 1 周 / 最近 1 个月」对比。
+            const sw7 = worklogSleepWindow(7), sw30 = worklogSleepWindow(30);
+            if (sw7.count || sw30.count) {
+                const parts = [];
+                if (sw7.count) parts.push(`近 1 周 ${sw7.count} 条，平均 ${sw7.avg.toFixed(1)} 小时`);
+                if (sw30.count) parts.push(`近 1 个月 ${sw30.count} 条，平均 ${sw30.avg.toFixed(1)} 小时`);
+                const low = (sw7.count && sw7.avg < 7) || (sw30.count && sw30.avg < 7);
+                const trend = (sw7.count && sw30.count && sw7.avg - sw30.avg > 0.5) ? '近 1 周比近 1 个月有回升，继续保持。' : (sw7.count && sw30.count && sw30.avg - sw7.avg > 0.5) ? '近 1 周比近 1 个月下降，注意别让晚班拖后入睡时间。' : '';
+                push(low ? 'warn' : 'good', 'fa-chart-simple', '睡眠趋势（最近 1 周 / 1 个月）', `${parts.join('；')}。${low ? '整体低于 7 小时建议值，长期如此会累积睡眠欠账，尽量固定入睡时间、把晚班往前收。' : '整体达到 7 小时建议值，继续保持规律作息。'}${trend}`, 'AASM / SRS');
             }
             push('info', 'fa-person-biking', '本周运动建议', '成人每周建议累计 150～300 分钟中等强度运动（WHO）。骑行本身就有活动量，但久骑造成的颈肩、腰背紧张要靠拉伸与核心训练补回来，收工后各做 5～10 分钟即可。', 'WHO');
             if (ctx.latestEndMin >= 21 * 60 || ctx.todayHours >= 9) push('info', 'fa-wave-square', '荷尔蒙与作息节律', '长时间高强度工作与晚归会让身体持续处于应激状态（皮质醇、肾上腺素偏高），又抑制夜间褪黑素分泌；白天皮质醇该高却低、夜里该低却高，久了就容易白天犯困、夜里难睡。规律作息 + 睡前远离强光是最有效的调节。', 'CDC / NIOSH');
@@ -6652,6 +6848,37 @@
             worklogSaveJson('aidnews', worklogLoadAidNews().filter(x => x.id !== id));
             renderCustomPage();
         }
+        // 一键刷新：让服务端抓取公开新闻源里最新的政府援助 / 相关消息，去重后归类并入本机「最新情报」列表。
+        async function worklogRefreshAidNews() {
+            const btn = document.getElementById('wl-aid-refresh');
+            const reset = () => { if (btn) { btn.disabled = false; btn.classList.remove('opacity-60', 'cursor-wait'); btn.innerHTML = '<i class="fa-solid fa-rotate mr-1"></i>刷新获取最新援助和新闻'; } };
+            if (btn) { btn.disabled = true; btn.classList.add('opacity-60', 'cursor-wait'); btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>刷新中…'; }
+            try {
+                const data = await api('/api/worklog/aid-feed', { method: 'POST' });
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (!items.length) { reset(); alert('本次没有抓取到新的援助 / 新闻，请稍后再试。'); return; }
+                const list = worklogLoadAidNews();
+                const seen = new Set(list.map(x => String(x.url || x.text || '').trim().toLowerCase()));
+                let added = 0;
+                items.forEach(it => {
+                    const text = String((it && it.title) || '').trim();
+                    const url = String((it && it.url) || '').trim();
+                    if (!text) return;
+                    const key = (url || text).toLowerCase();
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    list.push({ id: 'an_' + Math.random().toString(36).slice(2, 9), date: (it && it.date) || worklogTodayKey(), text: text.slice(0, 300), url: url.slice(0, 300), source: String((it && it.source) || 'Google News').slice(0, 40) });
+                    added++;
+                });
+                list.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+                worklogSaveJson('aidnews', list.slice(0, 200));   // 页面会重建按钮，旧引用不再操作
+                renderCustomPage();
+                if (!added) alert('已是最新：本次抓取的情报此前都已登记过。');
+            } catch (e) {
+                reset();
+                alert('刷新失败：' + (e && e.message ? e.message : e));
+            }
+        }
 
         // 援助匹配模块主体：填资料 → 现在可申请 / 未来可申请 / 官方来源 / 最新情报。
         function renderWorklogAidMatch() {
@@ -6697,12 +6924,12 @@
                 </a>`).join('');
             const newsHtml = news.length ? news.map(n => `<div class="border border-slate-700/70 bg-slate-900/60 rounded-xl px-3 py-2 space-y-1">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="text-[10px] text-slate-400">${escapeHtml(n.date)}</span>
+                        <span class="text-[10px] text-slate-400">${escapeHtml(n.date)}${n.source ? ' · ' + escapeHtml(n.source) : ''}</span>
                         <button onclick="worklogDeleteAidNews('${escapeQuotes(n.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200"><i class="fa-solid fa-trash-can"></i> 删除</button>
                     </div>
                     <div class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(n.text)}</div>
                     ${n.url ? `<a href="${escapeAttr(n.url)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-amber-400 underline break-all">${escapeAttr(n.url)}</a>` : ''}
-                </div>`).join('') : '<p class="text-[11px] text-slate-400">还没有登记情报。看到新的援助公告时，粘贴到这里，下次打开还能看到。</p>';
+                </div>`).join('') : '<p class="text-[11px] text-slate-400">还没有情报。点上面的「刷新」自动获取，或自己粘贴官方公告，下次打开还能看到。</p>';
             return `
                 <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-5 shadow space-y-4">
                     <div>
@@ -6732,8 +6959,11 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3">${sourcesHtml}</div>
                     </details>
                     <div class="space-y-2">
-                        <div class="text-xs font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-newspaper"></i> 最新情报（本机登记）</div>
-                        <p class="text-[10px] text-slate-500 leading-relaxed">浏览器受同源限制无法自动扒取政府网站，这里改为「官方来源直达」+「自己登记情报」：看到新公告（如最新援助、房租 / 购屋援助金）就粘贴进来，下次打开仍在。若要真正每天自动抓取，需在后端加定时任务（Cloudflare Cron Trigger）定时抓取官方页面并写入 D1。</p>
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="text-xs font-bold text-slate-200 flex items-center gap-2"><i class="fa-solid fa-newspaper"></i> 最新情报（一键刷新 + 本机登记）</div>
+                            <button id="wl-aid-refresh" onclick="worklogRefreshAidNews()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition inline-flex items-center"><i class="fa-solid fa-rotate mr-1"></i>刷新获取最新援助和新闻</button>
+                        </div>
+                        <p class="text-[10px] text-slate-500 leading-relaxed">点右上角「刷新」即让服务端抓取公开新闻源里最新的政府援助 / 相关消息，自动去重后<strong class="text-slate-300">归类存到本机</strong>（记来源与日期）；也可以自己粘贴官方公告，下次打开仍在。援助理据以官方最新公告为准。</p>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
                             <label class="block md:col-span-1"><span class="block text-[11px] text-slate-400 mb-1">情报内容</span><input id="wl-aid-news-text" type="text" placeholder="例：2027 年 BKSS 新一轮 RM500 现金援助开放申请" class="${PAGE_FORM_INPUT}"></label>
                             <label class="block md:col-span-1"><span class="block text-[11px] text-slate-400 mb-1">来源链接（可选）</span><input id="wl-aid-news-url" type="url" placeholder="https://..." class="${PAGE_FORM_INPUT}"></label>
@@ -6770,7 +7000,7 @@
             const month = worklogMonth || worklogCurrentMonthKey();
             const listItems = month === 'all' ? items.slice() : items.filter(it => String((it.data || {}).date || '').startsWith(month));
             listItems.sort((a, b) => String((b.data || {}).date || '').localeCompare(String((a.data || {}).date || '')));
-            return `${renderWorklogAlertsTop(items)}${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${renderWorklogWorkTips(items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogHealthTips(items)}${renderWorklogAidMatch(page, items)}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogMiscTips()}`;
+            return `${renderWorklogAlertsTop(items)}${renderWorklogTrendStats(items)}${renderWorklogSummary(page, items)}${renderWorklogGoalProjection(page, items)}${renderWorklogWorkTips(items)}${formCard}${renderWorklogSavings(page, items)}${renderWorklogExpenses(page, items)}${renderWorklogPurchaseGoals(page, items)}${renderWorklogHealth()}${renderWorklogHealthTips(items)}${renderWorklogAidMatch(page, items)}${renderWorklogRecords(page, listItems, canManage, month)}${renderWorklogMiscTips()}`;
         }
 
         // 打开「工作记录」页：已存在则直接进入；不存在则先一键创建（保留 id = worklog）再进入。
@@ -8083,6 +8313,8 @@
             initTheme();
             loadBubblePref();   // 先按本地已存令牌恢复泡泡固定 / 自动漂偏好
             syncMenuDock();     // 立即应用入口形态（默认右侧固定「菜单」标签）
+            attachPageShortcutDrag();  // 「选择页面」入口：绑定拖动 + 点按
+            loadPageShortcutPos();     // 恢复其上次拖到的位置
             renderSystemMeta();
             renderClock();
             renderManagerPanel();
@@ -8100,9 +8332,10 @@
             // 1. 申请/读取设备令牌（服务端签发，报名归属依据）
             try { await ensureDeviceToken(); }
             catch (e) { console.warn('设备令牌获取失败:', e); }
-            // 拿到（或更新）设备令牌后，按「令牌主人」重新载入泡泡偏好并重绘。
+            // 拿到（或更新）设备令牌后，按「令牌主人」重新载入泡泡偏好与「选择页面」入口位置并重绘。
             loadBubblePref();
             syncMenuDock();
+            loadPageShortcutPos();
             renderManagerPanel();
 
             // 2. 校验已保存的管理端会话（管理员或管理者）
